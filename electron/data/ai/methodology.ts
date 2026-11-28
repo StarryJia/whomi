@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto'
 import { BoundaryError } from '../../../src/shared/desktop-validation'
 import { loadPersonalysis } from '../../vendor/personalysis'
+import { currentSegmentInstructions, legacySegmentInstructions } from './segment-instructions'
 
 type Mode = 'insight' | 'dialogue'
 export type MethodologySnapshot = {
   schemaVersion: 1
   methodology: { id: string; version: string; sourceRepo: string; sourceCommit: string; sourceSha256: string; bodySha256: string; body: string }
-  hostAdapter: { mode: Mode; version: string; instructions: string }
+  hostAdapter: { mode: Mode; version: string; instructions: string; segmentInstructions?: string }
   fingerprint: string
 }
 
@@ -45,12 +46,13 @@ export function methodologyFingerprint(snapshot: Omit<MethodologySnapshot, 'fing
   const { methodology: m, hostAdapter: h } = snapshot
   return sha256(JSON.stringify({ schemaVersion: snapshot.schemaVersion,
     methodology: { id: m.id, version: m.version, sourceRepo: m.sourceRepo, sourceCommit: m.sourceCommit, sourceSha256: m.sourceSha256, bodySha256: m.bodySha256 },
-    hostAdapter: { mode: h.mode, version: h.version, instructions: h.instructions } }))
+    hostAdapter: { mode: h.mode, version: h.version, instructions: h.instructions, segmentInstructions: h.segmentInstructions } }))
 }
 
 export function createMethodologySnapshot(mode: Mode): MethodologySnapshot {
   const snapshot = { schemaVersion: 1 as const, methodology: loadPersonalysis(mode),
-    hostAdapter: { mode, version: mode === 'insight' ? '5' : '2', instructions: common + '\n\n' + (mode === 'insight' ? insight : dialogue) } }
+    hostAdapter: { mode, instructions: common + '\n\n' + (mode === 'insight' ? insight : dialogue),
+      ...(mode === 'insight' ? { version: '6', segmentInstructions: currentSegmentInstructions } : { version: '2' }) } }
   return { ...snapshot, fingerprint: methodologyFingerprint(snapshot) }
 }
 
@@ -61,16 +63,33 @@ function hasFields(value: unknown, names: readonly string[]): value is Record<st
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
 
+export function supportsSegmentPlanning({ hostAdapter }: MethodologySnapshot) {
+  // 第 4 版在引入分段之前已经使用，只有已保存的分段断点能证明它采用了分段流程。
+  return hostAdapter.mode === 'insight' && (hostAdapter.version === '5' || hostAdapter.segmentInstructions !== undefined)
+}
+
+export function frozenSegmentInstructions({ hostAdapter, methodology }: MethodologySnapshot) {
+  if (hostAdapter.mode === 'insight') {
+    if (hostAdapter.segmentInstructions !== undefined) return hostAdapter.segmentInstructions
+    if (hostAdapter.version === '4' || hostAdapter.version === '5') return legacySegmentInstructions[hostAdapter.version]
+    // 旧测试版曾把未启动的 0.2.0 任务转入分段，断点未记阶段版本，沿用升级前的最后一版。
+    if (methodology.version === '0.2.0' && ['1', '2', '3'].includes(hostAdapter.version)) return legacySegmentInstructions['5']
+  }
+  throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
+}
+
 export function parseMethodologySnapshot(raw: string, expectedMode?: Mode): MethodologySnapshot {
   const invalid = () => new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '当前任务的方法快照已损坏，请重新发起。')
   let value: unknown
   try { value = JSON.parse(raw) } catch { throw invalid() }
   if (!hasFields(value, ['schemaVersion', 'methodology', 'hostAdapter', 'fingerprint']) || value.schemaVersion !== 1 || !digest(value.fingerprint)) throw invalid()
   const m = value.methodology, h = value.hostAdapter
+  const hostFields = ['mode', 'version', 'instructions']
+  if (h && typeof h === 'object' && 'mode' in h && h.mode === 'insight' && 'version' in h && h.version === '6') hostFields.push('segmentInstructions')
   if (!hasFields(m, ['id', 'version', 'sourceRepo', 'sourceCommit', 'sourceSha256', 'bodySha256', 'body']) ||
       !Object.values(m).every(nonempty) || !digest(m.sourceSha256) || !digest(m.bodySha256) ||
       typeof m.sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(m.sourceCommit) ||
-      !hasFields(h, ['mode', 'version', 'instructions']) || !Object.values(h).every(nonempty) ||
+      !hasFields(h, hostFields) || !Object.values(h).every(nonempty) ||
       !['insight', 'dialogue'].includes(h.mode as string) || (expectedMode !== undefined && h.mode !== expectedMode)) throw invalid()
   const snapshot = value as MethodologySnapshot
   if (sha256(snapshot.methodology.body) !== m.bodySha256 || methodologyFingerprint(snapshot) !== value.fingerprint) throw invalid()

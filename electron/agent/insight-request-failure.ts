@@ -5,8 +5,8 @@ import { isPiTimeout } from './model-timeout'
 const resumeActions: Readonly<Record<string, string>> = {
   METHODOLOGY_RESOURCE_INVALID: '分析方法资源校验失败，请重新安装应用后重试。',
   METHODOLOGY_SNAPSHOT_INVALID: '当前任务的方法快照已损坏，请从会话重新发起洞察。',
-  MODEL_CHANGED: '模型配置已更新，请更换模型后继续洞察。',
-  INVALID_MODEL: '原任务的模型不可用，请更换模型后继续洞察。',
+  MODEL_CHANGED: '模型配置已更新，请重新选择接续模型。',
+  INVALID_MODEL: '模型不可用，请重新选择接续模型。',
   PROMPT_CHANGED: '洞察指令已更新，请从会话重新开始洞察。',
   IDENTITY_CHANGED: '本人身份已更新，请确认本人后重新开始洞察。',
   PROCESSING_CHANGED: '消息处理设置已更新，请从会话重新开始洞察。',
@@ -30,10 +30,10 @@ const actions = {
   INSIGHT_PROVIDER_OVERLOADED: '模型服务暂时繁忙，请稍后继续洞察。',
   INSIGHT_SERVICE_UNAVAILABLE: '模型服务暂不可用，请在服务恢复后重试。',
   INSIGHT_QUOTA_EXCEEDED: '已达到模型服务的额度或消费上限。请检查余额和额度设置，调整后重试或更换服务商。',
-  INSIGHT_RATE_LIMITED: '模型服务限制了请求频率。请稍后重试，或减少同时生成的洞察。',
+  INSIGHT_RATE_LIMITED: '已达到模型服务的速率上限，请稍后继续洞察。',
   INSIGHT_REQUEST_LIMITED: '模型服务限制了请求，具体原因未确认。请检查服务商的额度和请求频率限制后重试，或更换服务商。',
   INSIGHT_SUMMARY_FAILED: '阅读摘要未保存，原因未知。请查看本次操作记录后重试。',
-  MODEL_OUTPUT_LIMIT: '达到模型的输出上限。请从会话重新开始洞察，缩小范围或选择输出容量更大的模型。',
+  MODEL_OUTPUT_LIMIT: '已达到模型输出上限，请更换输出容量更大的模型后继续洞察。',
   MODEL_TIMEOUT: '模型请求超时，请稍后继续。',
   MODEL_CONTEXT_LIMIT: '洞察请求超出模型容量。请从会话重新开始洞察，缩小范围或选择容量更大的模型。',
   MODEL_REQUEST_FAILED: '模型请求失败，原因未知。请查看本次操作记录，核对服务状态后重试。',
@@ -72,7 +72,13 @@ function classify(api: ModelProtocol, message: string, detail: ReturnType<typeof
     || /^(?:you have no credits remaining\b|your credit balance is too low\b|you (?:have hit|have reached|have exceeded|exceeded) your (?:chatgpt )?(?:usage limit|current quota)\b)/i.test(text)) return 'INSIGHT_QUOTA_EXCEEDED'
   if (codes.some(value => /^(?:rate_limit_exceeded|slow_down)$/i.test(value))) return 'INSIGHT_RATE_LIMITED'
   // 429、通用限流类型和 RESOURCE_EXHAUSTED 也可能表示消费或每日额度上限。
-  if (status === 429 || codes.some(value => /^(?:rate_limit_error|resource_exhausted)$/i.test(value))) return 'INSIGHT_REQUEST_LIMITED'
+  if (status === 429 || codes.some(value => /^(?:rate_limit_error|resource_exhausted)$/i.test(value))) {
+    const rateWindow = /\b(?:requests?|tokens?)\s+(?:per|a)\s+(?:second|minute|hour)\b/i
+    const limited = /\b(?:exceed(?:s|ed)?|reached|too many)\b/i
+    const clauses: string[] = text.split(/[.!?;\n]|\b(?:check|see|visit|review|consult)\b/i)
+    if (clauses.some(clause => rateWindow.test(clause) && limited.test(clause))) return 'INSIGHT_RATE_LIMITED'
+    return 'INSIGHT_REQUEST_LIMITED'
+  }
   if (status === 400 || status === 422 || codes.includes('INVALID_ARGUMENT')) {
     if (/\b(?:tools?|function[ _-]?call(?:ing|s)?)\b/i.test(text) && /\b(?:reasoning(?:[ _-]effort)?|thinking)\b/i.test(text)
       && /\b(?:not supported|unsupported|incompatible|cannot|only supported|require[sd]?|not compatible|not allowed)\b/i.test(text)) return 'INSIGHT_TOOL_REASONING_CONFLICT'

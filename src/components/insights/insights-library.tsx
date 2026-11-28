@@ -99,9 +99,10 @@ function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, 
   </section>
 }
 
-function TaskRow({ task, models, onOpen, onStop, onContinue }: {
+function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
   task: AnalysisTask
   models: readonly ModelOption[]
+  reloadModels?: () => Promise<readonly ModelOption[]>
   onOpen: () => void
   onStop?: (taskId: string) => Promise<void>
   onContinue?: (taskId: string, replacement?: ResumeAnalysisModel) => Promise<void>
@@ -163,7 +164,7 @@ function TaskRow({ task, models, onOpen, onStop, onContinue }: {
     <div className="insight-task-row-details">
       <InsightTaskModel task={task} /><InsightTaskDetails usage={task.usage} range={insightRange(task)} />
     </div>
-    {replacing && !active && <InsightResumeModel task={task} models={models} busy={!!busy}
+    {replacing && !active && <InsightResumeModel task={task} models={models} reloadModels={reloadModels} busy={!!busy}
       onCancel={cancelReplacement} onContinue={replacement => void run(replacement)} />}
     {(error || (failed && task.error)) && <InsightFailureNotice task={task} actionFailure={error} className="insight-error" />}
   </li>
@@ -175,8 +176,9 @@ function visibleTaskRows(list: HTMLElement | null) {
 }
 
 export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, onReturn, onTask, onConversations, loading, error, retry, arrange, rename,
-  remove, onStop, onContinue, onRenameBusy, renderSource, getReport, models = [] }: {
+  remove, onStop, onContinue, onRenameBusy, renderSource, getReport, models = [], reloadModels }: {
   models?: readonly ModelOption[]
+  reloadModels?: () => Promise<readonly ModelOption[]>
   tasks: readonly AnalysisTask[]
   conversations: readonly { id: string; title: string; pinned?: boolean }[]
   selectedId?: string
@@ -332,7 +334,7 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
               ? <InsightReportRow key={task.id} task={task} conversationTitle={group.title} onOpen={() => locate(task)}
                 onRename={rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
                 disabled={savingTitle} arrange={arrange} remove={remove && (() => removeTask(task))} />
-              : <TaskRow key={task.id} task={task} models={models} onOpen={() => { if (!savingTitle) onTask(task.conversationId, task.id) }} onContinue={onContinue} onStop={onStop} />)}</ul></ExceptionNoticeScope>
+              : <TaskRow key={task.id} task={task} models={models} reloadModels={reloadModels} onOpen={() => { if (!savingTitle) onTask(task.conversationId, task.id) }} onContinue={onContinue} onStop={onStop} />)}</ul></ExceptionNoticeScope>
           </section>
         })}
       </>}

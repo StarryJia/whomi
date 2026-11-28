@@ -109,7 +109,7 @@ test('恢复第 4 版洞察快照时使用已保存的阅读约定', async () =>
   const current = createMethodologySnapshot('insight')
   const instructions = current.hostAdapter.instructions.replace(/^阅读与交付。.*$/m,
     '阅读与交付。用 read_messages 通读 Whomi 指定会话的全部所选记录，按需回查，再用保留的 nextCursor 继续顺读。isSelf 标记用户本人。压缩时只写阅读笔记，保留游标、消息编号、反例和未决事项，禁止输出报告 JSON。最终交付或修正报告时只返回一个合法的 JSON 对象，不向读者追问。')
-  const old = { ...current, hostAdapter: { ...current.hostAdapter, instructions, version: '4' } }
+  const old = { ...current, hostAdapter: { mode: current.hostAdapter.mode, instructions, version: '4' } }
   old.fingerprint = methodologyFingerprint(old)
   expect(parseMethodologySnapshot(JSON.stringify(old), 'insight')).toEqual(old)
 })
@@ -131,7 +131,7 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   expect(prompt).toContain(mode === 'insight' ? materialHeading : dialogueHeading)
   expect(prompt).not.toContain(mode === 'insight' ? dialogueHeading : materialHeading)
   if (mode === 'insight') {
-    expect(snapshot.hostAdapter.version).toBe('5')
+    expect(snapshot.hostAdapter.version).toBe('6')
     expect(host).toContain('未提供阶段证据卡时，用 read_messages 通读全部所选记录')
     expect(host).toContain('已提供全部阶段证据卡时，基于全部证据卡成稿，仅在核实具体原话或上下文时按 messageId 局部回查')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
@@ -139,6 +139,35 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
     expect(snapshot.hostAdapter.version).toBe('2')
     for (const rule of ['交互反思', '不强制进行 MBTI', 'prior_insight_observations', '已登记的可选技能',
       'Whomi 没有修改已保存报告或长期画像的工具', '对话中的修正只影响当前回复', '不得声称报告或画像已更新或保存']) expect(host).toContain(rule)
+  }
+})
+
+test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版逐字沿用原契约', async () => {
+  const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot, frozenSegmentInstructions } =
+    await import('../../electron/data/ai/methodology')
+  const { segmentEvidenceSystemPrompt } = await import('../../electron/main/segmented-insight-generation')
+  const snapshot = createMethodologySnapshot('insight')
+  const adapter = snapshot.hostAdapter
+  const frozen = { ...snapshot, hostAdapter: { ...adapter, segmentInstructions: '示例旧提取要求' } }
+  frozen.fingerprint = methodologyFingerprint(frozen)
+  const restored = parseMethodologySnapshot(JSON.stringify(frozen), 'insight')
+  const system = segmentEvidenceSystemPrompt(restored, '')
+  expect(system).toContain('示例旧提取要求')
+  expect(system).not.toContain(adapter.segmentInstructions)
+  expect(() => parseMethodologySnapshot(JSON.stringify({ ...frozen, fingerprint: snapshot.fingerprint }))).toThrow(
+    expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
+  const { mode, instructions } = adapter
+  const incomplete = { ...snapshot, hostAdapter: { mode, instructions, version: '6' } }
+  incomplete.fingerprint = methodologyFingerprint(incomplete)
+  expect(() => parseMethodologySnapshot(JSON.stringify(incomplete))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
+  // 来自 7c87552 和 343217e，覆盖含边界说明的完整第一层。
+  for (const [version, hash] of [
+    ['4', '9f5a8c2de79b2c9f49d72d100b37b274332af7fb36f0cee44f7fd6dfac93e36f'],
+    ['5', '7cc4f98554d4cf8383f22e7e323ed5e2e34f4a719f56bca48c8026fe8676dbd4'],
+  ]) {
+    const legacy = { ...snapshot, hostAdapter: { mode, instructions, version } }
+    legacy.fingerprint = methodologyFingerprint(legacy)
+    expect(sha256(frozenSegmentInstructions(parseMethodologySnapshot(JSON.stringify(legacy))))).toBe(hash)
   }
 })
 
@@ -173,8 +202,8 @@ test('报告约定只在四维判断中保留限制，并把逐字引文关联�
   ]) expect(host).toContain(rule)
 })
 
-test('默认洞察偏好仅描述篇幅、语气和关注重点', () => {
-  expect(defaultPrompts.insight).toBe('篇幅精炼、语气平实克制，围绕具体事件与前后变化展开，避免泛泛概括。')
+test('默认洞察偏好留空', () => {
+  expect(defaultPrompts.insight).toBe('')
 })
 
 test('空字符串和纯空白的洞察偏好都省略第三层', async () => {

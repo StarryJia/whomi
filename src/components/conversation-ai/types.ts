@@ -35,6 +35,7 @@ export type ConversationAiAdapter = {
   selectedModels?: Partial<Record<'analysis' | 'conversation', string>>
   selectModel?: (feature: 'analysis' | 'conversation', id: string | null) => Promise<void>
   models: readonly ModelOption[]
+  reloadModels?: () => Promise<readonly ModelOption[]>
   skills: readonly { id: string; label: string }[]
   prepareAnalysis?: (request: PrepareAnalysisInput) => Promise<AnalysisPreparation>
   discardAnalysisPreparation?: AiMethods['discardAnalysisPreparation']

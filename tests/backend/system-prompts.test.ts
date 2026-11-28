@@ -52,11 +52,11 @@ test('提示词逐项保存和恢复默认，清空洞察偏好后重启仍为�
   expect(restored.getPrompts()).toEqual(defaults)
 })
 
-test.each([legacyPrompts, priorInsightDefaults])('旧版三个洞察默认值迁移为统一风格偏好', async oldDefaults => {
+test.each([legacyPrompts, priorInsightDefaults])('旧版三个洞察默认值迁移为空偏好', async oldDefaults => {
   const { settings, store } = await setup()
   store.writer.prepare('INSERT OR REPLACE INTO app_settings(key,data) VALUES(?,?)')
     .run('systemPrompts', JSON.stringify({ ...oldDefaults, dialogue: '保留我的对话设置。' }))
-  expect(settings.getPrompts()).toEqual({ dialogue: '保留我的对话设置。', insight: defaultPrompts.insight })
+  expect(settings.getPrompts()).toEqual({ dialogue: '保留我的对话设置。', insight: '' })
 })
 
 test('按阅读、核查、成稿的顺序合并自定义内容，保存洞察偏好后清除旧键', async () => {
@@ -68,7 +68,7 @@ test('按阅读、核查、成稿的顺序合并自定义内容，保存洞察�
   write.run('systemPrompts', JSON.stringify({ ...old, insightChecking: priorInsightDefaults.insightChecking }))
   const merged = '关注细节。\n\n保留措辞。'
   expect(settings.getPrompts().insight).toBe(merged)
-  for (const insight of [merged, '', defaultPrompts.insight]) {
+  for (const insight of [merged, defaultPrompts.insight]) {
     write.run('systemPrompts', JSON.stringify({ ...old, insight: '' }))
     expect(settings.getPrompts().insight).toBe('')
     await settings.savePrompt('insight', insight)
@@ -175,9 +175,12 @@ test('保存的对话和洞察偏好进入模型请求，连接检测保持固�
   expect(JSON.stringify(probe)).not.toMatch(/对话用简短句子|保留散步时的细节/)
 }, 30000)
 
-test('清空洞察偏好后，实际模型请求只包含固定要求和分析方法', async () => {
+test.each(['首次使用', '恢复默认'])('%s的洞察请求省略可选偏好', async scenario => {
   const { requests, settings, ai, service } = await setupModel()
-  await settings.savePrompt('insight', '')
+  if (scenario === '恢复默认') {
+    await settings.savePrompt('insight', '我的自定义偏好。')
+    await settings.savePrompt('insight', defaultPrompts.insight)
+  }
   const prep = await service.prepareAnalysis({ conversationId: '1', modelId: 'm' })
   const task = await service.confirmAnalysis({ token: prep.token, requestId: 'cleared' })
   await service.idle()
@@ -188,7 +191,7 @@ test('清空洞察偏好后，实际模型请求只包含固定要求和分析�
     const system = request.messages.find(message => message.role === 'system')?.content
     expect(system).toContain('[Layer 2:')
     expect(system).not.toContain('[Layer 3:')
-    expect(system).not.toContain(defaultPrompts.insight)
+    expect(system).not.toContain('我的自定义偏好。')
   }
 }, 30000)
 

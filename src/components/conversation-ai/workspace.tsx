@@ -905,7 +905,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
             ? <InsightFailureNotice task={activeTask} className="conversation-error"
                 actionFailure={analysis.errorOperation && { detail: analysisError, operation: analysis.errorOperation }} />
             : <ExceptionNotice title="会话洞察异常" detail={analysisError} className="conversation-error" />)}
-          {replacingAnalysisModel && activeTask && analysis.replaceable ? <InsightResumeModel task={activeTask} models={adapter?.models ?? []}
+          {replacingAnalysisModel && activeTask && analysis.replaceable ? <InsightResumeModel task={activeTask} models={adapter?.models ?? []} reloadModels={adapter?.reloadModels}
             busy={!!analysis.resuming} onCancel={cancelAnalysisReplacement} onContinue={replacement => {
               void analysis.run(undefined, replacement).then(accepted => { if (accepted) setReplacingAnalysisModel(false) })
             }} /> : <footer>{analysisState === 'running'

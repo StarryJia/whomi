@@ -555,6 +555,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
           : view === 'library' ? <InsightsLibrary tasks={tasks} selectedId={selectedReportId} onSelect={id => { reportOrigin.current = 'library'; setSelectedReportId(id) }}
             conversations={reader.conversations} onReturn={returnFromReport} onTask={(id, taskId) => openConversation(id, { origin: 'library', taskId })}
             getReport={api?.ai?.getReport} models={(conversationAiAdapter ?? desktopAi)?.models ?? []}
+            reloadModels={(conversationAiAdapter ?? desktopAi)?.reloadModels}
             onConversations={revealConversations}
             arrange={api?.ai?.arrangeAnalysis && (async change => { await api.ai!.arrangeAnalysis(change); refreshReports() })}
             rename={api?.ai?.renameAnalysis && (async (taskId, title) => {

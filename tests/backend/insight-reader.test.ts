@@ -1,9 +1,10 @@
-import { expect, test } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
 import type { InsightSnapshot, InsightSourceMessage } from '../../src/shared/conversation-insights'
 import { addInsightCoverage, createInsightReader } from '../../electron/main/insight-reader'
-import { estimateTranscriptTokens, formatInsightReadPage, formatInsightTranscript } from '../../electron/main/insight-transcript'
+import * as transcript from '../../electron/main/insight-transcript'
 import type { InsightCoverage, InsightReadMessage, InsightReadSpan } from '../../src/shared/insight-reader'
 
+const { estimateTranscriptTokens, formatInsightReadPage, formatInsightTranscript } = transcript
 const messages: InsightSourceMessage[] = Array.from({ length: 8 }, (_, index) => ({
   id: String(index + 10), revision: 'r' + index, memberId: 'private-member-key',
   senderName: index % 2 ? '乙' : '甲', isSelf: index % 2 === 0, sentAtMs: 100 + index,
@@ -181,6 +182,17 @@ test('超长脱敏原话可完整拼接，重启后只有所有分片成功提�
   coverage = addInsightCoverage(coverage, [spans[0]])
   expect(coverage).toEqual({ coveredMessageIds: ['16'], partial: {} })
   expect(addInsightCoverage(coverage, spans)).toEqual(coverage)
+})
+
+test('仅排版能放入本页的长消息片段', async () => {
+  const long = '甲😀一段话'.repeat(20_000)
+  const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => ({ ...m, text: long })))
+  const render = vi.spyOn(transcript, 'formatInsightTranscript')
+  onTestFinished(() => render.mockRestore())
+  const page = await tool({ messageId: '16' }, 100)
+  expect(page.spans[0].end).toBeLessThan(100)
+  expect(render).toHaveBeenCalledTimes(1)
+  expect(render.mock.calls[0][0][0].text).toBe(long.slice(0, page.spans[0].end))
 })
 
 test('原文失效时保留前面的一页，错误位置和越界编号不增加覆盖', async () => {

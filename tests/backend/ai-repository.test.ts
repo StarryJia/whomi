@@ -531,8 +531,10 @@ test('无效或已更新的替换模型不会改变原任务与断点', async ()
   await expect(repository.resumeAnalysis(original.id, { modelId: 'example', version: 999 })).rejects.toMatchObject({ code: 'MODEL_CHANGED' })
   expect(repository.getAnalysis(original.id)).toEqual(before)
   expect(repository.analysisContext(original.id).checkpoint).toBe('saved-checkpoint')
-  expect(() => validateAiCall('continueAnalysis', [original.id, { modelId: 'example', thinkingLevel: 'low' }])).not.toThrow()
-  expect(() => validateAiCall('continueAnalysis', [original.id, { modelId: 'example', version: 2 }])).toThrow()
+  expect(() => validateAiCall('continueAnalysis', [original.id, { modelId: 'example', version: 2, thinkingLevel: 'low' }])).not.toThrow()
+  for (const version of [undefined, 0, -1, 1.5, '2']) {
+    expect(() => validateAiCall('continueAnalysis', [original.id, { modelId: 'example', version }])).toThrow()
+  }
 })
 
 

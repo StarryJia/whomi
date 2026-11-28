@@ -1,13 +1,63 @@
 import { expect, test } from 'vitest'
 import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
-import { insightSegmentTokenBudget, planInsightSegments } from '../../electron/main/insight-segmentation'
-import { estimateTranscriptTokens, formatInsightTranscript } from '../../electron/main/insight-transcript'
+import { insightSegmentTokenBudget, planInsightSegments, planSnapshotSegments } from '../../electron/main/insight-segmentation'
+import { estimateTranscriptTokens, formatInsightTranscript, measuredTranscriptBytes, measureInsightMessage } from '../../electron/main/insight-transcript'
+import type { InsightSnapshot } from '../../src/shared/conversation-insights'
 
 const hour = 3600_000
 const samples = (count: number, time: (i: number) => number | null): InsightSourceMessage[] =>
   Array.from({ length: count }, (_, i) => ({ id: String(10000 + i), revision: 'r', senderName: '甲', isSelf: true,
     sentAtMs: time(i), text: '一二三四五六七八九十'.repeat(4), replyToMessageId: null }))
 const tokens = (messages: InsightSourceMessage[], timezone = 'UTC') => estimateTranscriptTokens(formatInsightTranscript(messages, timezone))
+
+test('精确计入请求序列化时转义符、控制字符、未配对代理项及分片标记的字节', () => {
+  const messages = samples(4, i => i * hour).map((message, i) => ({
+    ...message, senderName: '甲\\乙', text: (i % 2 ? '"\\\b\t\n\f\r\0\u000b\u001f' : '\ud800x\udc00😀') + '<<\n>>>',
+    fragment: { start: 1, end: 20, length: 25 },
+  }))
+  const measured = messages.map(message => measureInsightMessage(message, true))
+  expect(measuredTranscriptBytes(measured, 'UTC', true)).toBe(Buffer.byteLength(JSON.stringify(formatInsightTranscript(messages, 'UTC'))))
+})
+
+test('五万条短消息按千条读取快照', async () => {
+  const messages = samples(50_000, () => null).map(message => ({ ...message, text: '好' }))
+  const snapshot: InsightSnapshot = { taskId: '1', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0,
+    sourceStartTimeMs: null, sourceEndTimeMs: null, sourceTextBytes: messages.length * 3,
+    sources: messages.map(m => ({ messageId: m.id, revision: m.revision })) }
+  let reads = 0
+  const segments = await planSnapshotSegments(snapshot, async ids => {
+    reads++
+    return ids.map(id => messages[Number(id) - 10000])
+  }, () => 24_000, new AbortController().signal)
+  expect(reads).toBe(49)
+  expect(segments.at(-1)?.endMessageId).toBe(messages.at(-1)?.id)
+})
+
+test('批量计量与实发的群聊、多行原文和多日期排版等长', async () => {
+  const messages = samples(150, i => i * hour).map((m, i) => ({ ...m, isSelf: i % 3 === 0,
+    senderName: ['本人', '我', 'A B'][i % 3], text: i % 2 ? '甲\n<<<您好\n>>>>正文😀' : 'hello',
+    replyToMessageId: i > 0 ? String(9999 + i) : null }))
+  const snapshot: InsightSnapshot = { taskId: '1', scope: { kind: 'all' }, timezone: 'Asia/Shanghai',
+    createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null, sources: messages.map(m => ({ messageId: m.id, revision: m.revision })) }
+  const actual = tokens(messages, snapshot.timezone)
+  const segments = await planSnapshotSegments(snapshot, async ids => ids.map(id => messages[Number(id) - 10000]),
+    estimate => { expect(estimate).toBe(actual); return 660 }, new AbortController().signal)
+  expect(segments).toEqual(planInsightSegments(messages, snapshot.timezone, 660, actual))
+})
+
+test('全文超过单字符串容量时按批读取并完成计划', async () => {
+  const text = 'x'.repeat(2 * 1024 * 1024)
+  const sources = samples(257, () => null)
+  const snapshot: InsightSnapshot = { taskId: '1', scope: { kind: 'all' }, timezone: 'UTC',
+    createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null, sourceTextBytes: sources.length * text.length,
+    sources: sources.map(m => ({ messageId: m.id, revision: m.revision })) }
+  const segments = await planSnapshotSegments(snapshot, async ids => {
+    expect(ids).toHaveLength(1)
+    return ids.map(id => ({ ...sources[Number(id) - 10000], text }))
+  }, total => { expect(total).toBeGreaterThan(210_000_000); return 36_000 }, new AbortController().signal)
+  expect(segments).toHaveLength(sources.length)
+  expect(segments.at(-1)?.endMessageId).toBe(sources.at(-1)?.id)
+})
 
 test('空快照没有时段；一条或恰好放得下整段时保留全部消息', () => {
   expect(planInsightSegments([], 'UTC', 1)).toEqual([])

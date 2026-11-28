@@ -732,19 +732,28 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
 
 describe('洞察请求限制分类', () => {
   it.each([
+    [429, 'This request would exceed your organization rate limit of 30,000 input tokens per minute.'],
+    [200, 'Rate limit reached for requests per minute.'],
+  ])('明确的每分钟限额显示稍后重试（HTTP %i）', (status, message) => {
+    const error = JSON.stringify({ error: { type: 'rate_limit_error', message } })
+    expect(diagnoseInsightFailure('anthropic-messages', error, true, status).failureCode).toBe('INSIGHT_RATE_LIMITED')
+  })
+  it.each([
     ['openai-responses', { code: 'credit_balance_exhausted' }],
     ['openai-responses', { code: 'organization_spend_limit_exceeded' }],
     ['openai-responses', { code: 'project_spend_limit_exceeded' }],
     ['openai-responses', { code: 'organization_usage_limit_exceeded' }],
     ['anthropic-messages', { type: 'rate_limit_error', details: { error_code: 'enforced_spend_limit_reached' } }],
   ] as const)('%s 的具体额度代码优先于通用限流信息', (api, details) => {
-    const error = JSON.stringify({ error: { ...details, message: 'Request rejected.' } })
+    const error = JSON.stringify({ error: { ...details, message: 'Limit exceeded. Check your input tokens per minute.' } })
     expect(diagnoseInsightFailure(api, error, true, 429).failureCode).toBe('INSIGHT_QUOTA_EXCEEDED')
   })
 
   it.each([
     ['openai-responses', '429 Request rejected.', 429],
     ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', message: 'Request rejected.' } }), 429],
+    ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', message: 'Check your credits or requests per minute.' } }), 429],
+    ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', message: 'Daily quota exceeded. Check your requests per minute in the dashboard.' } }), 429],
     ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', details: { error_code: 'future_limit' }, message: 'Request rejected.' } }), 429],
     ['google-generative-ai', JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded.' } }), undefined],
   ] as const)('%s 缺少具体限制原因时保留未知状态', (api, error, status) => {

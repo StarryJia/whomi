@@ -1,33 +1,47 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { ModelSelector, ThinkingSelector, type ModelOption, type ThinkingLevel } from '../conversation-ai/model-selector'
 import './insight-resume-model.css'
 
-export function InsightResumeModel({ task, models, busy, onCancel, onContinue }: {
+export function InsightResumeModel({ task, models, reloadModels, busy, onCancel, onContinue }: {
   task: AnalysisTask
   models: readonly ModelOption[]
+  reloadModels?: () => Promise<readonly ModelOption[]>
   busy: boolean
   onCancel: () => void
   onContinue: (replacement: ResumeAnalysisModel) => void
 }) {
-  const [modelId, setModelId] = useState(() => models.find(model => model.id === task.modelId)?.id ?? models[0]?.id ?? '')
+  const [choice, setChoice] = useState<ModelOption | undefined>(() => models.find(model => model.id === task.modelId) ?? models[0])
+  const [openCount, setOpenCount] = useState(0)
+  const [catalog, setCatalog] = useState<{ base: typeof models; options: typeof models; failed?: boolean }>()
+  useEffect(() => {
+    if (!openCount || !reloadModels) return
+    let active = true
+    void reloadModels().then(options => { if (active) setCatalog({ base: models, options }) })
+      .catch(() => { if (active) setCatalog({ base: models, options: [], failed: true }) })
+    return () => { active = false }
+  }, [openCount, models, reloadModels])
+  const options = catalog?.base === models ? catalog.options : models
   const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel | undefined>(task.thinkingLevel)
   const form = useRef<HTMLFormElement>(null)
-  const selected = models.find(model => model.id === modelId)
+  const selected = choice?.version !== undefined ? options.find(model => model.id === choice.id && model.version === choice.version) : undefined
   const levels = selected?.insightThinkingLevels ?? selected?.thinkingLevels
   const thinking = thinkingLevel && levels?.includes(thinkingLevel) ? thinkingLevel : undefined
   useLayoutEffect(() => { form.current?.querySelector<HTMLButtonElement>('[role=combobox]')?.focus() }, [])
   return <form ref={form} className="insight-resume-model" aria-label="更换模型并继续" aria-busy={busy}
-    onSubmit={event => { event.preventDefault(); if (selected && !busy) onContinue({ modelId, ...(thinking && { thinkingLevel: thinking }) }) }}
+    onSubmit={event => { event.preventDefault(); if (selected?.version !== undefined && !busy) onContinue({ modelId: selected.id, version: selected.version, ...(thinking && { thinkingLevel: thinking }) }) }}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); if (!busy) onCancel() } }}>
     <div className="insight-resume-options">
-      <ModelSelector label="接续模型" models={models} value={modelId} disabled={busy || !models.length}
-        onSelect={id => { setModelId(id); setThinkingLevel(undefined) }} />
+      <ModelSelector label="接续模型" models={options} value={selected?.id ?? ''} disabled={busy || (!reloadModels && !options.length)}
+        onOpen={() => setOpenCount(count => count + 1)}
+        onSelect={id => { setChoice(options.find(model => model.id === id)); setThinkingLevel(undefined) }} />
       {levels?.length ? <ThinkingSelector levels={levels} value={thinking} onSelect={setThinkingLevel} disabled={busy} /> : null}
       {selected?.providerName && <span className="insight-resume-provider">{selected.providerName}</span>}
     </div>
     <p className="analysis-notice">继续分析所需的聊天内容将发送至所选模型服务。</p>
-    {!models.length && <p>请先在设置中添加可用模型。</p>}
+    {catalog?.base === models && catalog.failed ? <p role="status">无法读取模型，请重新打开模型列表。</p>
+      : !options.length ? <p>请先在设置中添加可用模型。</p>
+        : choice && !selected && <p role="status">模型配置已更新，请重新选择接续模型。</p>}
     <div className="insight-resume-actions">
       <button type="button" className="analysis-secondary" disabled={busy} onClick={onCancel}>取消</button>
       <button type="submit" className="analysis-primary" disabled={busy || !selected}>{busy ? '正在继续…' : '确认并继续'}</button>
