@@ -110,10 +110,12 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
 
   it('综合回查拒绝空参数，按消息编号读取时最多分配 4000 词元', async () => {
     const lookup = { messageId: '1', before: 20, after: 20 }
+    const continuation = { messageId: '1', offset: 120 }
+    const calls = [{}, lookup, continuation]
     answer = response => {
       const turn = requests.length
-      finishResponse(response, turn <= 2
-        ? { type: 'function_call', id: 'fc_' + turn, call_id: 'call_' + turn, name: 'read_messages', arguments: JSON.stringify(turn === 1 ? {} : lookup) }
+      finishResponse(response, turn <= calls.length
+        ? { type: 'function_call', id: 'fc_' + turn, call_id: 'call_' + turn, name: 'read_messages', arguments: JSON.stringify(calls[turn - 1]) }
         : { type: 'message', role: 'assistant', id: 'msg_report', content: [{ type: 'output_text', text: '完成' }] })
     }
     const read = vi.fn().mockResolvedValue({ page: { status: 'ok', nextCursor: null, transcript: '周三散步。' }, spans: [] })
@@ -123,14 +125,16 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(requests[0]).toMatchObject({ tools: [{ name: 'read_messages', parameters: {
       required: ['messageId'], additionalProperties: false, properties: {
         messageId: { type: 'string', minLength: 1 }, before: { type: 'integer', minimum: 0, maximum: 20 },
-        after: { type: 'integer', minimum: 0, maximum: 20 },
+        offset: { type: 'integer', minimum: 0 }, after: { type: 'integer', minimum: 0, maximum: 20 },
       },
     } }] })
     expect(requests[0]).not.toHaveProperty('tools.0.parameters.properties.cursor')
     expect(requests[1]).toMatchObject({ input: expect.arrayContaining([
       expect.objectContaining({ type: 'function_call_output', call_id: 'call_1', output: expect.stringContaining('messageId') }),
     ]) })
-    expect(read).toHaveBeenCalledExactlyOnceWith(lookup, 4_000, expect.any(String))
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenNthCalledWith(1, lookup, 4_000, expect.any(String))
+    expect(read).toHaveBeenNthCalledWith(2, continuation, 4_000, expect.any(String))
   })
   const busy = { type: 'response.failed', response: { status: 'failed', error: {
     code: 'server_error', message: 'The server is overloaded. Please try again later.' } } }

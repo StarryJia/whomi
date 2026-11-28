@@ -79,8 +79,14 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
   }
   function locate(request: InsightReadRequest): Position | keyof typeof errors {
     if (!request || typeof request !== 'object' || Array.isArray(request) ||
-      Object.keys(request).some(key => !['cursor', 'messageId', 'before', 'after'].includes(key))) return 'invalid_request'
+      Object.keys(request).some(key => !['cursor', 'messageId', 'before', 'after', 'offset'].includes(key))) return 'invalid_request'
     if (lookupOnly && (request.cursor !== undefined || typeof request.messageId !== 'string' || !request.messageId.trim())) return 'invalid_request'
+    if (request.offset !== undefined) {
+      if (!lookupOnly || typeof request.messageId !== 'string' || !nonnegative(request.offset) ||
+          request.before !== undefined || request.after !== undefined) return 'invalid_request'
+      const anchor = positions.get(request.messageId)
+      return anchor === undefined ? 'out_of_scope' : { index: anchor, offset: request.offset, limit: anchor + 1 }
+    }
     if (request.cursor !== undefined) {
       if (Object.keys(request).length !== 1 || typeof request.cursor !== 'string' || request.cursor.length > 100) return 'invalid_request'
       const fields = request.cursor.split('.')

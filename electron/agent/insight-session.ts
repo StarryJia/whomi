@@ -23,6 +23,7 @@ const readingParameters = Type.Object({
 }, { additionalProperties: false })
 
 const synthesisParameters = Type.Object({
+  offset: Type.Optional(Type.Integer({ minimum: 0, description: '续读同一条消息时传入上一片段标记中的结束位置，同时传原 messageId，省略 before 和 after。' })),
   messageId: Type.String({ minLength: 1, description: '要核查的消息编号，包括范围内的 replyToMessageId。' }),
   before: Type.Optional(Type.Integer({ minimum: 0, maximum: maxSynthesisContextMessages, description: '定位消息之前的条数，最多 20。' })),
   after: Type.Optional(Type.Integer({ minimum: 0, maximum: maxSynthesisContextMessages, description: '定位消息之后的条数，最多 20。' })),
