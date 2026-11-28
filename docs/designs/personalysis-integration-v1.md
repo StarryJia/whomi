@@ -115,6 +115,25 @@ Whomi 开发位于 `D:\CodexData\worktrees\issue-49-evaluation-design\whomi` 的
 
 - **离线验证结果（`7c87552`）**：`npm run typecheck` 通过；`npm run test:backend` 70 个文件 1,066 项全部通过（含 8 条短聊与 4,600 条长聊真实 Pi 运行器与模拟模型端到端测试、数据库第 17 → 18 版迁移、分段、时间覆盖与防崩溃清理测试）；`npm test -- --maxWorkers=2` 64 个文件 704 项全部通过；`npm run desktop:build` 通过。桌面 Playwright 界面用例（`pi-insights.spec.mjs`、`insight-ui.spec.mjs`、`system-prompts.spec.mjs`）已同步更新并通过静态检查；因当前执行环境无法申请正常 Windows 用户桌面测试授权，尚未在本会话直接启动 Electron 窗口运行桌面界面用例，亦未运行付费真实模型实测。
 
+### 2026-11-28 实测后第二轮定向优化（缓存复用、回查边界、五万条上限与先进先出排队）
+
+基于首轮安装包在 11 组真实聊天（118,470 条消息）上的用量与运行记录，定位到综合阶段空参数 `read_messages({})` 误拉全文、分段提取缓存命中率为 0%、超长会话分段偏碎与证据卡字段复述、以及多任务并发轮询冲刷缓存并虚增运行耗时四类问题。随后在 `codex/issue-49-evaluation-design` 分支依次落地提交 `343217e` 与 `7c053c1`：
+
+1. **综合局部回查契约与第 5 版宿主指令（`343217e`）**：
+   - `electron/agent/insight-session.ts` 在 `mode === 'synthesis'` 下提供独立 `synthesisParameters`（`messageId` 必填，禁止 `cursor`，`before`/`after` 上限均为 20，单次读取容量上限 4,000 词元）；`electron/main/insight-reader.ts` 同步增加 `lookupOnly` 与 `maxContextMessages` 纵深校验，拒绝空参数 `{}`、游标与超界上下文，成功页 `nextCursor` 固定为 `null`，前文占满容量时优先返回目标消息。
+   - `electron/data/ai/methodology.ts` 升级洞察宿主指令至第 5 版，区分无证据卡时的顺读与有证据卡时的按编号局部回查，消除第一层指令冲突；旧版（第 3、4 版）快照仍可正常加载恢复。
+2. **分段提取缓存修复、保守收紧证据卡与自适应分段上限（`343217e`）**：
+   - `electron/main/segmented-insight-generation.ts` 将分段提示词重排为追加式按行分隔的 JavaScript 对象表示法（JSONL）`priorEvidenceCards` 置顶、`segmentIndex` 与本段原文置后，校验失败后的纠正说明追加至末尾，确保相邻分段共享前缀逐字节一致。
+   - `electron/agent/runtime.ts` 为 `mode === 'segment'` 生成按 `taskKey` 与 `modelSessionKey` 确定的 36 字符通用唯一识别码（UUIDv8）传入 `SessionManager.inMemory(cwd, { id })`，保持无历史单轮特性的同时稳定 OpenAI Responses 的 `prompt_cache_key` 与 `session_id` 请求头。
+   - `electron/main/insight-evidence-card.ts` 保持原 JSON 结构与 SQLite 第 18 版表结构完全兼容，保守去除「记录未说明」等占位文本、跳过无信号寒暄、消除 `events` 与 `selfSignals` 复述并聚焦跨期未决问题（每段宜不超过 3 条）。
+   - `electron/main/insight-segmentation.ts` 保留常规会话 24,000 词元分段上限；总词元超过 12 段阈值（288,000 词元）且模型输入容量允许时平滑提升至最高 36,000 词元，运行时保留已规划段长并在模型容量收紧时继续安全拆分。
+3. **50,000 条消息上限、先进先出（FIFO）洞察排队与排队不计时（`7c053c1`）**：
+   - `src/shared/conversation-insights.ts`、`electron/data/ai/repository.ts` 与 `electron/main/app-error-logs.ts` 引入 `MAX_INSIGHT_MESSAGES = 50_000` 与错误码 `INSIGHT_SCOPE_TOO_LARGE`：`previewInsightScope` 保持返回真实可分析条数，`prepareAnalysis` 与 `confirmAnalysis` 双重拒绝超限新洞察；存量已创建任务不受影响。前端范围组件在超限时展示唯一一处内联提示，跳过 `prepareAnalysis` 并禁用「开始洞察」。
+   - `electron/main/ai-service.ts` 与 `electron/main/ai-router.ts` 实现任务级严格先进先出（FIFO）洞察运行槽位，同一时刻仅 1 项洞察处于 `running`；其余已确认或续跑的洞察保持 `queued` 状态并立即通知所属窗口，排队期间不进入运行态、不采样、不启动运行计时器（排队等待不计入 `elapsedMs`）；暂停、删除或停用模型时可单独移除排队任务而不干扰正在运行的洞察，交互式对话与模型连接检测仍按高优先级在请求间隙插队。
+   - 前端浮窗（`workspace.tsx`）与洞察列表（`insights-library.tsx`、`insight-task.tsx`、`analysis-panel.css`）区分「排队中」与「生成中」，排队期间支持暂停且「已运行时间」保持静止。
+
+- **第二轮离线验证结果（`7c053c1`）**：`npm run typecheck` 通过；`npm run test:backend` 70 个文件 1,097 项全部通过（新增缓存键、局部回查、自适应分段、50,000 条边界、先进先出排队、排队不计时与跨窗口路由回归）；`npm test -- --maxWorkers=2` 64 个文件 710 项全部通过（含超限单点提示、排队静态计时与暂停出队前端测试）；`npm run desktop:build` 通过。按仓库约定未在受限沙箱运行 Electron / Playwright 桌面界面测试；真实 11 组聊天的缓存命中率与成稿耗时复测待重新打包安装后验证。
+
 ## 5. 实际验收结果与边界
 
 程序接线与真实模型行为分开验收；以下记录 `codex/issue-49-evaluation-design` 分支的实际检查与实测结果，以及尚未执行的独立研究项。
