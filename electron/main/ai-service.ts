@@ -4,6 +4,7 @@ import { safeFields } from './operation-fields'
 import { generatePiInsight, verifyInsightExcerpts, type InsightReceipt, type PiInsightCheckpoint } from './pi-insight-generation'
 import { generateSegmentedInsight, methodologySegmentBudget, type SegmentedInsightCheckpoint } from './segmented-insight-generation'
 import { planInsightSegments } from './insight-segmentation'
+import { estimateTranscriptTokens, formatInsightTranscript } from './insight-transcript'
 import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
 import { createInsightTraceWriter } from './insight-trace'
 import type { AgentRunInput, AgentRunResult, InsightRequestContext, InsightRuntimeCallbacks } from '../agent/protocol'
@@ -321,7 +322,9 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             signal.throwIfAborted()
             sources.push(...await read(refs.slice(i, i + 1024).map(ref => ref.messageId)))
           }
-          segments = planInsightSegments(sources, initial.snapshot.timezone, methodologySegmentBudget(limits.maxInputTokens, initial.methodology, editablePrompt))
+          const estimatedTotalTokens = estimateTranscriptTokens(formatInsightTranscript(sources, initial.snapshot.timezone))
+          const budget = methodologySegmentBudget(limits.maxInputTokens, initial.methodology, editablePrompt, '', estimatedTotalTokens)
+          segments = planInsightSegments(sources, initial.snapshot.timezone, budget, estimatedTotalTokens)
         }
         if (checkpoint?.version === 'segmented-insight-v1' || (segments && segments.length > 1)) {
           if (!initial.methodology || !segments) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')

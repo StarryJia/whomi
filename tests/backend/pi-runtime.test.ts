@@ -22,7 +22,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
   let directory: string
   let server: ReturnType<typeof createServer>
   let model: AiModel
-  let requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[]
+  let requests: { messages: { role: string; content: unknown }[]; tools?: unknown[]; prompt_cache_key?: string }[]
   let answer: (response: ServerResponse) => void
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), 'whomi-pi-'))
@@ -76,6 +76,62 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     response.end(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
   }
+  function finishResponse(response: ServerResponse, item: object) {
+    frames(response, { type: 'response.output_item.done', output_index: 0, item },
+      { type: 'response.completed', response: { status: 'completed', output: [item], usage: { input_tokens: 15, output_tokens: 5 } } })
+  }
+
+  it('分段提取只发送本段输入，同一任务与模型复用 Responses 缓存键和会话标识', async () => {
+    const headers: (string | string[] | undefined)[] = []
+    server.on('request', request => headers.push(request.headers.session_id))
+    answer = response => finishResponse(response, { type: 'message', role: 'assistant', id: 'msg_card',
+      content: [{ type: 'output_text', text: '本段提取结果' }] })
+    const events: InsightRuntimeEvent[] = []
+    const selected = { ...model, protocol: 'openai-responses' as const }
+    for (const [key, modelSessionKey, prompt] of [
+      ['task-one', 'model-A', '第一段原文'], ['task-one', 'model-A', '第二段原文'],
+      ['task-two', 'model-A', '另一任务原文'], ['task-one', 'model-B', '切换模型后的原文'],
+    ]) {
+      const result = await new PiRuntime(directory).run({ ...input(selected, prompt), key,
+        insightSession: { mode: 'segment', modelSessionKey, processing: defaultProcessing } },
+      { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } })
+      expect(result.checkpoint).toBe('')
+      expect(JSON.stringify(requests.at(-1))).toContain(prompt)
+      expect(JSON.stringify(requests.at(-1))).not.toContain('本段提取结果')
+    }
+    expect(JSON.stringify(requests[1])).not.toContain('第一段原文')
+    expect(events.filter(event => event.type === 'request').map(event => event.kind)).toEqual(Array(4).fill('inference'))
+    const keys = requests.map(request => request.prompt_cache_key)
+    for (const key of keys) expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(new Set(keys).size).toBe(3)
+    expect(headers).toEqual(keys)
+  }, 20000)
+
+  it('综合回查拒绝空参数，按消息编号读取时最多分配 4000 词元', async () => {
+    const lookup = { messageId: '1', before: 20, after: 20 }
+    answer = response => {
+      const turn = requests.length
+      finishResponse(response, turn <= 2
+        ? { type: 'function_call', id: 'fc_' + turn, call_id: 'call_' + turn, name: 'read_messages', arguments: JSON.stringify(turn === 1 ? {} : lookup) }
+        : { type: 'message', role: 'assistant', id: 'msg_report', content: [{ type: 'output_text', text: '完成' }] })
+    }
+    const read = vi.fn().mockResolvedValue({ page: { status: 'ok', nextCursor: null, transcript: '周三散步。' }, spans: [] })
+    await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }),
+      insightSession: { mode: 'synthesis', processing: defaultProcessing } },
+    { ...options(), insight: { read, record: async () => {} } })
+    expect(requests[0]).toMatchObject({ tools: [{ name: 'read_messages', parameters: {
+      required: ['messageId'], additionalProperties: false, properties: {
+        messageId: { type: 'string', minLength: 1 }, before: { type: 'integer', minimum: 0, maximum: 20 },
+        after: { type: 'integer', minimum: 0, maximum: 20 },
+      },
+    } }] })
+    expect(requests[0]).not.toHaveProperty('tools.0.parameters.properties.cursor')
+    expect(requests[1]).toMatchObject({ input: expect.arrayContaining([
+      expect.objectContaining({ type: 'function_call_output', call_id: 'call_1', output: expect.stringContaining('messageId') }),
+    ]) })
+    expect(read).toHaveBeenCalledExactlyOnceWith(lookup, 4_000, expect.any(String))
+  })
   const busy = { type: 'response.failed', response: { status: 'failed', error: {
     code: 'server_error', message: 'The server is overloaded. Please try again later.' } } }
   function jsonError(response: ServerResponse, status: number, code: string, message: string) {

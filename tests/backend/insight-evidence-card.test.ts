@@ -23,6 +23,15 @@ test('证据卡保留逐字引文和有来源的跨期修正，空的可选列�
   expect(parse({ ...card, revisions: [{ ...card.revisions[0], kind: 'added_context', messageIds: ['11'] }] }).revisions[0].kind).toBe('added_context')
 })
 
+test('无信号时段可交空卡，旧卡的占位说明、摘录和未决问题仍原样保留', () => {
+  const empty = { period: '第二段', events: [], selfSignals: [], riskSignals: [], revisions: [], openThreads: [] }
+  expect(parse(empty)).toEqual(empty)
+  const legacy = { ...card, events: [{ ...card.events[0], options: '记录未说明' }],
+    selfSignals: [{ ...card.selfSignals[0], excerpts: [...card.selfSignals[0].excerpts, { messageId: '11', text: '这次' }] }],
+    openThreads: ['分工', '时间', '地点', '后续安排'].map(text => ({ text, messageIds: ['11'] })) }
+  expect(parse(legacy)).toEqual(legacy)
+})
+
 test.each([
   ['事件引用旧段', { events: [{ ...card.events[0], messageIds: ['1'] }] }],
   ['观察引用范围外原话', { selfSignals: [{ ...card.selfSignals[0], counterexampleIds: ['22'] }] }],

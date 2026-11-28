@@ -9,7 +9,7 @@ import { insightEvidenceCardContract, parseInsightEvidenceCard } from './insight
 import { createMessageProcessor } from './message-processing'
 import { insightWorkload } from './pi-insight-capacity'
 import { generatePiInsight, overloadBackoffMs, type InsightReceipt, type PiInsightCheckpoint, type PiInsightOptions } from './pi-insight-generation'
-import { insightSegmentTokenBudget, planInsightSegments, type InsightSegmentPlan } from './insight-segmentation'
+import { adaptiveSegmentThreshold, insightSegmentTokenBudget, planInsightSegments, type InsightSegmentPlan } from './insight-segmentation'
 import { estimateTranscriptTokens, formatInsightTranscript } from './insight-transcript'
 
 export type SegmentedInsightCheckpoint = Omit<PiInsightCheckpoint, 'version'> & {
@@ -34,15 +34,19 @@ export function segmentEvidenceSystemPrompt(methodology: MethodologySnapshot, ed
   return layers.join('\n\n')
 }
 
-export function methodologySegmentBudget(maxInputTokens: number, methodology: MethodologySnapshot, editablePrompt: string, promptHeader = '') {
+export function methodologySegmentBudget(maxInputTokens: number, methodology: MethodologySnapshot, editablePrompt: string, promptHeader = '', estimatedTotalTokens?: number) {
   const editable = editablePrompt.trim() ? editablePrompt : ''
   const system = segmentEvidenceSystemPrompt(methodology, editable)
   const instructionTokens = estimateFrozenInstructionTokens(system.slice(0, system.length - editable.length)) + Buffer.byteLength(editable)
-  const planned = insightSegmentTokenBudget(maxInputTokens, instructionTokens)
+  const planned = insightSegmentTokenBudget(maxInputTokens, instructionTokens, estimatedTotalTokens)
   return promptHeader ? Math.min(planned, maxInputTokens - instructionTokens - estimateTranscriptTokens(promptHeader) - 128) : planned
 }
 
 const invalidCheckpoint = () => new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
+
+function evidenceCardLine({ segmentIndex, data }: InsightEvidenceCardRecord) {
+  return JSON.stringify({ segmentIndex, ...data }) + '\n'
+}
 
 function checkProgress(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
   const sources = options.snapshot.sources
@@ -125,7 +129,7 @@ async function extractCard(options: Options, state: SegmentedInsightCheckpoint, 
       const result = await options.run({ key: 'insight:' + state.taskId, model, thinkingLevel: options.thinkingLevel,
         purpose: 'insight', checkpoint: null, insightSession: { mode: 'segment', processing: state.processing,
           modelSessionKey: state.modelSessionKey, fixedPromptLength: systemPrompt.length - (options.editablePrompt.trim() ? options.editablePrompt.length : 0) },
-        systemPrompt, prompt: correction ? correction + '\n' + prompt : prompt }, callbacks)
+        systemPrompt, prompt: correction ? prompt + '\n\n[修正要求]\n' + correction : prompt }, callbacks)
       signal.throwIfAborted()
       if (!receipt) throw invalidCheckpoint()
       const data = parseInsightEvidenceCard(result.text, segment.index, sources, earlierIds, protect)
@@ -173,12 +177,15 @@ export async function generateSegmentedInsight(options: Options) {
   await options.save(state)
   await refreshTrace()
   const earlierIds = new Set(state.coverage.coveredMessageIds)
+  let cardPrefix = '阶段证据卡\npriorEvidenceCards (JSONL):\n' + cards.map(evidenceCardLine).join('')
   while (cards.length < state.segments.length) {
     signal.throwIfAborted()
     let segment = state.segments[cards.length]
-    const prior = cards.map(({ segmentIndex, data }) => ({ segmentIndex, ...data }))
-    const header = '阶段证据卡\nsegmentIndex: ' + segment.index + '\npriorEvidenceCards: ' + JSON.stringify(prior) + '\ntranscript:\n'
-    const budget = methodologySegmentBudget(state.workload.capacity.maxInputTokens, options.methodology, options.editablePrompt, header)
+    const header = cardPrefix + '---\nsegmentIndex: ' + segment.index + '\ntranscript:\n'
+    const planTotal = state.segments.reduce((sum, item) => sum + item.estimatedTokens, 0)
+    // 分段内的发言人简称可能缩小合计词元，保留原计划段大小作为自适应目标的下限。
+    const estimatedTotalTokens = Math.max(planTotal, segment.estimatedTokens * adaptiveSegmentThreshold)
+    const budget = methodologySegmentBudget(state.workload.capacity.maxInputTokens, options.methodology, options.editablePrompt, header, estimatedTotalTokens)
     if (budget <= 0) throw new BoundaryError('MODEL_CONTEXT_LIMIT', '当前模型放不下方法和已存证据卡，请选择输入容量更大的模型后继续。')
     let ids = snapshot.sources.slice(segment.startIndex, segment.endIndex + 1).map(source => source.messageId)
     let sources = await options.read(ids)
@@ -188,7 +195,7 @@ export async function generateSegmentedInsight(options: Options) {
     }
     // 换用小窗口模型或旧卡超出预留时，仅拆分未送阅的时段，保留旧卡与修订指向的编号。
     if (segment.messageCount > 1 && segment.estimatedTokens > budget) {
-      const split = planInsightSegments(sources, snapshot.timezone, budget).map(plan => ({ ...plan,
+      const split = planInsightSegments(sources, snapshot.timezone, budget, estimatedTotalTokens).map(plan => ({ ...plan,
         index: segment.index + plan.index, startIndex: segment.startIndex + plan.startIndex, endIndex: segment.startIndex + plan.endIndex }))
       const suffix = state.segments.slice(segment.index + 1).map(plan => ({ ...plan, index: plan.index + split.length - 1 }))
       state.segments = [...state.segments.slice(0, segment.index), ...split, ...suffix]
@@ -202,6 +209,7 @@ export async function generateSegmentedInsight(options: Options) {
     state.coverage = { coveredMessageIds: [...state.coverage.coveredMessageIds, ...ids], partial: {} }
     await options.save(state, receipt, card)
     cards.push(card)
+    cardPrefix += evidenceCardLine(card)
     for (const id of ids) earlierIds.add(id)
     options.operation.event('segment', { phase: 'reading', batch: segmentIndex + 1, totalBatches: state.segments.length,
       requestNumber: state.requests, readCount: earlierIds.size, messageCount: snapshot.sources.length })

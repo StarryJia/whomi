@@ -1,3 +1,5 @@
+export const maxSynthesisContextMessages = 20
+
 export type InsightReadRequest = { cursor?: string; messageId?: string; before?: number; after?: number }
 
 export type InsightReadMessage = {

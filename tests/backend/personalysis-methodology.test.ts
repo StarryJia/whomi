@@ -104,6 +104,16 @@ test('方法快照完整往返，字段顺序不影响身份，所有字段损�
   expect(() => parseMethodologySnapshot(JSON.stringify(snapshot), 'dialogue')).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
 })
 
+test('恢复第 4 版洞察快照时使用已保存的阅读约定', async () => {
+  const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot } = await import('../../electron/data/ai/methodology')
+  const current = createMethodologySnapshot('insight')
+  const instructions = current.hostAdapter.instructions.replace(/^阅读与交付。.*$/m,
+    '阅读与交付。用 read_messages 通读 Whomi 指定会话的全部所选记录，按需回查，再用保留的 nextCursor 继续顺读。isSelf 标记用户本人。压缩时只写阅读笔记，保留游标、消息编号、反例和未决事项，禁止输出报告 JSON。最终交付或修正报告时只返回一个合法的 JSON 对象，不向读者追问。')
+  const old = { ...current, hostAdapter: { ...current.hostAdapter, instructions, version: '4' } }
+  old.fingerprint = methodologyFingerprint(old)
+  expect(parseMethodologySnapshot(JSON.stringify(old), 'insight')).toEqual(old)
+})
+
 test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务的方法，宿主边界高于可编辑偏好', async mode => {
   const { createMethodologySnapshot, assembleMethodologyPrompt } = await import('../../electron/data/ai/methodology')
   const snapshot = createMethodologySnapshot(mode)
@@ -121,7 +131,9 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   expect(prompt).toContain(mode === 'insight' ? materialHeading : dialogueHeading)
   expect(prompt).not.toContain(mode === 'insight' ? dialogueHeading : materialHeading)
   if (mode === 'insight') {
-    expect(snapshot.hostAdapter.version).toBe('4')
+    expect(snapshot.hostAdapter.version).toBe('5')
+    expect(host).toContain('未提供阶段证据卡时，用 read_messages 通读全部所选记录')
+    expect(host).toContain('已提供全部阶段证据卡时，基于全部证据卡成稿，仅在核实具体原话或上下文时按 messageId 局部回查')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
   } else {
     expect(snapshot.hostAdapter.version).toBe('2')

@@ -16,7 +16,7 @@ const common = [
 ].join('\n')
 
 const insight = [
-  '阅读与交付。用 read_messages 通读 Whomi 指定会话的全部所选记录，按需回查，再用保留的 nextCursor 继续顺读。isSelf 标记用户本人。压缩时只写阅读笔记，保留游标、消息编号、反例和未决事项，禁止输出报告 JSON。最终交付或修正报告时只返回一个合法的 JSON 对象，不向读者追问。',
+  '阅读与交付。未提供阶段证据卡时，用 read_messages 通读全部所选记录，按需回查，再用保留的 nextCursor 继续顺读。已提供全部阶段证据卡时，基于全部证据卡成稿，仅在核实具体原话或上下文时按 messageId 局部回查。isSelf 标记用户本人。压缩时只写阅读笔记，保留游标、消息编号、反例和未决事项，禁止输出报告 JSON。最终交付或修正报告时只返回一个合法的 JSON 对象，不向读者追问。',
 
   '风险识别。材料中有自伤、自杀、暴力、虐待、威胁或强制控制的具体信号时，设 safetyLead 为 true。aboutYou 第一段仅客观指出并分析记录中的风险事实，该段显示在人格预测之前。不得把威胁、暴力或控制淡化为沟通分歧，不推测风险是否持续，不虚构「若现在遭遇……」等情境，不提供安全措施、脱身步骤、危机热线、紧急服务或行动及关系建议。其余报告省略 safetyLead。',
 
@@ -50,7 +50,7 @@ export function methodologyFingerprint(snapshot: Omit<MethodologySnapshot, 'fing
 
 export function createMethodologySnapshot(mode: Mode): MethodologySnapshot {
   const snapshot = { schemaVersion: 1 as const, methodology: loadPersonalysis(mode),
-    hostAdapter: { mode, version: mode === 'insight' ? '4' : '2', instructions: common + '\n\n' + (mode === 'insight' ? insight : dialogue) } }
+    hostAdapter: { mode, version: mode === 'insight' ? '5' : '2', instructions: common + '\n\n' + (mode === 'insight' ? insight : dialogue) } }
   return { ...snapshot, fingerprint: methodologyFingerprint(snapshot) }
 }
 
