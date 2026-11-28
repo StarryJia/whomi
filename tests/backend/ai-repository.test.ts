@@ -8,6 +8,7 @@ import type { InsightReport } from '../../src/shared/conversation-insights'
 import { currentOverviewContributions } from '../../src/shared/insight-overview'
 import { createDataService } from '../../electron/data/service'
 import { createDataDispatcher } from '../../electron/data/dispatch'
+import { isDiagnosticCode } from '../../electron/main/app-error-logs'
 import { validateAiCall, validateAiResult } from '../../src/shared/ai-validation'
 import { aiSchema } from '../../electron/data/ai/schema'
 import { purgeConversation } from '../../electron/data/db/purge'
@@ -265,6 +266,64 @@ test('analysis preparation is local and confirmations are idempotent with a fixe
   await expect(repository.confirmAnalysis({ token: preparation.token, requestId: 'different' }, 1002)).rejects.toHaveProperty('code')
   const another = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example' }, 1002)
   await expect(repository.confirmAnalysis({ token: another.token, requestId: 'second' }, 1003)).rejects.toMatchObject({ code: 'ANALYSIS_BUSY' })
+})
+
+test('超限范围显示实际条数，按日期缩小至 50,000 条可以准备并确认', async () => {
+  const { store, repository } = await setup()
+  const input = { conversationId: '1', modelId: 'example' }
+  store.writer.exec(`UPDATE messages SET sent_at_ms=0 WHERE id=1;
+    WITH RECURSIVE extra(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM extra WHERE n<49999)
+    INSERT INTO messages(conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms)
+    SELECT 1,1,'member','本人','text','示例消息',n+1,0 FROM extra`)
+  expect(repository.previewInsightScope({ conversationId: '1' }).analyzableMessages).toBe(50_001)
+  await expect(repository.prepareAnalysis(input)).rejects.toMatchObject({
+    code: 'INSIGHT_SCOPE_TOO_LARGE', action: '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。',
+  })
+  const scope = { kind: 'dates', startDate: '1970-01-01', endDate: '1970-01-01', timezone: 'UTC' } as const
+  const preparation = await repository.prepareAnalysis({ ...input, scope })
+  expect(preparation.analyzableMessages).toBe(50_000)
+  await expect(repository.confirmAnalysis({ token: preparation.token, requestId: 'at-limit' }))
+    .resolves.toMatchObject({ totalMessages: 50_000, scope, state: 'queued' })
+}, 30_000)
+
+test.each(['准备条数', '快照来源'])('确认时拒绝超限的%s，不创建任务', async field => {
+  const { store, repository } = await setup()
+  const { token } = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example' })
+  if (field === '准备条数') {
+    store.writer.prepare("UPDATE ai_preparations SET data=json_set(data,'$.analyzableMessages',50001,'$.totalMessages',50001) WHERE token=?").run(token)
+  } else {
+    const { source } = store.reader.prepare("SELECT json_extract(insight_snapshot,'$.sources[0]') AS source FROM ai_preparations WHERE token=?").get(token) as { source: string }
+    const sources = Array(50_001).fill(JSON.parse(source))
+    store.writer.prepare("UPDATE ai_preparations SET insight_snapshot=json_set(insight_snapshot,'$.sources',json(?)) WHERE token=?").run(JSON.stringify(sources), token)
+  }
+  await expect(repository.confirmAnalysis({ token, requestId: 'oversized' })).rejects.toMatchObject({
+    code: 'INSIGHT_SCOPE_TOO_LARGE', action: '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。',
+  })
+  expect(repository.listAnalyses()).toEqual([])
+})
+
+test('超限错误可写入诊断日志', () => {
+  expect(isDiagnosticCode('INSIGHT_SCOPE_TOO_LARGE')).toBe(true)
+})
+
+test('超限的存量任务仍可查看、列出、读取报告和继续洞察', async () => {
+  const { store, repository } = await setup()
+  const completed = await task(repository, 'legacy-report')
+  await repository.saveInsightCheckpoint(completed.id, 'reading', ['1', '2'])
+  await repository.completeAnalysis(completed.id, report)
+  const paused = await task(repository, 'legacy-paused')
+  await repository.saveAnalysis(paused.id, { state: 'stopped' })
+
+  const sources = Array.from({ length: 50_001 }, (_, i) => ({ messageId: String(i + 1), revision: 'saved', originalRevision: 'original' }))
+  store.writer.prepare('UPDATE ai_insight_snapshots SET sources=?').run(JSON.stringify(sources))
+  store.writer.exec('UPDATE ai_analysis_tasks SET total_messages=50001')
+  expect(repository.getAnalysis(paused.id)).toMatchObject({ state: 'stopped', totalMessages: 50_001 })
+  expect(repository.listAnalyses()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: completed.id, totalMessages: 50_001 }),
+    expect.objectContaining({ id: paused.id, totalMessages: 50_001 }),
+  ]))
+  expect(repository.getReport(completed.id)).toEqual(report)
+  await expect(repository.resumeAnalysis(paused.id)).resolves.toMatchObject({ state: 'queued', totalMessages: 50_001 })
 })
 test('changed identity, configuration and expired confirmations require preparing again', async () => {
   for (const change of ['identity', 'model', 'expiry'] as const) {

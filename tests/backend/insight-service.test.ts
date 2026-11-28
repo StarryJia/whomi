@@ -4,7 +4,12 @@ import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
 import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test, vi } from 'vitest'
+import { expect, onTestFinished, test, vi } from 'vitest'
+import { createAiRepository } from '../../electron/data/ai/repository'
+import { openStore } from '../../electron/data/db/open'
+import { purgeConversation } from '../../electron/data/db/purge'
+import { temporaryStore } from './helpers'
+import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { createAiService, type AiServiceOptions, type RuntimeInput, type RuntimeRunner } from '../../electron/main/ai-service'
 import { createOperationDiagnostics } from '../../electron/main/operation-diagnostics'
 import { BoundaryError } from '../../src/shared/desktop-validation'
@@ -12,6 +17,206 @@ import type { AnalysisTask } from '../../src/shared/ai-contract'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { legacyPrompts } from '../../electron/data/ai/legacy-prompts'
 import { createAppErrorLogs, type AppError } from '../../electron/main/app-error-logs'
+
+async function queueFixture(beforeSave?: (id: string, state: AnalysisTask['state']) => Promise<void>) {
+  const temp = temporaryStore()
+  const store = openStore(temp.path)
+  onTestFinished(() => { store.close(); temp.cleanup() })
+  store.writer.exec(`INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'A','direct',0),(2,'B','direct',0),(3,'C','direct',0);
+    INSERT INTO source_conversations(id,conversation_id,platform,namespace) SELECT id,id,'example',title FROM conversations;
+    INSERT INTO memberships(id,conversation_id,source_conversation_id,source_key,display_name) SELECT id,id,id,'me','本人' FROM conversations;
+    INSERT INTO self_confirmations(conversation_id,member_id,status,source) SELECT id,id,'confirmed','user' FROM conversations;
+    INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal)
+      SELECT id,id,id,'member','本人','text','周末一起散步',0 FROM conversations`)
+  const repository = createAiRepository(store, async operation => operation())
+  const requests: string[] = []
+  const events: AnalysisTask[] = []
+  const confirmationTokens: string[] = []
+  const elapsedWrites: string[] = []
+  const entries = await Promise.all(['A', 'B', 'C'].map(async (modelId, index) => {
+    const conversationId = String(index + 1)
+    await repository.saveModel({ id: modelId, label: modelId, model: modelId, baseUrl: 'http://localhost', contextWindow: 16000, maxTokens: 1000, enabled: true })
+    const { token } = await repository.prepareAnalysis({ conversationId, modelId })
+    return { modelId, conversationId, input: { token, requestId: modelId }, started: Promise.withResolvers<void>(), finish: Promise.withResolvers<void>() }
+  }))
+  const service = createAiService({
+    changed: (_event, token) => { if (token) confirmationTokens.push(token) },
+    storage: async (method, args) => {
+      if (method === 'saveInsightElapsed') elapsedWrites.push(String(args[0]))
+      if (method === 'saveAnalysis' && beforeSave) await beforeSave(String(args[0]), (args[1] as AnalysisTask).state)
+      return Reflect.apply(Reflect.get(repository, method), repository, args)
+    },
+    secrets: { encrypt: String, decrypt: String },
+    runtime: { run: async (input, { signal, insight }) => {
+      if (!insight) { requests.push('connection'); return { text: 'OK', usage: {}, checkpoint: '' } }
+      const entry = entries.find(item => item.modelId === input.model.id)!
+      await insight.record({ type: 'requestStart', requestId: 'read', kind: 'inference' })
+      signal.throwIfAborted()
+      requests.push(entry.modelId + ':read')
+      entry.started.resolve()
+      const abort = () => entry.finish.reject(signal.reason)
+      signal.addEventListener('abort', abort, { once: true })
+      try { await entry.finish.promise } finally { signal.removeEventListener('abort', abort) }
+      const page = await insight.read({}, 4000)
+      await insight.record({ type: 'request', requestId: 'read', kind: 'inference', success: true, spans: page.spans, checkpoint: 'read', usage: {} })
+      await insight.record({ type: 'requestStart', requestId: 'write', kind: 'inference' })
+      requests.push(entry.modelId + ':write')
+      await insight.record({ type: 'request', requestId: 'write', kind: 'inference', success: true, spans: [], checkpoint: 'write', usage: {} })
+      const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
+      return { text: JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'walk', fragments: [{ messageIds: [entry.conversationId] }] }], judgments: sampleJudgments() }), usage: {}, checkpoint: 'write' }
+    } },
+  })
+  onTestFinished(() => service.close())
+  service.subscribe(event => { if (event.kind === 'analysis') events.push(event.snapshot) })
+  const [a, b, c] = entries
+  const submit = () => Promise.all(entries.map(item => service.confirmAnalysis(item.input)))
+  return { service, repository, store, a, b, c, events, requests, elapsedWrites, submit, confirmationTokens }
+}
+
+function useQueueClock() {
+  vi.useFakeTimers({ now: 1000, toFake: ['Date', 'setInterval', 'clearInterval'] })
+  onTestFinished(() => { vi.useRealTimers() })
+}
+
+test('三个会话按确认顺序独占洞察槽位，排队不采样，重放确认只发布一次入队事件', async () => {
+  useQueueClock()
+  const { service, a, b, c, events, requests, elapsedWrites, submit, confirmationTokens } = await queueFixture()
+  const [first, second, third] = await submit()
+  await a.started.promise
+  await service.confirmAnalysis(b.input)
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(await service.getAnalysis(first.id)).toMatchObject({ state: 'running', elapsedMs: 10_000, elapsedSampledAtMs: 11_000 })
+  for (const task of [second, third]) {
+    const queued = await service.getAnalysis(task.id)
+    expect(queued).toMatchObject({ state: 'queued', elapsedMs: 0 })
+    expect(queued.elapsedSampledAtMs).toBeUndefined()
+    expect(elapsedWrites).not.toContain(task.id)
+  }
+  expect(events.filter(task => task.state === 'queued').map(task => task.modelId)).toEqual(['A', 'B', 'C'])
+  expect(confirmationTokens).toEqual([a.input.token, b.input.token, c.input.token])
+  expect(requests).toEqual(['A:read'])
+  const connection = service.testModel('A')
+  a.finish.resolve()
+  await connection
+  await b.started.promise
+  expect(await service.getAnalysis(first.id)).toMatchObject({ state: 'completed', elapsedMs: 10_000 })
+  expect(await service.getAnalysis(second.id)).toMatchObject({ state: 'running', elapsedMs: 0, elapsedSampledAtMs: 11_000 })
+  expect((await service.getAnalysis(third.id)).state).toBe('queued')
+  b.finish.resolve()
+  await c.started.promise
+  expect((await service.getAnalysis(second.id)).state).toBe('completed')
+  c.finish.resolve()
+  await service.idle()
+  expect((await service.getAnalysis(third.id)).state).toBe('completed')
+  expect(requests).toEqual(['A:read', 'connection', 'A:write', 'B:read', 'B:write', 'C:read', 'C:write'])
+  expect(service.isBusy()).toBe(false)
+})
+
+test.each(['stopAnalysis', 'deleteAnalysis', 'stopModelTasks', 'deleteConversation'] as const)(
+  '%s 可单独移出队中的 B，A 继续运行并将槽位交给 C', async cancel => {
+    useQueueClock()
+    const { service, store, a, b, c, submit, events, requests } = await queueFixture()
+    const [first, second, third] = await submit()
+    await a.started.promise
+    await vi.advanceTimersByTimeAsync(1200)
+    expect(service.isBusy()).toBe(true)
+    expect(service.hasModelWork([b.modelId])).toBe(true)
+    if (cancel === 'stopModelTasks') await service.stopModelTasks([b.modelId])
+    else if (cancel === 'deleteConversation') await service.deleteConversation(b.conversationId, async () => purgeConversation(store, b.conversationId))
+    else await service[cancel](second.id)
+    if (cancel === 'deleteAnalysis' || cancel === 'deleteConversation') {
+      expect((await service.listAnalyses()).map(task => task.id)).not.toContain(second.id)
+    } else {
+      expect(await service.getAnalysis(second.id)).toMatchObject({ state: 'stopped', elapsedMs: 0 })
+    }
+    expect(events.filter(task => task.id === second.id).map(task => task.state)).toEqual(['queued', 'stopped'])
+    expect(service.hasModelWork([b.modelId])).toBe(false)
+    expect((await service.getAnalysis(first.id)).state).toBe('running')
+    expect((await service.getAnalysis(third.id)).state).toBe('queued')
+    a.finish.resolve()
+    await c.started.promise
+    c.finish.resolve()
+    await service.idle()
+    expect((await service.getAnalysis(first.id)).state).toBe('completed')
+    expect((await service.getAnalysis(third.id)).state).toBe('completed')
+    expect(requests).toEqual(['A:read', 'A:write', 'C:read', 'C:write'])
+  })
+
+test('续跑任务排队时保留已用时间，再次暂停并继续后排在 C 后面', async () => {
+  useQueueClock()
+  const { service, repository, a, b, c, events, requests } = await queueFixture()
+  const previous = await repository.confirmAnalysis(b.input)
+  await repository.saveAnalysis(previous.id, { state: 'running' })
+  await repository.saveInsightElapsed(previous.id, 4250)
+  await repository.saveAnalysis(previous.id, { state: 'stopped' })
+  await service.confirmAnalysis(a.input)
+  await a.started.promise
+  await service.continueAnalysis(previous.id)
+  await service.confirmAnalysis(c.input)
+  await vi.advanceTimersByTimeAsync(10_000)
+  const queued = await service.getAnalysis(previous.id)
+  expect(queued).toMatchObject({ state: 'queued', elapsedMs: 4250 })
+  expect(queued.elapsedSampledAtMs).toBeUndefined()
+  expect(await service.stopAnalysis(previous.id)).toMatchObject({ state: 'stopped', elapsedMs: 4250 })
+  await service.continueAnalysis(previous.id)
+  expect(events.filter(task => task.id === previous.id).map(task => task.state)).toEqual(['queued', 'stopped', 'queued'])
+  a.finish.resolve()
+  await c.started.promise
+  c.finish.resolve()
+  await b.started.promise
+  expect(await service.getAnalysis(previous.id)).toMatchObject({ state: 'running', elapsedMs: 4250 })
+  b.finish.resolve()
+  await service.idle()
+  expect(requests).toEqual(['A:read', 'A:write', 'C:read', 'C:write', 'B:read', 'B:write'])
+})
+
+test.each(['stopAnalysis', 'deleteAnalysis', 'failure'] as const)(
+  '运行中的 A 遇到 %s 时先保存终态，再发布 B 的运行状态', async action => {
+    const saving = Promise.withResolvers<void>(), saved = Promise.withResolvers<void>()
+    const { service, a, b, c, submit, events } = await queueFixture(async (_id, state) => {
+      if (state === 'stopped' || state === 'failed') { saving.resolve(); await saved.promise }
+    })
+    onTestFinished(() => saved.resolve())
+    const [first, second] = await submit()
+    await a.started.promise
+    let cancel: Promise<unknown> | undefined
+    if (action === 'failure') a.finish.reject(new BoundaryError('INSIGHT_REASONING_UNSUPPORTED'))
+    else cancel = service[action](first.id)
+    await saving.promise
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve))
+      expect((await service.getAnalysis(first.id)).state).toBe('running')
+      expect((await service.getAnalysis(second.id)).state).toBe('queued')
+    } finally { saved.resolve() }
+    await cancel
+    await b.started.promise
+    const terminal = events.findIndex(task => task.id === first.id && task.state === (action === 'failure' ? 'failed' : 'stopped'))
+    expect(terminal).toBeGreaterThanOrEqual(0)
+    expect(events.findIndex(task => task.id === second.id && task.state === 'running')).toBeGreaterThan(terminal)
+    b.finish.resolve()
+    await c.started.promise
+    c.finish.resolve()
+    await service.idle()
+    expect((await service.getAnalysis(second.id)).state).toBe('completed')
+  })
+
+test('关闭时同时中止运行和排队的洞察，等待 idle 可读到已中断的任务', async () => {
+  useQueueClock()
+  const { service, a, submit, requests } = await queueFixture()
+  const tasks = await submit()
+  await a.started.promise
+  await vi.advanceTimersByTimeAsync(5000)
+  const idle = service.idle()
+  await service.close()
+  await idle
+  expect(requests).toEqual(['A:read'])
+  for (const task of tasks) {
+    expect(await service.getAnalysis(task.id)).toMatchObject({ state: 'interrupted', elapsedMs: task.modelId === a.modelId ? 5000 : 0 })
+    expect(service.hasModelWork([task.modelId])).toBe(false)
+  }
+  expect(service.isBusy()).toBe(false)
+  expect(vi.getTimerCount()).toBe(0)
+})
 
 function fixture(run?: RuntimeRunner['run'], logError?: (entry: AppError) => void,
   beforeStopWrite?: () => void, beforeElapsedWrite?: () => Promise<void>, diagnostics?: AiServiceOptions['diagnostics']) {

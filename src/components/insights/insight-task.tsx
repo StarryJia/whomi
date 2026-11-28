@@ -132,7 +132,7 @@ export function InsightRing({ percentage }: { percentage?: number }) {
   </svg>
 }
 
-export function InsightStatus({ status }: { status: '生成中' | '已暂停' | '生成失败' | '已完成' | '正在暂停' | '正在重试' | '正在继续' | '已停止' }) {
+export function InsightStatus({ status }: { status: '排队中' | '生成中' | '已暂停' | '生成失败' | '已完成' | '正在暂停' | '正在重试' | '正在继续' | '已停止' }) {
   return <span className="insight-status" data-status={status} role="status">
     {status === '已暂停' ? <Pause aria-hidden="true" /> : status === '生成失败' ? <CircleAlert aria-hidden="true" />
       : status === '已完成' ? <Check aria-hidden="true" /> : <span className="insight-status-dot" aria-hidden="true" />}

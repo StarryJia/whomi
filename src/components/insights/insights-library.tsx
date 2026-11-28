@@ -114,19 +114,20 @@ function TaskRow({ task, models, onOpen, onStop, onContinue }: {
   const pending = useRef(false)
   const attempt = useRef(0)
   const status = insightTaskFailed(task) ? '生成失败'
-    : task.state === 'stopped' ? '已暂停' : '生成中'
+    : task.state === 'stopped' ? '已暂停' : task.state === 'queued' ? '排队中' : '生成中'
+  const active = status === '生成中' || status === '排队中'
   const failed = status === '生成失败'
   useEffect(() => { setReplacing(false) }, [task.state])
   const elapsed = useInsightRunDuration(task)
   const count = '已提交分析 ' + formatInsightNumber(task.analyzedMessages) + ' / ' + formatInsightNumber(task.totalMessages) + ' 条'
   const number = insightTaskNumber(task)
-  const start = status === '生成中' ? onStop : task.valid ? onContinue : undefined
+  const start = active ? onStop : task.valid ? onContinue : undefined
   async function run(replacement?: ResumeAnalysisModel) {
     if (!start || pending.current) return
     pending.current = true
     setError(undefined)
     const currentAttempt = ++attempt.current
-    setBusy(status === '生成中' ? '正在暂停' : failed ? '正在重试' : '正在继续')
+    setBusy(active ? '正在暂停' : failed ? '正在重试' : '正在继续')
     try {
       if (replacement && onContinue) await onContinue(task.id, replacement)
       else await start(task.id)
@@ -152,9 +153,9 @@ function TaskRow({ task, models, onOpen, onStop, onContinue }: {
         </div>
       </div>
       {!replacing && <div className="insight-task-row-actions">
-        {start && <button className={status === '生成中' ? 'analysis-secondary insight-pause-button' : 'analysis-primary'} type="button" disabled={!!busy}
-          onClick={() => void run()}>{status === '生成中' ? '暂停' : failed ? '重试' : '继续洞察'}</button>}
-        {status !== '生成中' && task.valid && onContinue && <button ref={replaceTrigger} type="button" className="analysis-secondary" disabled={!!busy}
+        {start && <button className={active ? 'analysis-secondary insight-pause-button' : 'analysis-primary'} type="button" disabled={!!busy}
+          onClick={() => void run()}>{active ? '暂停' : failed ? '重试' : '继续洞察'}</button>}
+        {!active && task.valid && onContinue && <button ref={replaceTrigger} type="button" className="analysis-secondary" disabled={!!busy}
           onClick={() => setReplacing(true)}>更换模型并继续</button>}
         {failed && <button type="button" className="analysis-secondary" onClick={onOpen}>返回</button>}
       </div>}
@@ -162,7 +163,7 @@ function TaskRow({ task, models, onOpen, onStop, onContinue }: {
     <div className="insight-task-row-details">
       <InsightTaskModel task={task} /><InsightTaskDetails usage={task.usage} range={insightRange(task)} />
     </div>
-    {replacing && status !== '生成中' && <InsightResumeModel task={task} models={models} busy={!!busy}
+    {replacing && !active && <InsightResumeModel task={task} models={models} busy={!!busy}
       onCancel={cancelReplacement} onContinue={replacement => void run(replacement)} />}
     {(error || (failed && task.error)) && <InsightFailureNotice task={task} actionFailure={error} className="insight-error" />}
   </li>

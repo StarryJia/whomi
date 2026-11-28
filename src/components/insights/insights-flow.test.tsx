@@ -35,10 +35,11 @@ it('从任务行任意内容打开指定任务，详情和任务控制按钮单�
   const onContinue = vi.fn(async () => {})
   const { report: _report, ...base } = completed
   const running: AnalysisTask = { ...base, state: 'running', analyzedMessages: 6, elapsedMs: 2500, modelId: '示例模型' }
-  render(<InsightsLibrary tasks={[running, { ...running, id: '25', state: 'stopped' }, { ...running, id: '26', state: 'failed' }]}
+  render(<InsightsLibrary tasks={[running, { ...running, id: '25', state: 'stopped' }, { ...running, id: '26', state: 'failed' },
+    { ...running, id: '27', state: 'queued' }]}
     conversations={[]} loading={false} error="" retry={() => {}} onSelect={() => {}} onReturn={() => {}}
     onTask={onTask} onStop={onStop} onContinue={onContinue} onConversations={() => {}} onRenameBusy={() => {}} />)
-  const [runningRow, pausedRow, failedRow] = screen.getAllByRole('listitem')
+  const [runningRow, pausedRow, failedRow, queuedRow] = screen.getAllByRole('listitem')
   const row = within(runningRow)
   const title = row.getByRole('button', { name: /会话洞察 #24/ })
   for (const target of [title, row.getByRole('status'), row.getByText(/已运行 00:02/), row.getByText('示例模型'), runningRow]) {
@@ -65,16 +66,32 @@ it('从任务行任意内容打开指定任务，详情和任务控制按钮单�
   expect(onTask).toHaveBeenCalledTimes(6)
   await user.click(within(pausedRow).getByRole('status'))
   expect(onTask).toHaveBeenLastCalledWith('1', '25')
+  const queued = within(queuedRow)
+  expect(queued.getByRole('status')).toHaveTextContent('排队中')
+  expect(queued.queryByRole('button', { name: '更换模型并继续' })).not.toBeInTheDocument()
+  await user.click(queued.getByRole('button', { name: '暂停' }))
+  expect(onStop).toHaveBeenLastCalledWith('27')
+  expect(queued.getByRole('status')).toHaveTextContent('正在暂停')
+  expect(queued.getByRole('button', { name: '暂停' })).toBeDisabled()
+  await act(async () => finishPause())
 })
 
-it('任务请求等待时运行时间递增，失败后保留同口径的覆盖和冻结时间', () => {
+it('排队期间运行时间冻结，开始生成才递增，失败后保留覆盖和耗时', () => {
   vi.useFakeTimers()
+  const startInterval = vi.spyOn(globalThis, 'setInterval')
   try {
     const running: AnalysisTask = { ...completed, report: undefined, state: 'running',
       analyzedMessages: 6, elapsedMs: 3000, elapsedSampledAtMs: Date.now() }
     const library = (task: AnalysisTask) => <InsightsLibrary tasks={[task]} conversations={[]} loading={false} error=""
       retry={() => {}} onSelect={() => {}} onReturn={() => {}} onTask={() => {}} onConversations={() => {}} onRenameBusy={() => {}} />
-    const { rerender } = render(library(running))
+    const { rerender } = render(library({ ...running, state: 'queued' }))
+    expect(screen.getByRole('status')).toHaveTextContent('排队中')
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(screen.getByText('已运行 00:03 · 2 消息数/s')).toBeVisible()
+    expect(startInterval).not.toHaveBeenCalled()
+    rerender(library({ ...running, elapsedSampledAtMs: Date.now() }))
+    expect(screen.getByRole('status')).toHaveTextContent('生成中')
+    expect(startInterval).toHaveBeenCalledWith(expect.any(Function), 1000)
     expect(screen.getByText('已运行 00:03 · 2 消息数/s')).toBeVisible()
     act(() => vi.advanceTimersByTime(3000))
     expect(screen.getByText('已运行 00:06 · 1 消息数/s')).toBeVisible()
@@ -84,6 +101,7 @@ it('任务请求等待时运行时间递增，失败后保留同口径的覆盖�
     expect(screen.getByText(/6 \/ 12 条/)).toBeVisible()
     expect(screen.getByText(/已运行 00:06 · 1 消息数\/s/)).toBeVisible()
   } finally {
+    startInterval.mockRestore()
     vi.useRealTimers()
   }
 })

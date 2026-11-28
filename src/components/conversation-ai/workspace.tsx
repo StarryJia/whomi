@@ -12,7 +12,7 @@ import { ConversationPopoverOwner, ModelSelector, ThinkingSelector, type Thinkin
 import { usePaneDivider } from '../ui/pane-divider'
 import { ManagedRow } from '../ui/managed-row'
 import { ExceptionNotice, ExceptionNoticeScope, useExceptionNotice } from '../ui/exception-notices'
-import { isInsightScope, type InsightScope, type InsightScopePreview } from '../../shared/conversation-insights'
+import { isInsightScope, MAX_INSIGHT_MESSAGES, type InsightScope, type InsightScopePreview } from '../../shared/conversation-insights'
 import { InsightResumeModel } from '../insights/insight-resume-model'
 import { InsightScopeFields } from '../insights/insight-scope-fields'
 import { formatInsightNumber, insightElapsed, insightPercentage, insightRange, insightSpeed, InsightFailureNotice, InsightRing, InsightStatus, InsightTaskDetails, InsightTaskModel, useInsightRunDuration } from '../insights/insight-task'
@@ -245,6 +245,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const [scopeAttempt, setScopeAttempt] = useState(0)
   const validScope = isInsightScope(analysisScope)
   const currentScope = scopePreview?.scope === analysisScope ? scopePreview.preview : undefined
+  const scopeCount = adapter?.previewInsightScope ? currentScope?.analyzableMessages : analysisScope.kind === 'all' ? messageCount : undefined
+  const scopeTooLarge = scopeCount !== undefined && scopeCount > MAX_INSIGHT_MESSAGES
   const [preparing, setPreparing] = useState(false)
   const [prepareAttempt, setPrepareAttempt] = useState(0)
   const [restoring, setRestoring] = useState(false)
@@ -465,9 +467,10 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   }, [analysisOpen, analysisConfirming, validScope, adapter, conversationId, analysisScope, scopeAttempt])
   useEffect(() => {
     if (!analysisOpen || !analysisConfirming || !adapter?.prepareAnalysis || !selectedAnalysisModel || !validScope ||
-      (adapter.previewInsightScope && !currentScope?.analyzableMessages)) {
+      (adapter.previewInsightScope && !currentScope?.analyzableMessages) || scopeTooLarge) {
       setPreparing(false)
       setPreparation(undefined)
+      if (analysisOpen && analysisConfirming && scopeTooLarge) setAnalysisError('')
       return
     }
     let current = true
@@ -486,7 +489,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
       if (preparedToken && !submittedPreparations.current.has(preparedToken)) discardPreparation(adapter, preparedToken)
     }
   }, [analysisOpen, analysisConfirming, adapter, conversationId, identityRevision, analysisModelId, effectiveAnalysisThinkingLevel,
-    selectedAnalysisModel, prepareAttempt, analysisScope, validScope, currentScope])
+    selectedAnalysisModel, prepareAttempt, analysisScope, validScope, currentScope, scopeTooLarge])
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1000px)')
     const update = () => { setNarrow(query.matches); if (query.matches) setThreadListOpen(false) }
@@ -743,10 +746,10 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     } catch (error) { if (stillPending()) setSendError(errorText(error)) }
     finally { if (alive.current && generation === threadGeneration.current) setConfirmingAcceptance(false) }
   }
-  const rangeCount = preparation?.analyzableMessages ?? currentScope?.analyzableMessages ??
-    (!adapter?.previewInsightScope && analysisScope.kind === 'all' ? messageCount : undefined)
+  const rangeCount = scopeTooLarge ? scopeCount : preparation?.analyzableMessages ?? scopeCount
   const scopeLoading = !!adapter?.previewInsightScope && validScope && !currentScope && !scopeError
   const canStart = !!selectedAnalysisModel && validScope && !scopeLoading && !scopeError && rangeCount !== 0 &&
+    (rangeCount === undefined || rangeCount <= MAX_INSIGHT_MESSAGES) &&
     !modelSaving.analysis && !preparing && (adapter?.prepareAnalysis ? !!preparation : analysisScope.kind === 'all' || rangeCount !== undefined)
 
   function analyze() {
@@ -790,7 +793,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const titles = { idle: '生成中', running: '生成中', done: '已完成', interrupted: '生成失败',
     stopped: pauseSupported ? '已暂停' : '已停止', failed: '生成失败' } as const
   const statusTitle = analysis.stopping ? '正在暂停' : analysis.resuming === 'continue' ? '正在继续'
-    : analysis.resuming === 'retry' ? '正在重试' : titles[analysisState]
+    : analysis.resuming === 'retry' ? '正在重试'
+    : analysisState === 'running' && activeTask?.state === 'queued' ? '排队中' : titles[analysisState]
   const closeAnalysis = () => {
     setReplacingAnalysisModel(false)
     setAnalysisOpen(false)
