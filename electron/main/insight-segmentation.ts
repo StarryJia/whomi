@@ -1,7 +1,9 @@
 import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
 import { estimateTranscriptTokens, formatInsightTranscript } from './insight-transcript'
 
-const segmentTokenCap = 24_000
+const defaultSegmentTokenCap = 24_000
+const maxAdaptiveSegmentTokenCap = 36_000
+export const adaptiveSegmentThreshold = 12
 const sixHours = 6 * 60 * 60 * 1000
 
 export type InsightSegmentPlan = {
@@ -16,9 +18,17 @@ export type InsightSegmentPlan = {
   estimatedTokens: number
 }
 
-export function insightSegmentTokenBudget(maxInputTokens: number, instructionTokens: number) {
+function segmentTokenCap(estimatedTotalTokens?: number) {
+  if (estimatedTotalTokens !== undefined && estimatedTotalTokens > defaultSegmentTokenCap * adaptiveSegmentThreshold) {
+    return Math.min(maxAdaptiveSegmentTokenCap, Math.ceil(estimatedTotalTokens / adaptiveSegmentThreshold))
+  }
+  return defaultSegmentTokenCap
+}
+
+export function insightSegmentTokenBudget(maxInputTokens: number, instructionTokens: number, estimatedTotalTokens?: number) {
   const priorCardReserve = Math.ceil(maxInputTokens / 4)
-  return Math.max(1, Math.min(segmentTokenCap, Math.floor(maxInputTokens - instructionTokens - priorCardReserve)))
+  const available = Math.floor(maxInputTokens - instructionTokens - priorCardReserve)
+  return Math.max(1, Math.min(segmentTokenCap(estimatedTotalTokens), available))
 }
 
 function firstTrue(low: number, high: number, test: (n: number) => boolean) {
@@ -31,10 +41,9 @@ function firstTrue(low: number, high: number, test: (n: number) => boolean) {
 }
 
 export function planInsightSegments(
-  messages: readonly InsightSourceMessage[], timezone: string, segmentTokenBudget: number,
+  messages: readonly InsightSourceMessage[], timezone: string, segmentTokenBudget: number, estimatedTotalTokens?: number,
 ): InsightSegmentPlan[] {
   if (!Number.isFinite(segmentTokenBudget) || segmentTokenBudget < 1) throw new RangeError('分段词元预算必须为正数。')
-  const budget = Math.min(segmentTokenCap, Math.floor(segmentTokenBudget))
   let date: Intl.DateTimeFormat
   try {
     date = new Intl.DateTimeFormat('en-CA', { timeZone: timezone })
@@ -46,6 +55,7 @@ export function planInsightSegments(
   // 原话与编号不会随发言人图例缩短，用它们的词元下界限制精确排版的搜索范围。
   const minimum = [0]
   for (const { id, text } of messages) minimum.push(minimum.at(-1)! + estimateTranscriptTokens(id + ' ' + text) - 1)
+  const budget = Math.min(segmentTokenCap(estimatedTotalTokens ?? minimum.at(-1)!), Math.floor(segmentTokenBudget))
   const plans: InsightSegmentPlan[] = []
   for (let start = 0; start < messages.length;) {
     const remaining = messages.length - start

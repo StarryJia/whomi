@@ -105,7 +105,7 @@ test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任�
   await ai.saveAnalysis(first.id, { state: 'stopped' })
   await ai.saveTurn(answer.id, { state: 'failed' })
   const next = await task('new-analysis')
-  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.3.1' }, hostAdapter: { version: '4' } })
+  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.3.1' }, hostAdapter: { version: '5' } })
   await ai.saveAnalysis(next.id, { state: 'stopped' })
   await service.continueAnalysis(first.id)
   await service.idle()

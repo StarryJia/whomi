@@ -4,7 +4,7 @@ import { Check } from 'typebox/value'
 import type { AgentSession, SessionManager, ToolDefinition } from '@earendil-works/pi-coding-agent'
 import type { AssistantMessage, JsonValue, Message, ToolResultMessage } from '@earendil-works/pi-ai'
 import type { AiUsage } from '../../src/shared/ai-contract'
-import type { InsightReadSpan } from '../../src/shared/insight-reader'
+import { maxSynthesisContextMessages, type InsightReadSpan } from '../../src/shared/insight-reader'
 import type { ProcessingSettings } from '../../src/shared/settings-contract'
 import type { ModelProtocol } from '../../src/shared/model-protocol'
 import { BoundaryError } from '../../src/shared/desktop-validation'
@@ -15,35 +15,51 @@ import { protocolUsage } from './protocol-usage'
 import { estimateFrozenInstructionTokens } from './instruction-budget'
 import { diagnoseInsightFailure, insightRequestError, type InsightFailureCode } from './insight-request-failure'
 
-const parameters = Type.Object({
+const readingParameters = Type.Object({
   cursor: Type.Optional(Type.String({ description: '继续先前分页时，原样传回 nextCursor。' })),
   messageId: Type.Optional(Type.String({ description: '要回看的消息编号，包括范围内的 replyToMessageId。' })),
   before: Type.Optional(Type.Integer({ minimum: 0, description: '定位消息之前的条数。' })),
   after: Type.Optional(Type.Integer({ minimum: 0, description: '定位消息之后的条数。' })),
 }, { additionalProperties: false })
 
+const synthesisParameters = Type.Object({
+  messageId: Type.String({ minLength: 1, description: '要核查的消息编号，包括范围内的 replyToMessageId。' }),
+  before: Type.Optional(Type.Integer({ minimum: 0, maximum: maxSynthesisContextMessages, description: '定位消息之前的条数，最多 20。' })),
+  after: Type.Optional(Type.Integer({ minimum: 0, maximum: maxSynthesisContextMessages, description: '定位消息之后的条数，最多 20。' })),
+}, { additionalProperties: false })
+const maxSynthesisReadTokens = 4_000
+
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 type Receipt = { spans: InsightReadSpan[]; digest: string }
 
-export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit: number, requestCompaction: () => void) {
+export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit: number, requestCompaction: () => void,
+  mode: 'reading' | 'synthesis' = 'reading') {
+  const parameters = mode === 'synthesis' ? synthesisParameters : readingParameters
   let contextTokens = 0
   let outstandingTokens = 0
   let remainingReads = new Map<string, number>()
   let originatingRequestId: string | undefined
   const tool = {
     name: 'read_messages', label: '读取聊天原文',
-    description: '无参数从开头读取，首行 nextCursor 用于续页，null 表示本序列结束；下方按日期列出原文，行首是消息编号，我表示本人，>编号表示回复。回看时传 messageId，可指定 before 和 after，保留顺读游标以便继续。',
+    description: mode === 'synthesis'
+      ? '已提供全部阶段证据卡。仅按 messageId 局部核实具体原话或少量上下文，before 和 after 各不超过 20。不得用于通读全文。'
+      : '无参数从开头读取，首行 nextCursor 用于续页，null 表示本序列结束；下方按日期列出原文，行首是消息编号，我表示本人，>编号表示回复。回看时传 messageId，可指定 before 和 after，保留顺读游标以便继续。',
     parameters,
     async execute(id, args, signal) {
       signal?.throwIfAborted()
       // 同一轮可回查多处原文，先执行的取文也要为后续目标留下容量。
       const available = Math.max(0, inputLimit - contextTokens - outstandingTokens - 128)
-      const allocation = Math.floor(available / (remainingReads.get(id) ?? 1))
+      const share = Math.floor(available / (remainingReads.get(id) ?? 1))
+      const allocation = mode === 'synthesis' ? Math.min(maxSynthesisReadTokens, share) : share
       const { page, spans } = await callbacks.read(args, allocation, originatingRequestId)
       signal?.throwIfAborted()
-      if (page.status === 'insufficient_capacity') requestCompaction()
-      const text = formatInsightReadPage(page.status === 'insufficient_capacity' && allocation < available
-        ? { ...page, message: '保留顺读游标，下一轮按原参数单独重试此处。' } : page)
+      let result = page
+      if (page.status === 'insufficient_capacity') {
+        if (mode === 'reading' || share < maxSynthesisReadTokens) requestCompaction()
+        if (mode === 'synthesis') result = { ...page, message: '请缩小回查范围或使用已有证据卡成稿。' }
+        else if (allocation < available) result = { ...page, message: '保留顺读游标，下一轮按原参数单独重试此处。' }
+      }
+      const text = formatInsightReadPage(result)
       outstandingTokens += estimateTranscriptTokens(text)
       return { content: [{ type: 'text', text }], details: { spans, digest: digest(text) } }
     },

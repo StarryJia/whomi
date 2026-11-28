@@ -20,6 +20,15 @@ function failure(code: string, action: string) {
 }
 function abortError() { return new DOMException('回答已停止。', 'AbortError') }
 
+function segmentSessionId(taskKey: string, modelSessionKey = '') {
+  // 用 UUIDv8 承载自定义摘要，让无历史的分段请求复用服务端缓存。
+  const hash = createHash('sha256').update(`${taskKey}\0${modelSessionKey}\0segment`).digest()
+  hash[6] = (hash[6] & 0x0f) | 0x80
+  hash[8] = (hash[8] & 0x3f) | 0x80
+  const hex = hash.toString('hex', 0, 16)
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 export class PiRuntime {
   constructor(readonly directory: string) {}
   async run(input: AgentRunInput, options: { signal: AbortSignal; onText: (text: string) => void; insight?: InsightRuntimeCallbacks }): Promise<AgentRunResult> {
@@ -41,7 +50,7 @@ export class PiRuntime {
     const extracting = autonomous?.mode === 'segment'
     if (!extracting) mkdirSync(sessionDir, { recursive: true })
     let manager: ReturnType<typeof SessionManager.create>
-    if (extracting) manager = SessionManager.inMemory(cwd)
+    if (extracting) manager = SessionManager.inMemory(cwd, { id: segmentSessionId(input.key, autonomous.modelSessionKey) })
     else if (input.checkpoint) {
       try {
         const checkpoint = JSON.parse(input.checkpoint) as { sessionFile: unknown; leafId: unknown }
@@ -114,7 +123,7 @@ export class PiRuntime {
     const reader = autonomous && options.insight && !extracting ? createInsightTool(options.insight, limits.maxInputTokens, () => {
       // When usage is unreported, our conservative page estimate can run out before Pi's threshold.
       settingsManager.applyOverrides({ compaction: { ...compaction, reserveTokens: limits.contextWindow } })
-    }) : undefined
+    }, autonomous.mode === 'synthesis' ? 'synthesis' : 'reading') : undefined
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, resourceLoader: loader, settingsManager, sessionManager: manager,
       tools: reader ? ['read_messages'] : [], customTools: reader ? [reader.tool] : [], thinkingLevel: thinkingLevel ?? 'off' })
     if (useInsightResponses || capabilities?.supportsReasoningInclude === false) {

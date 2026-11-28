@@ -148,7 +148,7 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       const usage = { prompt_tokens: Math.ceil(Buffer.byteLength(raw) / 4), completion_tokens: 35 }
       const event = { index, receivedAt, model: input.model, requestBytes: Buffer.byteLength(raw), tools: (input.tools ?? []).map(tool => tool.function.name) }
       const prompt = messageText(input.messages.findLast(message => message.role === 'user')?.content)
-      const segment = /^segmentIndex: (\d+)\npriorEvidenceCards: (.*)\ntranscript:\n([\s\S]+)$/m.exec(prompt)
+      const segment = /^阶段证据卡\npriorEvidenceCards \(JSONL\):\n((?:\{[^\n]*\}\n)*)---\nsegmentIndex: (\d+)\ntranscript:\n([\s\S]+)$/.exec(prompt)
       if (segment && event.tools.length) throw Error('Unexpected tools during evidence extraction')
       if (!segment && !event.tools.includes('read_messages')) {
         if (!/summari|compaction|summary/i.test(raw)) throw Error('Unexpected request without read_messages')
@@ -160,7 +160,7 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       const turns = readTurns(input)
       const turn = turns.at(-1)
       const records = segment ? parseReadResult('nextCursor: null\n' + segment[3]).messages : turn?.result.messages ?? []
-      const segmentIndex = segment ? Number(segment[1]) : undefined
+      const segmentIndex = segment ? Number(segment[2]) : undefined
       const args = turn?.args
       const trace = { ...event, segmentIndex, toolCallId: turn?.callId, previousArgs: args, status: turn?.result.status,
         receivedIds: records.map(item => item.id), nextCursor: turn?.result.nextCursor ?? null }
@@ -195,11 +195,12 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       }
       if (segment) {
         if (segmentIndex !== state.cards.length) throw Error('Expected first unfinished segment')
-        deepStrictEqual(JSON.parse(segment[2]).map(card => card.segmentIndex), state.cards.map((_, i) => i))
+        const prior = segment[1].split('\n').filter(Boolean).map(line => JSON.parse(line))
+        deepStrictEqual(prior, state.cards.map((card, i) => ({ segmentIndex: i, ...card })))
         const selected = records.filter(item => [state.earlyId, state.lateId, state.detailId, state.imaginedId].includes(item.id))
-        const events = (selected.length ? selected : records.slice(0, 1)).map(item => ({
-          summary: item.text, options: '记录未说明其他选项', selfChoice: item.speaker === '我' ? item.text : '记录未说明',
-          counterpartResponse: item.speaker === '我' ? '记录未说明' : item.text, messageIds: [item.id],
+        const events = selected.map(item => ({
+          summary: item.text, options: '', selfChoice: item.speaker === '我' ? item.text : '',
+          counterpartResponse: item.speaker === '我' ? '' : item.text, messageIds: [item.id],
         }))
         const card = { period: '消息 ' + records[0].id + ' 至 ' + records.at(-1).id, events, selfSignals: [], riskSignals: [], openThreads: [],
           revisions: records.some(item => item.id === state.lateId) && segmentIndex > 0 ? [{ targetSegment: 0, kind: 'added_context',

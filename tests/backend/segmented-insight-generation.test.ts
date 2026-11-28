@@ -4,11 +4,11 @@ import { expect, onTestFinished, test, vi } from 'vitest'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import type { InsightEvidenceCard, InsightEvidenceCardRecord } from '../../electron/data/ai/insight-evidence-card'
-import { assembleMethodologyPrompt } from '../../electron/data/ai/methodology'
+import { assembleMethodologyPrompt, createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
-import { generateSegmentedInsight, type SegmentedInsightCheckpoint } from '../../electron/main/segmented-insight-generation'
+import { generateSegmentedInsight, methodologySegmentBudget, type SegmentedInsightCheckpoint } from '../../electron/main/segmented-insight-generation'
 import { insightWorkload } from '../../electron/main/pi-insight-capacity'
 import { planInsightSegments } from '../../electron/main/insight-segmentation'
 import { createInsightTraceWriter } from '../../electron/main/insight-trace'
@@ -49,7 +49,9 @@ async function reply(io: InsightRuntimeCallbacks, requestId: string, body: unkno
   return { text: JSON.stringify(body), usage, checkpoint: requestId }
 }
 
-async function setup(messageTexts = originals, replacementWindow = 16000) {
+async function setup(messageTexts = originals, { replacementWindow = 16_000, segmentBudget, estimatedTotalTokens }: {
+  replacementWindow?: number; segmentBudget?: number; estimatedTotalTokens?: number
+} = {}) {
   const temp = temporaryStore()
   let store = openStore(temp.path)
   const connect = () => createAiRepository(store, async operation => operation())
@@ -72,7 +74,7 @@ async function setup(messageTexts = originals, replacementWindow = 16000) {
   const read = async (messageIds: readonly string[]) => db.readInsightSources({ taskId, messageIds })
   const { snapshot } = db.analysisContext(taskId)
   const sources = await read(snapshot.sources.map(ref => ref.messageId))
-  const segments = sections.map((_, index) => ({
+  const segments = segmentBudget !== undefined ? planInsightSegments(sources, snapshot.timezone, segmentBudget, estimatedTotalTokens) : sections.map((_, index) => ({
     ...planInsightSegments(sources.slice(index * 2, index * 2 + 2), snapshot.timezone, 24000)[0],
     index, startIndex: index * 2, endIndex: index * 2 + 1,
   }))
@@ -101,17 +103,22 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
   const f = await setup()
   const options = f.options()
   const requests: number[] = []
+  const prompts: string[] = []
   let drafts = 0
   const report = await generateSegmentedInsight({ ...options, run: async (input, io) => {
     if (input.insightSession?.mode === 'segment') {
-      const index = Number(input.prompt.match(/segmentIndex: (\d+)/)![1])
+      const [prefix, body] = input.prompt.split('\n---\n')
+      const [title, format, ...lines] = prefix.split('\n')
+      expect([title, format]).toEqual(['阶段证据卡', 'priorEvidenceCards (JSONL):'])
+      const index = Number(body.match(/^segmentIndex: (\d+)\ntranscript:\n/)![1])
+      expect(lines).toHaveLength(index)
+      expect(lines.map(line => JSON.parse(line))).toEqual(f.commits.map(({ card }) => ({ segmentIndex: card.segmentIndex, ...card.data })))
       requests.push(index)
+      prompts.push(input.prompt)
       expect(input.checkpoint).toBeNull()
       expect(input.systemPrompt).toContain(options.methodology.methodology.body)
       expect(input.systemPrompt).toContain(preference)
       expect(input.prompt.split('transcript:\n')[1]).toContain(originals[index * 2])
-      const prior = JSON.parse(input.prompt.match(/priorEvidenceCards: (.*)\n/)![1])
-      expect(prior.map((card: InsightEvidenceCard) => card.period)).toEqual(sections.slice(0, index))
       const card = evidence(index)
       if (index === 1 && requests.filter(n => n === 1).length === 1) card.selfSignals[0].excerpts[0].text = '不存在的原话。'
       if (index === 2 && requests.filter(n => n === 2).length === 1) card.riskSignals.push({ fact: '其他会话', messageIds: ['3000'] })
@@ -120,15 +127,25 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
     drafts++
     expect(input.systemPrompt).toBe(assembleMethodologyPrompt(options.methodology, preference))
     if (drafts === 1) {
+      expect(input.prompt).toContain('按 messageId 局部回查')
+      expect((await io.read({}, 4000)).page.status).toBe('invalid_request')
       for (const item of [...sections, 'added_context', 'behavior_change', 'ta 表示会公开私聊。']) expect(input.prompt).toContain(item)
     } else {
       expect(input.prompt).toContain(sections[0])
       const earlier = await io.read({ messageId: '1', before: 0, after: 0 }, 1000)
-      expect(earlier.page).toMatchObject({ status: 'ok', transcript: expect.stringContaining(originals[0]) })
+      expect(earlier.page).toMatchObject({ status: 'ok', nextCursor: null, transcript: expect.stringContaining(originals[0]) })
     }
     return reply(io, 'draft-' + drafts, draft(drafts === 2))
   } })
   expect(requests).toEqual([0, 1, 1, 2, 2])
+  const [zero, one, oneRetry, two, twoRetry] = prompts
+  for (const [previous, next] of [[zero, one], [one, two]]) {
+    const sharedPrefix = Buffer.from(previous.slice(0, previous.indexOf('\n---\n') + 1))
+    expect(Buffer.from(next).subarray(0, sharedPrefix.length)).toEqual(sharedPrefix)
+  }
+  for (const [original, retry] of [[one, oneRetry], [two, twoRetry]]) {
+    expect(retry.startsWith(original + '\n\n[修正要求]\n请修正')).toBe(true)
+  }
   expect(drafts).toBe(2)
   expect(f.commits.map(c => [c.coverage, c.card.segmentIndex, c.receiptId])).toEqual([[2, 0, 'extract-1'], [4, 1, 'extract-3'], [6, 2, 'extract-5']])
   expect(f.events.mock.calls.filter(([stage]) => stage === 'segment')).toHaveLength(3)
@@ -196,7 +213,7 @@ test('重复虚构编号只纠正一次，失败回执落盘且没有任何已�
 
 test('新模型放不下原计划时只拆后续时段，保留早期证据编号与完整原话', async () => {
   const texts = originals.map(line => line + 'x'.repeat(6000))
-  const f = await setup(texts, 8000)
+  const f = await setup(texts, { replacementWindow: 8000 })
   const first = f.options()
   const controller = new AbortController()
   await expect(generateSegmentedInsight({ ...first, signal: controller.signal, run: async (_, io) => reply(io, 'first', evidence(0)),
@@ -222,6 +239,40 @@ test('新模型放不下原计划时只拆后续时段，保留早期证据编�
   expect(f.db().listInsightEvidenceCards(f.taskId).map(card => [card.segmentIndex, card.startMessageId, card.endMessageId]))
     .toEqual([[0, '1', '2'], [1, '3', '3'], [2, '4', '4'], [3, '5', '5'], [4, '6', '6']])
   expect(await f.db().completeAnalysis(f.taskId, report)).toMatchObject({ analyzedMessages: 6 })
+})
+
+test.each([
+  { count: 26, initialEstimate: undefined, belowThreshold: false },
+  { count: 6, initialEstimate: 325_000, belowThreshold: true },
+])('大窗口执行超过 24,000 词元的自适应分段时保留原计划，分段合计低于门槛=$belowThreshold', async ({ count, initialEstimate, belowThreshold }) => {
+  const texts = Array.from({ length: count }, (_, i) => originals[i % originals.length] + 'x'.repeat(31_250))
+  const f = await setup(texts, { segmentBudget: 36_000, estimatedTotalTokens: initialEstimate })
+  const options = f.options()
+  const plans = options.segments
+  expect(plans).toHaveLength(count / 2)
+  expect(plans.reduce((sum, plan) => sum + plan.estimatedTokens, 0) < 288_000).toBe(belowThreshold)
+  expect(plans.every(plan => plan.estimatedTokens > 24_000 && plan.estimatedTokens < 36_000)).toBe(true)
+  const report = await generateSegmentedInsight({ ...options, model: { ...options.model, contextWindow: 128_000 },
+    run: async (input, io) => {
+      if (input.insightSession?.mode !== 'segment') return reply(io, 'report', draft(true))
+      const index = Number(input.prompt.match(/\nsegmentIndex: (\d+)\n/)![1])
+      const transcript = input.prompt.split('\ntranscript:\n')[1]
+      const ids = [...transcript.matchAll(/^(\d+) /gm)].map(match => match[1])
+      expect(ids).toEqual([plans[index].startMessageId, plans[index].endMessageId])
+      return reply(io, 'extract-' + index, { period: '消息 ' + ids.join(' 至 '), events: [], selfSignals: [], riskSignals: [], revisions: [], openThreads: [] })
+    },
+  })
+  expect(f.commits.map(({ card }) => card.endMessageId)).toEqual(plans.map(plan => plan.endMessageId))
+  expect(await f.db().completeAnalysis(f.taskId, report)).toMatchObject({ analyzedMessages: texts.length })
+})
+
+test('前序卡片占用实际输入空间时优先收紧自适应预算', () => {
+  const methodology = createMethodologySnapshot('insight')
+  expect(methodologySegmentBudget(128_000, methodology, preference, '', 432_000)).toBe(36_000)
+  const header = JSON.stringify({ segmentIndex: 0, period: 'x'.repeat(260_000) })
+  const remaining = methodologySegmentBudget(128_000, methodology, preference, header, 432_000)
+  expect(remaining).toBeGreaterThan(0)
+  expect(remaining).toBeLessThan(24_000)
 })
 
 test('首段过载按退避重新请求，已存费用与进度分别保留', async () => {

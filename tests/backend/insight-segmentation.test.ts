@@ -47,6 +47,28 @@ test('一条超长消息独占时段并继续处理后续原话', () => {
   expect(plans[1].estimatedTokens).toBe(tokens(messages.slice(2, 3)))
 })
 
+test('总量超过十二段后平滑提高上限，输入窗口优先预留指令与旧卡空间', () => {
+  for (const [total, cap] of [[287_999, 24_000], [288_000, 24_000], [288_001, 24_001],
+    [360_000, 30_000], [432_000, 36_000], [600_000, 36_000]]) {
+    expect(insightSegmentTokenBudget(128_000, 2_000, total)).toBe(cap)
+  }
+  expect(insightSegmentTokenBudget(32_001, 1_200, 600_000)).toBe(22_800)
+  expect(insightSegmentTokenBudget(1_000, 900, 600_000)).toBe(1)
+})
+
+test('超长材料自动提高每段上限，局部重新规划继承总量且服从可用预算', () => {
+  const messages = samples(48, () => null).map(m => ({ ...m, text: 'a'.repeat(22_000) }))
+  const plans = planInsightSegments(messages, 'UTC', 128_000)
+  const largest = Math.max(...plans.map(p => p.estimatedTokens))
+  expect(largest).toBeGreaterThan(24_000)
+  expect(largest).toBeLessThanOrEqual(36_000)
+  const batch = messages.slice(0, 4)
+  expect(planInsightSegments(batch, 'UTC', 36_000, 432_000)).toHaveLength(1)
+  const smallWindow = planInsightSegments(batch, 'UTC', 20_000, 432_000)
+  expect(smallWindow.map(p => p.messageCount)).toEqual([2, 2])
+  expect(smallWindow.every(p => p.estimatedTokens <= 20_000)).toBe(true)
+})
+
 test('指令与前段证据占用输入预算；即使提供大窗口也均分五千条连续消息且每段不超过 24000 词元', () => {
   expect(insightSegmentTokenBudget(128000, 2000)).toBe(24000)
   expect(insightSegmentTokenBudget(8000, 1000)).toBeLessThan(7000)

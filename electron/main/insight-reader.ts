@@ -8,8 +8,8 @@ const errors = {
   invalid_request: '请使用返回的续读位置，或指定消息编号与前后条数。',
   insufficient_capacity: '当前可用上下文放不下这页原文，请压缩上下文后重试。',
 }
-function errorResult(status: keyof typeof errors): InsightReadResult {
-  return { page: { status, message: errors[status] }, spans: [] }
+function errorResult(status: keyof typeof errors, message = errors[status]): InsightReadResult {
+  return { page: { status, message }, spans: [] }
 }
 
 type Position = { index: number; offset: number; limit: number }
@@ -62,15 +62,17 @@ export function insightCursor(taskId: string, index: number, offset: number, lim
   return index === limit ? null : [taskId, index, offset, limit].join('.')
 }
 
-export function createInsightReader(snapshot: InsightSnapshot, readProtectedSources: ReadSources) {
+export function createInsightReader(snapshot: InsightSnapshot, readProtectedSources: ReadSources,
+  { lookupOnly = false, maxContextMessages }: { lookupOnly?: boolean; maxContextMessages?: number } = {}) {
   const positions = new Map(snapshot.sources.map((source, index) => [source.messageId, index]))
   const total = snapshot.sources.length
   function cursor(index: number, offset: number, limit: number) {
-    return insightCursor(snapshot.taskId, index, offset, limit)
+    return lookupOnly ? null : insightCursor(snapshot.taskId, index, offset, limit)
   }
   function locate(request: InsightReadRequest): Position | keyof typeof errors {
     if (!request || typeof request !== 'object' || Array.isArray(request) ||
       Object.keys(request).some(key => !['cursor', 'messageId', 'before', 'after'].includes(key))) return 'invalid_request'
+    if (lookupOnly && (request.cursor !== undefined || typeof request.messageId !== 'string' || !request.messageId.trim())) return 'invalid_request'
     if (request.cursor !== undefined) {
       if (Object.keys(request).length !== 1 || typeof request.cursor !== 'string' || request.cursor.length > 100) return 'invalid_request'
       const fields = request.cursor.split('.')
@@ -81,6 +83,7 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
     if (request.messageId === undefined) return Object.keys(request).length ? 'invalid_request' : { index: 0, offset: 0, limit: total }
     const { before = 0, after = 0 } = request
     if (typeof request.messageId !== 'string' || !nonnegative(before) || !nonnegative(after)) return 'invalid_request'
+    if (lookupOnly && maxContextMessages !== undefined && (before > maxContextMessages || after > maxContextMessages)) return 'invalid_request'
     const anchor = positions.get(request.messageId)
     return anchor === undefined ? 'out_of_scope' : { index: Math.max(0, anchor - before), offset: 0, limit: Math.min(total, anchor + after + 1) }
   }
@@ -97,10 +100,7 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
     }
   }
 
-  return async (request: InsightReadRequest, availableTokens: number): Promise<InsightReadResult> => {
-    const position = locate(request)
-    if (typeof position === 'string') return errorResult(position)
-    if (!Number.isFinite(availableTokens) || availableTokens <= 0) return errorResult('insufficient_capacity')
+  async function readPage(position: Position, availableTokens: number): Promise<InsightReadResult> {
     const { limit } = position
     const messages: InsightReadMessage[] = []
     let index = position.index
@@ -164,5 +164,24 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
     const end = largestFit(0, first.text.length - 1, size => fits(fragmentPage(safeBoundary(first.text, size))))
     const size = safeBoundary(first.text, end)
     return size ? finish(fragmentPage(size), [fragment(size)]) : errorResult('insufficient_capacity')
+  }
+
+  return async (request: InsightReadRequest, availableTokens: number): Promise<InsightReadResult> => {
+    const position = locate(request)
+    if (typeof position === 'string') {
+      if (lookupOnly && position === 'invalid_request') {
+        const limit = maxContextMessages === undefined ? '。' : `，before 和 after 各不超过 ${maxContextMessages}。`
+        return errorResult(position, '综合阶段请按 messageId 局部回查' + limit)
+      }
+      return errorResult(position)
+    }
+    if (!Number.isFinite(availableTokens) || availableTokens <= 0) return errorResult('insufficient_capacity')
+    const result = await readPage(position, availableTokens)
+    // 前文占满容量时，优先返回要核实的原话。
+    const anchor = lookupOnly && request.messageId !== undefined ? positions.get(request.messageId) : undefined
+    if (anchor !== undefined && position.index < anchor && !result.spans.some(span => span.messageId === request.messageId)) {
+      return readPage({ ...position, index: anchor }, availableTokens)
+    }
+    return result
   }
 }
