@@ -3,6 +3,9 @@ import type { SourceWindow } from './desktop-api'
 export type InsightDimensions = { EI: 'E' | 'I' | null; SN: 'S' | 'N' | null; TF: 'T' | 'F' | null; JP: 'J' | 'P' | null }
 export const dimensionKeys = ['EI', 'SN', 'TF', 'JP'] as const
 
+export const MAX_INSIGHT_MESSAGES = 50_000
+export const insightScopeTooLargeMessage = '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。'
+
 export type InsightScope =
   | { kind: 'all' }
   | { kind: 'dates'; startDate: string; endDate: string; timezone: string }

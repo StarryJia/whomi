@@ -17,7 +17,7 @@ import type { WriterQueue } from '../import/runner'
 import { confirmedSelfSql } from '../db/self'
 import { INSIGHT_PROMPT_VERSION } from './insight-prompts'
 import { isInsightCitation, isInsightCitationId, validateAiCall, validateAiResult } from '../../../src/shared/ai-validation'
-import { defaultInsightTitle, insightTitle, isInsightReport, isInsightScope, resolveReportCitation, type InsightCitation, type InsightCitationInput, type InsightCitationWindow, type InsightReport, type InsightScope, type InsightScopeInput, type InsightSnapshot, type InsightSourceRef } from '../../../src/shared/conversation-insights'
+import { defaultInsightTitle, insightScopeTooLargeMessage, insightTitle, isInsightReport, isInsightScope, MAX_INSIGHT_MESSAGES, resolveReportCitation, type InsightCitation, type InsightCitationInput, type InsightCitationWindow, type InsightReport, type InsightScope, type InsightScopeInput, type InsightSnapshot, type InsightSourceRef } from '../../../src/shared/conversation-insights'
 import { defaultModelProtocol, isModelProtocol } from '../../../src/shared/model-protocol'
 import { BoundaryError, localId } from '../../../src/shared/desktop-validation'
 import type { AiModel, AiSkill, AiState, AiThread, AiThreadSummary, AiTurn, AiUsage, AnalysisPreparation, AnalysisTask, AnalysisUsage, PrepareAnalysisInput, ResumeAnalysisModel } from '../../../src/shared/ai-contract'
@@ -382,6 +382,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         if (!conversationMessages) fail('EMPTY_CONVERSATION', '请先导入聊天记录。')
         if (snapshot.scope.kind === 'dates' && !analyzableMessages) fail('EMPTY_INSIGHT_SCOPE', '请选择有聊天文字的日期范围。')
         if (!analyzableMessages) fail('NO_ANALYZABLE_MESSAGES', '请导入包含文字的聊天记录。')
+        if (analyzableMessages > MAX_INSIGHT_MESSAGES) fail('INSIGHT_SCOPE_TOO_LARGE', insightScopeTooLargeMessage)
         const preparation: AnalysisPreparation = {
           ...(input.thinkingLevel ? { thinkingLevel: input.thinkingLevel } : {}), token: randomUUID(), conversationId: input.conversationId,
           title, selfName: self.selfName, scope: snapshot.scope, timezone: snapshot.timezone, totalMessages,
@@ -414,6 +415,9 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         if (db.prepare("SELECT 1 FROM ai_analysis_tasks WHERE conversation_id=? AND state IN ('queued','running')").get(id(preparation.conversationId))) fail('ANALYSIS_BUSY', '请先完成或停止当前分析。')
         const snapshot = row.insight_snapshot ? parse<Omit<StoredInsightSnapshot, 'taskId'>>(row.insight_snapshot) : null
         if (!snapshot) fail('INSIGHT_SNAPSHOT_UNAVAILABLE', '请重新准备分析。')
+        if (preparation.analyzableMessages > MAX_INSIGHT_MESSAGES || snapshot.sources.length > MAX_INSIGHT_MESSAGES) {
+          fail('INSIGHT_SCOPE_TOO_LARGE', insightScopeTooLargeMessage)
+        }
         const hasSettings = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='app_settings'").get()
         const saved = hasSettings ? db.prepare("SELECT data FROM app_settings WHERE key='processing'").get() as { data: string } | undefined : undefined
         const processing = saved ? parse<ProcessingSettings>(saved.data) : defaultProcessing

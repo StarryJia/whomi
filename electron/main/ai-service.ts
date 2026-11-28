@@ -30,7 +30,7 @@ import { aiOperation, runDiagnosedModel, type AiDiagnostics, type AiOperation, t
 export type RuntimeInput = AgentRunInput
 export type RuntimeResult = AgentRunResult
 export type RuntimeRunner = { run(input: RuntimeInput, options: { signal: AbortSignal; onText: (text: string) => void; insight?: InsightRuntimeCallbacks }): Promise<RuntimeResult> }
-export type AiServiceOptions = { storage(method: string, args: unknown[]): Promise<unknown>; runtime: RuntimeRunner; secrets: { encrypt(value: string): string; decrypt(value: string): string }; changed?: (event: AiEvent) => void;
+export type AiServiceOptions = { storage(method: string, args: unknown[]): Promise<unknown>; runtime: RuntimeRunner; secrets: { encrypt(value: string): string; decrypt(value: string): string }; changed?: (event: AiEvent, confirmationToken?: string) => void;
   logError?: (entry: AppError) => void;
   dataDirectory?: string;
   writeInsightTrace?: boolean;
@@ -71,6 +71,8 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
   const elapsedSamples = new Map<string, { elapsedMs: number; sampledAtMs: number }>()
   const listeners = new Set<(event: AiEvent) => void>()
   const pending: { priority: number; grant(): void }[] = []
+  const insightQueue: (() => void)[] = []
+  let insightRunning = false
   let working = false, closing = false
   let lifecycle = Promise.resolve()
   // 任务入库与登记运行器须连续完成，删除不能插入二者之间。
@@ -87,13 +89,42 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     return sample && task.state === 'running' && task.elapsedMs === sample.elapsedMs
       ? { ...task, elapsedSampledAtMs: sample.sampledAtMs } : task
   }
-  function publish(event: AiEvent) {
+  function publish(event: AiEvent, confirmationToken?: string) {
     const update = event.kind === 'analysis' ? { ...event, snapshot: withElapsedSample(event.snapshot) } : event
-    options.changed?.(update)
+    options.changed?.(update, confirmationToken)
     for (const listener of listeners) { try { listener(update) } catch { /* 窗口关闭不能改变任务提交。 */ } }
   }
   function available(conversationId: string) {
     if (deleting.has(conversationId)) throw new BoundaryError('CONVERSATION_DELETING', '会话正在删除，请稍后重试。')
+  }
+  function acquireInsightSlot(signal: AbortSignal): Promise<() => void> {
+    return new Promise((resolve, reject) => {
+      function abort() {
+        const index = insightQueue.indexOf(grant)
+        if (index >= 0) insightQueue.splice(index, 1)
+        reject(new DOMException('已停止', 'AbortError'))
+      }
+      function grant() {
+        signal.removeEventListener('abort', abort)
+        if (signal.aborted) {
+          abort()
+          insightQueue.shift()?.()
+          return
+        }
+        insightRunning = true
+        let released = false
+        resolve(() => {
+          if (released) return
+          released = true
+          insightRunning = false
+          insightQueue.shift()?.()
+        })
+      }
+      signal.throwIfAborted()
+      if (!insightRunning) { grant(); return }
+      signal.addEventListener('abort', abort, { once: true })
+      insightQueue.push(grant)
+    })
   }
   function acquireModel(priority: number, signal: AbortSignal): Promise<() => void> {
     return new Promise((resolve, reject) => {
@@ -212,6 +243,10 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     publish({ kind: 'analysis', snapshot })
     return snapshot
   }
+  async function ensureAnalysisStopped(id: string) {
+    const task = await storage<AnalysisTask>('getAnalysis', id)
+    return task.state === 'queued' || task.state === 'running' ? saveAnalysis(id, { state: 'stopped' }) : task
+  }
   function resumePreparationFailure(id: string, error: unknown, operation: AiOperation, current?: AnalysisTask) {
     const code = diagnosticErrorCode(error)
     const phase = 'resumePreparation'
@@ -247,13 +282,19 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     return { settings, ...createMessageProcessor(settings, processing?.members ?? []) }
   }
   async function executeAnalysis(id: string, signal: AbortSignal, operation: AiOperation, resumeProcessor?: Awaited<ReturnType<typeof analysisProcessor>>) {
-    let phase = 'prepare'
+    let phase = 'queued'
     let requestFacts: ReturnType<typeof safeFields> | undefined
     let analyzedMessages: number | undefined
     let batch: number | undefined
     let attempt = 0
     let pendingRetry: ModelRetry | undefined
+    const releaseInsightSlot = await acquireInsightSlot(signal).catch(error => {
+      operation.end(closing ? 'interrupted' : 'cancelled', { phase })
+      throw error
+    })
     try {
+      signal.throwIfAborted()
+      phase = 'prepare'
       const initial = await storage<AnalysisContext>('analysisContext', id)
       analyzedMessages = initial.task.analyzedMessages
       const checkpoint: InsightCheckpoint | PiInsightCheckpoint | SegmentedInsightCheckpoint | null = initial.checkpoint ? JSON.parse(initial.checkpoint) : null
@@ -383,8 +424,17 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
           elapsedSamples.get(id)?.sampledAtMs)
       }
     } finally {
-      if (signal.aborted) operation.end(closing ? 'interrupted' : 'cancelled', { phase, readCount: analyzedMessages })
-      elapsedSamples.delete(id)
+      try {
+        if (signal.aborted) {
+          operation.end(closing ? 'interrupted' : 'cancelled', { phase, readCount: analyzedMessages })
+          const sample = elapsedSamples.get(id)
+          // 在交接槽位前保存最后一次运行的耗时和暂停状态。
+          if (sample && !closing) await saveAnalysis(id, { state: 'stopped' }, sample.sampledAtMs)
+        }
+      } finally {
+        elapsedSamples.delete(id)
+        releaseInsightSlot()
+      }
     }
   }
   async function executeTurn(id: string, signal: AbortSignal, operation: AiOperation) {
@@ -526,6 +576,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     }, (task, signal, operation) => {
       operation.bind(task.id, task.createdAtMs)
       operation.event('queued', { messageCount: task.totalMessages })
+      publish({ kind: 'analysis', snapshot: task }, input.token)
       return executeAnalysis(task.id, signal, operation)
     })),
     getAnalysis: async id => withElapsedSample(await storage<AnalysisTask>('getAnalysis', id)),
@@ -549,7 +600,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       const targets = [...work].filter(item => item.key === `analysis:${id}`)
       for (const item of targets) item.abort.abort()
       await Promise.allSettled(targets.map(item => item.task))
-      if (['queued', 'running'].includes(task.state)) await saveAnalysis(id, { state: 'stopped' })
+      if (['queued', 'running'].includes(task.state)) await ensureAnalysisStopped(id)
       const remove = () => storage<void>('deleteAnalysis', id)
       if (options.deleteInsightSessions) await options.deleteInsightSessions([task.id], remove)
       else await remove()
@@ -558,11 +609,9 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     stopAnalysis: id => control(async () => {
       const task = await storage<AnalysisTask>('getAnalysis', id)
       const running = active.get(`analysis:${id}`)
-      const elapsedSample = elapsedSamples.get(id)
       running?.abort.abort()
-      // 断点可能在停止过程中更新，确认时用同一次运行的最新计时点。
       if (task.scope) await running?.task.catch(() => {})
-      return saveAnalysis(id, { state: 'stopped' }, elapsedSample?.sampledAtMs)
+      return ensureAnalysisStopped(id)
     }),
     continueAnalysis: (id, replacement) => control(async () => {
       const current = await storage<AnalysisTask>('getAnalysis', id).catch(error => {
@@ -594,7 +643,9 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
           saved?.version === 'pi-insight-v1' || saved?.version === 'segmented-insight-v1' ? saved.processing : context.processing)
         const task = await storage<AnalysisTask>('resumeAnalysis', id, ...(selected ? [selected] : []))
         operation.event('recovered', { messageCount: task.totalMessages, readCount: task.analyzedMessages })
-        if (!launch(key, task.conversationId, signal => executeAnalysis(id, signal, operation, processor), task.modelId)) operation.end('interrupted')
+        if (launch(key, task.conversationId, signal => executeAnalysis(id, signal, operation, processor), task.modelId)) {
+          publish({ kind: 'analysis', snapshot: task })
+        } else operation.end('interrupted')
         return task
       } catch (error) {
         throw resumePreparationFailure(id, error, operation, current)
@@ -639,7 +690,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       await Promise.allSettled(targets.map(item => item.task))
       for (const key of new Set(targets.map(item => item.key))) {
         const [kind, id] = key.split(':')
-        if (kind === 'analysis') await saveAnalysis(id, { state: 'stopped' })
+        if (kind === 'analysis') await ensureAnalysisStopped(id)
         else if (kind === 'turn') await saveTurn(id, { state: 'stopped' })
       }
     }),
@@ -653,7 +704,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         // 删除失败时，留下可继续的停止状态，而非无人处理的运行中任务。
         for (const key of new Set(targets.map(value => value.key))) {
           const [kind, owner] = key.split(':')
-          if (kind === 'analysis') await saveAnalysis(owner, { state: 'stopped' })
+          if (kind === 'analysis') await ensureAnalysisStopped(owner)
           else await saveTurn(owner, { state: 'stopped' })
         }
         if (options.deleteInsightSessions) {
