@@ -15,5 +15,5 @@ export function validatePrompt(id: unknown, value: unknown): asserts id is Promp
 }
 export const defaultPrompts: Readonly<PromptValues> = Object.freeze({
   dialogue: '用自然、清楚的中文交流，贴着用户当前的问题与具体经历回答。少用术语，避免重复说明。',
-  insight: '篇幅精炼、语气平实克制，围绕具体事件与前后变化展开，避免泛泛概括。',
+  insight: '',
 })

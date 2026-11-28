@@ -1,5 +1,5 @@
-import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
-import { estimateTranscriptTokens, formatInsightTranscript } from './insight-transcript'
+import type { InsightSnapshot, InsightSourceMessage } from '../../src/shared/conversation-insights'
+import { estimateTranscriptTokens, measuredTranscriptBytes, measureInsightMessage, type MeasuredInsightMessage } from './insight-transcript'
 
 const defaultSegmentTokenCap = 24_000
 const maxAdaptiveSegmentTokenCap = 36_000
@@ -43,6 +43,28 @@ function firstTrue(low: number, high: number, test: (n: number) => boolean) {
 export function planInsightSegments(
   messages: readonly InsightSourceMessage[], timezone: string, segmentTokenBudget: number, estimatedTotalTokens?: number,
 ): InsightSegmentPlan[] {
+  return planMeasuredSegments(messages.map(message => measureInsightMessage(message)), timezone, segmentTokenBudget, estimatedTotalTokens)
+}
+
+export async function planSnapshotSegments(snapshot: InsightSnapshot, read: (ids: string[]) => Promise<InsightSourceMessage[]>,
+  tokenBudget: (total: number) => number, signal: AbortSignal) {
+  const messages: MeasuredInsightMessage[] = []
+  // 从快照的原文体积估计每批条数；长消息测完立即释放，计划仅保留排版所需的字段。
+  const averageBytes = (snapshot.sourceTextBytes ?? 0) / Math.max(1, snapshot.sources.length)
+  const batchSize = Math.max(1, Math.min(1024, Math.floor(1024 * 1024 / Math.max(1, averageBytes))))
+  for (let start = 0; start < snapshot.sources.length; start += batchSize) {
+    signal.throwIfAborted()
+    const sources = await read(snapshot.sources.slice(start, start + batchSize).map(source => source.messageId))
+    for (const source of sources) messages.push(measureInsightMessage(source))
+  }
+  signal.throwIfAborted()
+  const total = estimateTranscriptTokens(measuredTranscriptBytes(messages, snapshot.timezone))
+  return planMeasuredSegments(messages, snapshot.timezone, tokenBudget(total), total)
+}
+
+export function planMeasuredSegments(
+  messages: readonly MeasuredInsightMessage[], timezone: string, segmentTokenBudget: number, estimatedTotalTokens?: number, serialized = false,
+): InsightSegmentPlan[] {
   if (!Number.isFinite(segmentTokenBudget) || segmentTokenBudget < 1) throw new RangeError('分段词元预算必须为正数。')
   let date: Intl.DateTimeFormat
   try {
@@ -54,7 +76,7 @@ export function planInsightSegments(
   const dates = messages.map(({ sentAtMs }) => sentAtMs !== null && Number.isFinite(new Date(sentAtMs).getTime()) ? date.format(sentAtMs) : null)
   // 原话与编号不会随发言人图例缩短，用它们的词元下界限制精确排版的搜索范围。
   const minimum = [0]
-  for (const { id, text } of messages) minimum.push(minimum.at(-1)! + estimateTranscriptTokens(id + ' ' + text) - 1)
+  for (const { id, bodyBytes } of messages) minimum.push(minimum.at(-1)! + estimateTranscriptTokens(Buffer.byteLength(id) + 1 + bodyBytes) - 1)
   const budget = Math.min(segmentTokenCap(estimatedTotalTokens ?? minimum.at(-1)!), Math.floor(segmentTokenBudget))
   const plans: InsightSegmentPlan[] = []
   for (let start = 0; start < messages.length;) {
@@ -64,7 +86,7 @@ export function planInsightSegments(
     function tokens(n: number) {
       const cached = sizes.get(n)
       if (cached !== undefined) return cached
-      const size = estimateTranscriptTokens(formatInsightTranscript(messages.slice(start, start + n), timezone))
+      const size = estimateTranscriptTokens(measuredTranscriptBytes(messages.slice(start, start + n), timezone, serialized))
       sizes.set(n, size)
       return size
     }

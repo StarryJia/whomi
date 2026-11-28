@@ -65,9 +65,20 @@ export class ConversationTurnError extends Error {
 
 /** 正式请求只传稳定编号，原文与历史由后台重新读取。 */
 export async function createConversationAiClient(api: AiApi, settings?: SettingsApi): Promise<ConversationAiAdapter> {
-  const [models, skills] = await Promise.all([api.listModels(), api.listSkills()])
-  const preferences = await settings?.get()
-  const selectedModels = preferences ? { ...preferences.selectedModels } : undefined
+  async function readModels() {
+    const [models, preferences] = await Promise.all([api.listModels(), settings?.get()])
+    const options = models.filter(model => model.enabled).flatMap(model => {
+      const configured = preferences?.models.find(item => item.id === model.id)
+      const provider = preferences?.providers.find(item => item.id === configured?.providerId)
+      if (provider && !provider.enabled) return []
+      return [{ id: model.id, label: model.label, model: model.model, version: model.version, ...(model.thinkingLevels ? { thinkingLevels: model.thinkingLevels } : {}),
+        ...(model.insightThinkingLevels && { insightThinkingLevels: model.insightThinkingLevels }),
+        ...(configured?.group ? { group: configured.group } : {}),
+        ...(provider ? { providerId: provider.id, providerName: provider.name, providerImage: provider.image || (provider.avatarId && cherryProviderIcon(provider.avatarId)) } : {}) }]
+    })
+    return { options, selectedModels: preferences ? { ...preferences.selectedModels } : undefined }
+  }
+  const [{ options: models, selectedModels }, skills] = await Promise.all([readModels(), api.listSkills()])
   const requestIds = new WeakMap<ConversationRequest, string>()
   const threads = new Map<string, Promise<Awaited<ReturnType<AiApi['openThread']>>>>()
   function open(conversationId: string) {
@@ -209,15 +220,7 @@ export async function createConversationAiClient(api: AiApi, settings?: Settings
       if (id === null) delete selectedModels[feature]
       else selectedModels[feature] = id
     } } : {}),
-    models: models.filter(model => model.enabled).flatMap(model => {
-      const configured = preferences?.models.find(item => item.id === model.id)
-      const provider = preferences?.providers.find(item => item.id === configured?.providerId)
-      if (provider && !provider.enabled) return []
-      return [{ id: model.id, label: model.label, model: model.model, version: model.version, ...(model.thinkingLevels ? { thinkingLevels: model.thinkingLevels } : {}),
-        ...(model.insightThinkingLevels && { insightThinkingLevels: model.insightThinkingLevels }),
-        ...(configured?.group ? { group: configured.group } : {}),
-        ...(provider ? { providerId: provider.id, providerName: provider.name, providerImage: provider.image || (provider.avatarId && cherryProviderIcon(provider.avatarId)) } : {}) }]
-    }),
+    models, reloadModels: async () => (await readModels()).options,
     skills: skills.map(({ id, label }) => ({ id, label })),
     async stopTurn(id) { await api.stopTurn(id) },
     stopAnalysis: id => api.stopAnalysis(id),

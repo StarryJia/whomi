@@ -3,8 +3,7 @@ import { insightFailureAction, insightResumeFailureAction } from '../agent/insig
 import { safeFields } from './operation-fields'
 import { generatePiInsight, verifyInsightExcerpts, type InsightReceipt, type PiInsightCheckpoint } from './pi-insight-generation'
 import { generateSegmentedInsight, methodologySegmentBudget, type SegmentedInsightCheckpoint } from './segmented-insight-generation'
-import { planInsightSegments } from './insight-segmentation'
-import { estimateTranscriptTokens, formatInsightTranscript } from './insight-transcript'
+import { planSnapshotSegments } from './insight-segmentation'
 import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
 import { createInsightTraceWriter } from './insight-trace'
 import type { AgentRunInput, AgentRunResult, InsightRequestContext, InsightRuntimeCallbacks } from '../agent/protocol'
@@ -12,6 +11,7 @@ import { defaultPrompts } from '../../src/shared/system-prompts'
 import type { AnalysisContext, TurnContext } from '../data/ai/repository'
 import { fitDialogueInstructions } from './dialogue-instructions'
 import { legacyPrompts } from '../data/ai/legacy-prompts'
+import { supportsSegmentPlanning } from '../data/ai/methodology'
 import { acceptedThinking, insightModelProtocol, reasoningCapabilities } from '../agent/reasoning-capabilities'
 import { createHash, randomUUID } from 'node:crypto'
 import type { AiEvent, AiMethods, AiModel, AiThread, AiTurn, AiUsage, AnalysisTask } from '../../src/shared/ai-contract'
@@ -355,17 +355,11 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
           run: (input: RuntimeInput, insight: InsightRuntimeCallbacks) => runInsightSession(input, insight, signal),
         }
         let segments = checkpoint?.version === 'segmented-insight-v1' ? checkpoint.segments : undefined
-        if (initial.methodology && !checkpoint) {
+        if (initial.methodology && !checkpoint && supportsSegmentPlanning(initial.methodology)) {
           const limits = await resolveAgentModelCapacity({ ...initial.model, protocol: insightModelProtocol(initial.model) }, common.thinkingLevel)
-          const sources: InsightSourceMessage[] = []
-          const refs = initial.snapshot.sources
-          for (let i = 0; i < refs.length; i += 1024) {
-            signal.throwIfAborted()
-            sources.push(...await read(refs.slice(i, i + 1024).map(ref => ref.messageId)))
-          }
-          const estimatedTotalTokens = estimateTranscriptTokens(formatInsightTranscript(sources, initial.snapshot.timezone))
-          const budget = methodologySegmentBudget(limits.maxInputTokens, initial.methodology, editablePrompt, '', estimatedTotalTokens)
-          segments = planInsightSegments(sources, initial.snapshot.timezone, budget, estimatedTotalTokens)
+          const methodology = initial.methodology
+          segments = await planSnapshotSegments(initial.snapshot, read,
+            total => methodologySegmentBudget(limits.maxInputTokens, methodology, editablePrompt, '', total), signal)
         }
         if (checkpoint?.version === 'segmented-insight-v1' || (segments && segments.length > 1)) {
           if (!initial.methodology || !segments) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
@@ -627,15 +621,16 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       const operation = aiOperation(options.diagnostics, 'insight', 'generate', recoveredId)
       operation.bind(id, current.createdAtMs)
       try {
-        let selected: (typeof replacement & { version: number }) | undefined
+        let selected: typeof replacement
         if (replacement) {
           const { model } = await storage<{ model: AiModel }>('modelSecret', replacement.modelId)
           if (!model.enabled) throw new BoundaryError('INVALID_MODEL', '请选择已启用的模型。')
+          if (model.version !== replacement.version) throw new BoundaryError('MODEL_CHANGED', '模型配置已更新，请重新选择接续模型。')
           const thinkingLevel = await acceptedThinking({ ...model, protocol: insightModelProtocol(model) }, replacement.thinkingLevel)
           if (replacement.thinkingLevel && thinkingLevel !== replacement.thinkingLevel) throw new BoundaryError('INVALID_MODEL', '请选择模型支持的思考强度。')
           await resolveAgentModelCapacity({ ...model, protocol: insightModelProtocol(model) }, thinkingLevel)
           await modelSecret(model)
-          selected = { modelId: model.id, version: model.version, thinkingLevel }
+          selected = { ...replacement, thinkingLevel }
         }
         const context = await storage<AnalysisContext>('analysisContext', id)
         const saved = context.checkpoint ? JSON.parse(context.checkpoint) : null

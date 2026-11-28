@@ -625,7 +625,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       })())
       return repository.getAnalysis(taskId)
     },
-    async resumeAnalysis(taskId: string, replacement?: ResumeAnalysisModel & { version: number }): Promise<AnalysisTask> {
+    async resumeAnalysis(taskId: string, replacement?: ResumeAnalysisModel): Promise<AnalysisTask> {
       if (replacement !== undefined) {
         fields(replacement, ['modelId', 'version', 'thinkingLevel'])
         if (!key(replacement.modelId) || !Number.isSafeInteger(replacement.version) || replacement.version < 1 ||

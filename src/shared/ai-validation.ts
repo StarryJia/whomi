@@ -73,7 +73,7 @@ const input: Record<keyof AiMethods, Check[]> = {
   previewInsightScope: [object({ conversationId: localId, scope: optional(isInsightScope) })],
   prepareAnalysis: [object({ conversationId: localId, modelId: key, thinkingLevel: optional(thinking), scope: optional(isInsightScope) })], confirmAnalysis: [object({ token: key, requestId: key })],
   discardAnalysisPreparation: [key],
-  getAnalysis: [localId], listAnalyses: [optional(localId)], arrangeAnalysis: [listArrangement], renameAnalysis: [object({ taskId: localId, title: value => insightTitle(value) !== null })], deleteAnalysis: [localId], stopAnalysis: [localId], continueAnalysis: [localId, optional(object({ modelId: key, thinkingLevel: optional(thinking) }))], getReport: [localId],
+  getAnalysis: [localId], listAnalyses: [optional(localId)], arrangeAnalysis: [listArrangement], renameAnalysis: [object({ taskId: localId, title: value => insightTitle(value) !== null })], deleteAnalysis: [localId], stopAnalysis: [localId], continueAnalysis: [localId, optional(object({ modelId: key, version: positive, thinkingLevel: optional(thinking) }))], getReport: [localId],
   readInsightCitation: [object({ taskId: localId, citationId: isInsightCitationId, fragmentIndex: count, messageId: optional(localId) })],
   openThread: [localId], listThreads: [localId], createThread: [localId], getThread: [localId], arrangeThread: [localId, listArrangement], deleteThread: [localId, localId], sendTurn: [object({ threadId: localId, requestId: key, prompt: text(100000, true), referenceIds: ids, modelId: key, thinkingLevel: optional(thinking), skillId: optional(key) })], retryTurn: [localId], stopTurn: [localId],
 }

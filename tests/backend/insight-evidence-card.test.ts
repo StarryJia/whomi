@@ -21,6 +21,8 @@ test('证据卡保留逐字引文和有来源的跨期修正，空的可选列�
   expect(parse(card)).toEqual(card)
   expect(parse({ ...card, riskSignals: undefined, openThreads: undefined, revisions: undefined })).toEqual({ ...card, revisions: [] })
   expect(parse({ ...card, revisions: [{ ...card.revisions[0], kind: 'added_context', messageIds: ['11'] }] }).revisions[0].kind).toBe('added_context')
+  const unknown = { ...card.selfSignals[0], directionHint: null, supportingIds: [], counterexampleIds: [], excerpts: [] }
+  expect(parse({ ...card, selfSignals: [unknown] }).selfSignals).toEqual([unknown])
 })
 
 test('无信号时段可交空卡，旧卡的占位说明、摘录和未决问题仍原样保留', () => {
@@ -38,6 +40,8 @@ test.each([
   ['风险事实没有引用', { riskSignals: [{ fact: '威胁', messageIds: [] }] }],
   ['待核实问题引用旧段', { openThreads: [{ text: '待核实', messageIds: ['1'] }] }],
   ['修正引用未来消息', { revisions: [{ ...card.revisions[0], messageIds: ['13'] }] }],
+  ['修正只引用旧段', { revisions: [{ ...card.revisions[0], messageIds: ['1'] }] }],
+  ['明确方向没有本人支持', { selfSignals: [{ ...card.selfSignals[0], supportingIds: [], counterexampleIds: [], excerpts: [] }] }],
   ['修正指向本段', { revisions: [{ ...card.revisions[0], targetSegment: 1 }] }],
   ['本人观察只有对方的依据', { selfSignals: [{ ...card.selfSignals[0], supportingIds: ['12'], counterexampleIds: [], excerpts: [] }] }],
   ['依据反例重叠', { selfSignals: [{ ...card.selfSignals[0], supportingIds: ['11', '12'] }] }],

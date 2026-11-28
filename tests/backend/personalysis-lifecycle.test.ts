@@ -105,7 +105,7 @@ test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任�
   await ai.saveAnalysis(first.id, { state: 'stopped' })
   await ai.saveTurn(answer.id, { state: 'failed' })
   const next = await task('new-analysis')
-  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.3.1' }, hostAdapter: { version: '5' } })
+  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.3.1' }, hostAdapter: { version: '6' } })
   await ai.saveAnalysis(next.id, { state: 'stopped' })
   await service.continueAnalysis(first.id)
   await service.idle()
@@ -158,6 +158,41 @@ test('相同方法的序列化字段顺序不影响断点；空快照与新方�
   const third = await turn('third')
   expect(ai.turnContext(third.id).checkpoint).toBeNull()
   expect(ai.turnContext(third.id).history).toHaveLength(4)
+})
+
+test('首次断点保存前暂停的 0.2.0 长任务恢复时仍能分页通读', async () => {
+  const { ai, task, store, service, runtime } = await setup()
+  const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal) VALUES(?,1,1,'member','本人','text',?,?)")
+  store.writer.transaction(() => {
+    for (let i = 2; i <= 100; i++) insert.run(i, '本周约定见面。'.repeat(25), i)
+  })()
+  const first = await task('legacy-long')
+  store.writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(legacySnapshot('insight'), first.id)
+  await ai.saveAnalysis(first.id, { state: 'stopped' })
+  let pages = 0
+  runtime.run = async (input, { insight }) => {
+    expect(input.insightSession?.mode).toBeUndefined()
+    expect(input.systemPrompt).toContain(legacySnapshots.insight.hostAdapter.instructions)
+    await insight!.record({ type: 'requestStart', requestId: 'legacy', kind: 'inference' })
+    let cursor: string | null = null
+    const spans = []
+    do {
+      const result = await insight!.read(cursor ? { cursor } : {}, 2000)
+      if (result.page.status !== 'ok') throw new Error(result.page.status)
+      spans.push(...result.spans)
+      cursor = result.page.nextCursor
+      pages++
+    } while (cursor)
+    await insight!.record({ type: 'request', requestId: 'legacy', kind: 'inference', success: true, spans, usage: {}, checkpoint: 'saved' })
+    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }],
+      relationship: [{ content: [{ text: '收到邀请。' }] }], citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }],
+      judgments: sampleJudgments() }), checkpoint: 'saved', usage: {} }
+  }
+  await service.continueAnalysis(first.id)
+  await service.idle()
+  expect(ai.getAnalysis(first.id)).toMatchObject({ state: 'completed', analyzedMessages: 100 })
+  expect(pages).toBeGreaterThan(1)
+  expect(ai.listInsightEvidenceCards(first.id)).toEqual([])
 })
 
 test('非空损坏快照在读取与恢复前失败，不改变任务状态或快照', async () => {
@@ -395,14 +430,21 @@ test('原服务模型停用后可改用新服务接续，选择校验失败保�
   await ai.saveAnalysis(original.id, { state: 'failed', error: '额度耗尽' })
   await settings.removeModel('m')
   const before = ai.getAnalysis(original.id)
-  await expect(service.continueAnalysis(original.id, { modelId: 'missing' })).rejects.toMatchObject({ code: 'INVALID_MODEL' })
+  await expect(service.continueAnalysis(original.id, { modelId: 'missing', version: 1 })).rejects.toMatchObject({ code: 'INVALID_MODEL' })
   expect(ai.getAnalysis(original.id)).toEqual(before)
   expect(ai.analysisContext(original.id).checkpoint).toBe(checkpoint)
   const provider = await settings.saveProvider({ name: '替换服务', baseUrl: 'http://localhost:9001/v1', enabled: true })
   const model = await settings.saveModel({ providerId: provider.id, label: '替换模型', model: 'replacement', contextWindow: 8000, maxTokens: 1000, enabled: true })
-  await service.continueAnalysis(original.id, { modelId: model.id })
+  await settings.saveProvider({ id: provider.id, name: provider.name, baseUrl: 'http://localhost:9002/v1', enabled: true })
+  const current = ai.modelSecret(model.id).model
+  expect(current.version).toBeGreaterThan(model.version)
+  await expect(service.continueAnalysis(original.id, { modelId: model.id, version: model.version })).rejects.toMatchObject({ code: 'MODEL_CHANGED' })
+  expect(ai.getAnalysis(original.id)).toEqual(before)
+  expect(ai.analysisContext(original.id).checkpoint).toBe(checkpoint)
+  expect(requests).toHaveLength(0)
+  await service.continueAnalysis(original.id, { modelId: current.id, version: current.version })
   await service.idle()
-  expect(requests[0]).toMatchObject({ model: { id: model.id }, checkpoint: 'saved-leaf' })
+  expect(requests[0]).toMatchObject({ model: { id: current.id, version: current.version, baseUrl: current.baseUrl }, checkpoint: 'saved-leaf' })
   expect(ai.getAnalysis(original.id)).toMatchObject({ state: 'completed', id: original.id, analyzedMessages: 1, modelId: model.id })
   expect(ai.getReport(original.id).citations).toHaveLength(1)
 })

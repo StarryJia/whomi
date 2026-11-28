@@ -1,6 +1,6 @@
 import type { InsightSnapshot, InsightSourceMessage } from '../../src/shared/conversation-insights'
 import type { InsightCoverage, InsightReadMessage, InsightReadPage, InsightReadRequest, InsightReadResult, InsightReadSpan } from '../../src/shared/insight-reader'
-import { estimateTranscriptTokens, formatInsightReadPage, formatInsightTranscript } from './insight-transcript'
+import { estimateTranscriptTokens, formatInsightReadPage, formatInsightTranscript, measuredTranscriptBytes, measureInsightMessage, type MeasuredInsightMessage } from './insight-transcript'
 
 const errors = {
   out_of_scope: '请使用本次范围内的消息编号。',
@@ -30,6 +30,14 @@ function largestFit(low: number, high: number, fits: (size: number) => boolean) 
     else high = mid - 1
   }
   return low
+}
+
+export function fittingInsightFragmentEnd(text: string, start: number, fits: (end: number) => boolean) {
+  // 先探测一页能读多远，避免每次翻页都排版剩余长文的一半。
+  let span = 1
+  while (start + span < text.length && fits(safeBoundary(text, start + span))) span *= 2
+  return safeBoundary(text, largestFit(start, Math.min(text.length, start + span),
+    end => fits(safeBoundary(text, end))))
 }
 
 export function addInsightCoverage(previous: InsightCoverage, spans: readonly InsightReadSpan[]): InsightCoverage {
@@ -122,7 +130,7 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
         })
         index++
         // 编号和原话已超过容量时，无须再加载后续原文来确定分页位置。
-        minimumTokens += estimateTranscriptTokens(source.id + ' ' + text)
+        minimumTokens += estimateTranscriptTokens(Buffer.byteLength(source.id) + 1 + Buffer.byteLength(text))
         if (minimumTokens > availableTokens) break collect
       }
     }
@@ -131,15 +139,19 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
     function page(parts: InsightReadMessage[], nextCursor: string | null): InsightReadPage {
       return { status: 'ok', transcript: formatInsightTranscript(parts, snapshot.timezone), nextCursor }
     }
-    const fits = (candidate: InsightReadPage) => estimateTranscriptTokens(formatInsightReadPage(candidate)) <= availableTokens
+    function fits(parts: MeasuredInsightMessage[], nextCursor: string | null) {
+      const headerBytes = Buffer.byteLength(formatInsightReadPage({ status: 'ok', nextCursor, transcript: '' }))
+      return estimateTranscriptTokens(headerBytes + measuredTranscriptBytes(parts, snapshot.timezone)) <= availableTokens
+    }
+    const measured = messages.map(message => measureInsightMessage(message))
+    const fitsPrefix = (count: number) => fits(measured.slice(0, count), cursor(position.index + count, 0, limit))
     const prefix = (count: number) => page(messages.slice(0, count), cursor(position.index + count, 0, limit))
     const finish = (page: InsightReadPage, parts: InsightReadMessage[]): InsightReadResult => ({
       page, spans: parts.map(({ id, text, fragment }) => ({
         messageId: id, ...(fragment ?? { start: 0, end: text.length, length: text.length }),
       })),
     })
-    const full = prefix(messages.length)
-    if (fits(full)) return finish(full, messages)
+    if (fitsPrefix(messages.length)) return finish(prefix(messages.length), messages)
     if (!messages.length) return errorResult('insufficient_capacity')
 
     // 群聊中 ta 可能变成更短的 A，分别在更换标记前后查找最大页。
@@ -148,10 +160,10 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
     let low = 0
     let high = messages.length - 1
     if (groupStart && groupStart <= high) {
-      if (fits(prefix(groupStart))) low = groupStart
+      if (fitsPrefix(groupStart)) low = groupStart
       else high = groupStart - 1
     }
-    const count = largestFit(low, high, size => fits(prefix(size)))
+    const count = largestFit(low, high, fitsPrefix)
     if (count) return finish(prefix(count), messages.slice(0, count))
 
     const first = messages[0]
@@ -161,8 +173,8 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
       ...first, text: first.text.slice(0, size), fragment: { start, end: start + size, length },
     })
     const fragmentPage = (size: number) => page([fragment(size)], cursor(position.index, start + size, limit))
-    const end = largestFit(0, first.text.length - 1, size => fits(fragmentPage(safeBoundary(first.text, size))))
-    const size = safeBoundary(first.text, end)
+    const size = fittingInsightFragmentEnd(first.text, 0, end => end < first.text.length &&
+      fits([measureInsightMessage(fragment(end))], cursor(position.index, start + end, limit)))
     return size ? finish(fragmentPage(size), [fragment(size)]) : errorResult('insufficient_capacity')
   }
 

@@ -85,7 +85,7 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
     expect(await task()).toMatchObject({ id: failed.id, state: 'failed', modelId: ids.original, analyzedMessages: 1 })
     expect(trace).toHaveLength(0)
     const invalid = await page.evaluate(async id => {
-      try { await window.whomi.ai.continueAnalysis(id, { modelId: '999999999' }); return null }
+      try { await window.whomi.ai.continueAnalysis(id, { modelId: '999999999', version: 1 }); return null }
       catch (error) { return { code: error.code } }
     }, failed.id)
     expect(invalid.code).toBe('INVALID_MODEL')
@@ -105,6 +105,18 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await shot('02-switch-narrow')
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1280, 800))
+    await page.evaluate(async modelId => {
+      const settings = window.whomi.settings
+      const model = (await settings.get()).models.find(item => item.id === modelId)
+      await settings.saveModel({ id: model.id, providerId: model.providerId, model: model.model, label: '更新后的接续模型',
+        contextWindow: 48000, maxTokens: 8192, enabled: true })
+    }, ids.replacement)
+    await button('确认并继续').click()
+    await expect(page.getByText('洞察 #' + failed.id + ' 操作失败', { exact: true })).toBeVisible()
+    expect(await task()).toMatchObject({ id: failed.id, state: 'failed', modelId: ids.original, analyzedMessages: 1 })
+    expect(trace).toHaveLength(0)
+    await page.getByRole('combobox', { name: '接续模型' }).click()
+    await page.getByRole('option', { name: '更新后的接续模型' }).click()
     await button('确认并继续').click()
     await expect.poll(async () => {
       const value = await task()
