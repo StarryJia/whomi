@@ -154,6 +154,23 @@ test('综合回查的前文占满容量时仍能取到目标，返回截断的�
   expect(estimateTranscriptTokens(formatInsightReadPage(result.page))).toBeLessThanOrEqual(100)
 })
 
+test('综合回查按同一消息编号和片段结束位置续读到末句', async () => {
+  const ending = '我最终取消了聚会'
+  const target = { ...messages[0], text: '中'.repeat(6000) + ending }
+  const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => m.id === target.id ? target : m),
+    { lookupOnly: true, maxContextMessages: 20 })
+  const first = await tool({ messageId: target.id }, 4000)
+  const firstPage = formatInsightReadPage(first.page)
+  expect(firstPage).not.toContain(ending)
+  const marker = firstPage.match(/片段 0-(\d+)\/6008/)
+  expect(marker).not.toBeNull()
+  const offset = Number(marker![1])
+  const last = await tool({ messageId: target.id, offset }, 4000)
+  expect(last.spans).toEqual([{ messageId: target.id, start: offset, end: 6008, length: 6008 }])
+  expect(formatInsightReadPage(last.page)).toContain(ending)
+  expect(estimateTranscriptTokens(formatInsightReadPage(last.page))).toBeLessThanOrEqual(4000)
+})
+
 test('超长脱敏原话可完整拼接，重启后只有所有分片成功提交才累计一条', async () => {
   const protectedText = '📅再核对[邮箱]'.repeat(42)
   const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => ({ ...m, text: protectedText })))
