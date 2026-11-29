@@ -1,5 +1,5 @@
 import { useId } from 'react'
-import { isInsightScope, type InsightScope } from '../../shared/conversation-insights'
+import { insightScopeTooLargeMessage, isInsightScope, MAX_INSIGHT_MESSAGES, type InsightScope } from '../../shared/conversation-insights'
 import { formatInsightDate, formatInsightRange } from './insight-task'
 
 const localTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -39,6 +39,7 @@ export function InsightScopeFields({ value, onChange, count, start, end, loading
     {reversed && <p role="alert" id={id + '-dates'} className="conversation-error">开始日期不能晚于结束日期，请调整。</p>}
     {!reversed && isInsightScope(value) && <div aria-busy={loading}>
       {count !== undefined && <p className="analysis-description">{count.toLocaleString('zh-CN')} 条消息</p>}
+      {count !== undefined && count > MAX_INSIGHT_MESSAGES && <p role="alert" className="conversation-error">{insightScopeTooLargeMessage}</p>}
       {count === 0 && available && <p className="analysis-description">此范围没有消息，请调整日期。</p>}
     </div>}
   </fieldset>

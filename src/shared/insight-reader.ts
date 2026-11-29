@@ -1,4 +1,6 @@
-export type InsightReadRequest = { cursor?: string; messageId?: string; before?: number; after?: number }
+export const maxSynthesisContextMessages = 20
+
+export type InsightReadRequest = { cursor?: string; messageId?: string; offset?: number; before?: number; after?: number }
 
 export type InsightReadMessage = {
   id: string
@@ -11,7 +13,7 @@ export type InsightReadMessage = {
 }
 
 export type InsightReadPage =
-  | { status: 'ok'; messages: InsightReadMessage[]; nextCursor: string | null }
+  | { status: 'ok'; transcript: string; nextCursor: string | null }
   | { status: 'out_of_scope' | 'source_changed' | 'invalid_request' | 'insufficient_capacity'; message: string }
 
 export type InsightReadSpan = { messageId: string; start: number; end: number; length: number; review?: true }

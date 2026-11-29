@@ -119,6 +119,8 @@
 .insight-task-model dd { margin: 0; overflow-wrap: anywhere; }
 .insight-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 620; white-space: nowrap; }
 .insight-status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--focus); }
+.insight-status[data-status="排队中"] { color: var(--text-muted); }
+.insight-status[data-status="排队中"] .insight-status-dot { background: currentColor; }
 .insight-status svg { width: 15px; height: 15px; }
 .insight-status[data-status="生成失败"] { color: #a62328; }
 .insight-complete-icon, .insight-status[data-status="已完成"] svg { color: #25833e; }

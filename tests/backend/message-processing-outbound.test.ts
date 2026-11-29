@@ -162,14 +162,15 @@ describe('processed messages in actual model requests', () => {
     const processing = settings.get().processing
     await settings.saveProcessing({ ...processing, redact: false })
     store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(1,1,1,'member','本人','text',?,0,0)")
-      .run('password: TeaRoom7，周五一起去。password: OtherKey6。稍后又说了 TeaRoom7。')
+      .run('password: TeaRoom7，周五一起去。password: OtherKey6。稍后又说了 TeaRoom7。密码是 HeaderOnly3。password: "Notice Only 9"。')
     const prepared = await repository.prepareAnalysis({ conversationId: '1', modelId: 'model' })
     const task = await repository.confirmAnalysis({ token: prepared.token, requestId: 'profile-quotes' })
     const [ref] = repository.analysisContext(task.id).snapshot.sources
     await repository.saveInsightCheckpoint(task.id, 'done', [ref.messageId])
     await repository.completeAnalysis(task.id, { format: 'conversation-insights-v1', limitations: [], relationship: [],
+      safetyNotice: '对方要求交出 OtherKey6 和 Notice Only 9。',
       citations: [{ id: 'meeting', conversationId: '1', fragments: [{ sources: [ref] }] }],
-      aboutYou: [{ content: [{ text: 'TeaRoom7', citationId: 'meeting' }, { text: '周五一起去', citationId: 'meeting' }] }],
+      aboutYou: [{ heading: '收到 TeaRoom7 和 HeaderOnly3', content: [{ text: 'TeaRoom7', citationId: 'meeting' }, { text: '周五一起去', citationId: 'meeting' }] }],
       judgments: [{ dimension: 'JP', direction: 'J', text: '你说「TeaRoom7」，又约「周五一起去」。',
         supportingSources: [{ ...ref, excerpts: ['TeaRoom7', '周五一起去'] }], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
       { dimension: 'SN', direction: 'S', text: '你也曾提到“OtherKey6”。',
@@ -181,9 +182,14 @@ describe('processed messages in actual model requests', () => {
     const outgoing = JSON.stringify(requests[0])
     expect(outgoing).not.toContain('TeaRoom7')
     expect(outgoing).not.toContain('OtherKey6')
+    expect(outgoing).not.toMatch(/HeaderOnly3|Notice Only 9/)
     expect(outgoing).not.toContain('excerpts')
     expect(outgoing).not.toMatch(/quoteMessageId|quoteFragmentIndex/)
     expect(outgoing).toContain('周五一起去')
+    expect(outgoing).toContain('收到 [已遮盖] 和 [已遮盖]')
+    expect(outgoing).toContain('对方要求交出 [已遮盖] 和 [已遮盖]。')
+    expect(repository.getReport(task.id).aboutYou[0].heading).toBe('收到 TeaRoom7 和 HeaderOnly3')
+    expect(repository.getReport(task.id).safetyNotice).toContain('Notice Only 9')
     expect(repository.getReport(task.id).judgments![0].text).toContain('TeaRoom7')
   }, 20000)
 
@@ -222,11 +228,45 @@ describe('processed messages in actual model requests', () => {
     expect(sent.map((message: { text: string }) => message.text)).toEqual([
       '[授权令牌]', '[接口密钥]', '小林约U5明天见。密码：[密码]，明早见', '[银行卡号] 123', '示例标题\nhttps://example.invalid', '[银行卡号] [银行卡号]',
     ])
-    expect(revisit.result.messages).toEqual([sent[2]])
+    expect(revisit.result.messages).toEqual([{ ...sent[2], speaker: 'ta' }])
     expect(requests[2].messages.filter(message => message.role === 'assistant')).toContainEqual(
       expect.objectContaining({ content: '小林留下联系方式 [邮箱]，password="[密码]"' }),
     )
     expect(JSON.stringify(requests)).not.toMatch(/Blue Bird 42|Cedar!42|testtoken1234567890|abcdefghijklmnopqrstuv|4111111111111111|378282246310005|<appmsg>|example@example\.com|13800138000/)
     expect(store.reader.prepare('SELECT text FROM messages ORDER BY id').all()).toEqual(originals.map(({ text }) => ({ text })))
+  }, 20000)
+
+  test('长消息分片中的事件摘录必须同时出现在原文和发给模型的片段中', async () => {
+    const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(?,1,1,'member','本人','text',?,?,0)")
+    insert.run(1, '邮箱是 sample@example.invalid。明天见。' + 'a '.repeat(50_000), 0)
+    insert.run(2, '晚点联系。', 1)
+    const firstFragmentPrompts: string[] = []
+    answer = request => {
+      const content = request.messages.findLast(message => message.role === 'user')!.content
+      const prompt = typeof content === 'string' ? content : content.map(part => part.text).join('')
+      if (prompt.startsWith('阶段证据卡')) {
+        const transcript = prompt.split('transcript:\n')[1]
+        const events = []
+        if (transcript.includes('明天见。')) {
+          firstFragmentPrompts.push(transcript)
+          const text = firstFragmentPrompts.length === 1 ? '邮箱是 [邮箱]' : '明天见。'
+          events.push({ summary: '约定见面', options: '', selfChoice: '', counterpartResponse: '', messageIds: ['1'],
+            excerpts: [{ messageId: '1', text }] })
+        }
+        return JSON.stringify({ period: '会面', events, selfSignals: [] })
+      }
+      const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
+      return JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['1'] }] }],
+        judgments: sampleJudgments() })
+    }
+    const prepared = await service.prepareAnalysis({ conversationId: '1', modelId: 'model' })
+    const task = await service.confirmAnalysis({ token: prepared.token, requestId: 'segment-quote-processing' })
+    await service.idle()
+    expect(repository.getAnalysis(task.id)).toMatchObject({ state: 'completed' })
+    expect(firstFragmentPrompts).toHaveLength(2)
+    expect(firstFragmentPrompts[0]).toContain('[片段 0-')
+    expect(firstFragmentPrompts[1]).toContain('避开脱敏标记')
+    expect(repository.listInsightEvidenceCards(task.id)[0].data.events[0].excerpts).toEqual([{ messageId: '1', text: '明天见。' }])
+    expect(JSON.stringify(requests)).not.toContain('sample@example.invalid')
   }, 20000)
 })

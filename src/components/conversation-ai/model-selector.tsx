@@ -41,9 +41,9 @@ export function ThinkingSelector({ levels, value, onSelect, disabled }: { levels
   </Popover.Root>
 }
 
-export function ModelSelector({ models, value, onSelect, label, disabled, describedBy }: {
+export function ModelSelector({ models, value, onSelect, onOpen, label, disabled, describedBy }: {
   models: readonly ModelOption[]; value: string; onSelect: (id: string) => void
-  label: string; disabled?: boolean; describedBy?: string
+  label: string; disabled?: boolean; describedBy?: string; onOpen?: () => void
 }) {
   const [open, setOpen] = useState(false)
   const [searchText, setSearchText] = useState('')
@@ -68,7 +68,7 @@ export function ModelSelector({ models, value, onSelect, label, disabled, descri
   const ordered = groups.flatMap(([, items]) => items)
   const choose = (id: string) => { onSelect(id); setOpen(false) }
   const selectedTitle = selected ? [selected.label, selected.providerName].filter(Boolean).join(' | ') : '选择模型'
-  return <Popover.Root open={open} onOpenChange={next => { setOpen(next); if (next) { setSearchText(''); setActiveIndex(0) } }}>
+  return <Popover.Root open={open} onOpenChange={next => { setOpen(next); if (next) { setSearchText(''); setActiveIndex(0); onOpen?.() } }}>
     <Popover.Trigger asChild><button type="button" role="combobox" aria-label={label} aria-expanded={open}
       aria-controls={open ? listId : undefined} aria-haspopup="listbox" aria-describedby={describedBy}
       className="cherry-model-trigger" disabled={disabled} title={selectedTitle}>

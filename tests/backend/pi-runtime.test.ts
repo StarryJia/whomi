@@ -7,9 +7,13 @@ import { mkdtempSync, rmSync, writeFileSync, mkdirSync, existsSync } from 'node:
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
+import { diagnoseInsightFailure, insightFailureAction } from '../../electron/agent/insight-request-failure'
 import type { AiModel } from '../../src/shared/ai-contract'
 import { generateInsight } from '../../electron/main/insight-generation'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
+import { generateSegmentedInsight, type SegmentedInsightCheckpoint } from '../../electron/main/segmented-insight-generation'
+import { planInsightSegments } from '../../electron/main/insight-segmentation'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { defaultInsightRunLimits } from '../../electron/main/insight-policy'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
@@ -21,7 +25,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
   let directory: string
   let server: ReturnType<typeof createServer>
   let model: AiModel
-  let requests: { messages: { role: string; content: unknown }[]; tools?: unknown[] }[]
+  let requests: { messages: { role: string; content: unknown }[]; tools?: unknown[]; prompt_cache_key?: string; max_output_tokens?: number }[]
   let answer: (response: ServerResponse) => void
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), 'whomi-pi-'))
@@ -75,6 +79,112 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     response.end(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
   }
+  function finishResponse(response: ServerResponse, item: object) {
+    frames(response, { type: 'response.output_item.done', output_index: 0, item },
+      { type: 'response.completed', response: { status: 'completed', output: [item], usage: { input_tokens: 15, output_tokens: 5 } } })
+  }
+
+  it('分段提取只发送本段输入，同一任务与模型复用 Responses 缓存键和会话标识', async () => {
+    const headers: (string | string[] | undefined)[] = []
+    server.on('request', request => headers.push(request.headers.session_id))
+    answer = response => finishResponse(response, { type: 'message', role: 'assistant', id: 'msg_card',
+      content: [{ type: 'output_text', text: '本段提取结果' }] })
+    const events: InsightRuntimeEvent[] = []
+    const selected = { ...model, protocol: 'openai-responses' as const }
+    for (const [key, modelSessionKey, prompt] of [
+      ['task-one', 'model-A', '第一段原文'], ['task-one', 'model-A', '第二段原文'],
+      ['task-two', 'model-A', '另一任务原文'], ['task-one', 'model-B', '切换模型后的原文'],
+    ]) {
+      const result = await new PiRuntime(directory).run({ ...input(selected, prompt), key,
+        insightSession: { mode: 'segment', modelSessionKey, processing: defaultProcessing } },
+      { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } })
+      expect(result.checkpoint).toBe('')
+      expect(JSON.stringify(requests.at(-1))).toContain(prompt)
+      expect(JSON.stringify(requests.at(-1))).not.toContain('本段提取结果')
+    }
+    expect(JSON.stringify(requests[1])).not.toContain('第一段原文')
+    expect(events.filter(event => event.type === 'request').map(event => event.kind)).toEqual(Array(4).fill('inference'))
+    const keys = requests.map(request => request.prompt_cache_key)
+    for (const key of keys) expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    expect(keys[1]).toBe(keys[0])
+    expect(new Set(keys).size).toBe(3)
+    expect(headers).toEqual(keys)
+  }, 20000)
+
+  it.each([8192, 6144])('输入上限 %i 的长消息分片为证据卡留出输出并从已保存偏移续读', async maxInputTokens => {
+    const sources = ['x'.repeat(12_000), '尾条'].map((text, i) => ({
+      id: String(i + 1), revision: 'a'.repeat(64), senderName: '本人', isSelf: true, text, replyToMessageId: null, sentAtMs: i,
+    }))
+    const segments = planInsightSegments(sources, 'UTC', 1000)
+    const read = async (ids: readonly string[]) => sources.filter(source => ids.includes(source.id))
+    const runtime = new PiRuntime(directory)
+    const evidence = JSON.stringify({ period: '本段', events: [{ summary: '确认一起参加', options: '', selfChoice: '',
+      counterpartResponse: '', messageIds: ['1'] }], selfSignals: [] })
+    let checkpoint: SegmentedInsightCheckpoint | null = null
+    const offsets: number[] = []
+    const run = async (pauseAfterFirst: boolean) => {
+      const controller = new AbortController()
+      await generateSegmentedInsight({
+        snapshot: { taskId: '7', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0, sourceStartTimeMs: 0, sourceEndTimeMs: 1,
+          sources: sources.map(({ id, revision }) => ({ messageId: id, revision })), sourceTextBytes: sources.reduce((n, item) => n + Buffer.byteLength(item.text), 0) },
+        conversationId: '1', model: { ...model, protocol: 'openai-responses', contextWindow: 8192, maxInputTokens, maxTokens: 2048 },
+        methodology: createMethodologySnapshot('insight'), editablePrompt: '', thinkingLevel: undefined, processing: defaultProcessing,
+        checkpoint, segments, signal: controller.signal, operation: aiOperation(undefined, 'insight', 'generate'),
+        read, readSegment: async ids => { const selected = await read(ids); return { sources: selected, originals: selected } },
+        listCards: async () => [],
+        save: async (state, receipt, card) => {
+          checkpoint = structuredClone(state)
+          if (receipt && !receipt.usage.incomplete && state.fragment) {
+            offsets.push(state.fragment.offset)
+            if (pauseAfterFirst) controller.abort()
+          }
+          if (card) controller.abort()
+        },
+        run: (request, io) => runtime.run(request, { signal: controller.signal, onText: () => {}, insight: io }),
+      })
+    }
+    answer = response => finishResponse(response, { type: 'message', role: 'assistant', id: 'msg_card', content: [
+      { type: 'output_text', text: evidence },
+    ] })
+    await expect(run(true)).rejects.toHaveProperty('name', 'AbortError')
+    expect(offsets).toHaveLength(1)
+    await expect(run(false)).rejects.toHaveProperty('name', 'AbortError')
+    const ends = [...offsets, sources[0].text.length]
+    expect(requests).toHaveLength(ends.length)
+    for (const [i, end] of ends.entries()) {
+      expect(requests[i].max_output_tokens).toBeGreaterThanOrEqual(Buffer.byteLength(evidence))
+      expect(JSON.stringify(requests[i])).toContain(`[片段 ${ends[i - 1] ?? 0}-${end}/${sources[0].text.length}]`)
+    }
+  }, 30000)
+
+  it('综合回查拒绝空参数，按消息编号读取时最多分配 4000 词元', async () => {
+    const lookup = { messageId: '1', before: 20, after: 20 }
+    const continuation = { messageId: '1', offset: 120 }
+    const calls = [{}, lookup, continuation]
+    answer = response => {
+      const turn = requests.length
+      finishResponse(response, turn <= calls.length
+        ? { type: 'function_call', id: 'fc_' + turn, call_id: 'call_' + turn, name: 'read_messages', arguments: JSON.stringify(calls[turn - 1]) }
+        : { type: 'message', role: 'assistant', id: 'msg_report', content: [{ type: 'output_text', text: '完成' }] })
+    }
+    const read = vi.fn().mockResolvedValue({ page: { status: 'ok', nextCursor: null, transcript: '周三散步。' }, spans: [] })
+    await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }),
+      insightSession: { mode: 'synthesis', processing: defaultProcessing } },
+    { ...options(), insight: { read, record: async () => {} } })
+    expect(requests[0]).toMatchObject({ tools: [{ name: 'read_messages', parameters: {
+      required: ['messageId'], additionalProperties: false, properties: {
+        messageId: { type: 'string', minLength: 1 }, before: { type: 'integer', minimum: 0, maximum: 20 },
+        offset: { type: 'integer', minimum: 0 }, after: { type: 'integer', minimum: 0, maximum: 20 },
+      },
+    } }] })
+    expect(requests[0]).not.toHaveProperty('tools.0.parameters.properties.cursor')
+    expect(requests[1]).toMatchObject({ input: expect.arrayContaining([
+      expect.objectContaining({ type: 'function_call_output', call_id: 'call_1', output: expect.stringContaining('messageId') }),
+    ]) })
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(read).toHaveBeenNthCalledWith(1, lookup, 4_000, expect.any(String))
+    expect(read).toHaveBeenNthCalledWith(2, continuation, 4_000, expect.any(String))
+  })
   const busy = { type: 'response.failed', response: { status: 'failed', error: {
     code: 'server_error', message: 'The server is overloaded. Please try again later.' } } }
   function jsonError(response: ServerResponse, status: number, code: string, message: string) {
@@ -86,6 +196,11 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     [400, 'invalid_request_error', 'Function tools with reasoning are not supported on Chat Completions. Use Responses or set reasoning_effort to none.', 'INSIGHT_TOOL_REASONING_CONFLICT'],
     [400, 'unsupported_value', "Unsupported value: 'none' for reasoning_effort. Supported values are low, medium, high, xhigh.", 'INSIGHT_REASONING_UNSUPPORTED'],
     [401, 'invalid_api_key', 'Invalid API key', 'INSIGHT_AUTH_FAILED'],
+    [429, 'insufficient_quota', 'Quota exceeded.', 'INSIGHT_QUOTA_EXCEEDED'],
+    [429, 'rate_limit_exceeded', 'Too many requests.', 'INSIGHT_RATE_LIMITED'],
+    [429, 'credit_balance_exhausted', 'No credits.', 'INSIGHT_QUOTA_EXCEEDED'],
+    [429, 'unknown', 'Request rejected.', 'INSIGHT_REQUEST_LIMITED'],
+    [429, 'rate_limit_error', 'Request rejected.', 'INSIGHT_REQUEST_LIMITED'],
     [503, 'server_overloaded', 'The server is overloaded.', 'INSIGHT_PROVIDER_OVERLOADED'],
     [503, 'service_unavailable', 'The service is temporarily unavailable.', 'INSIGHT_SERVICE_UNAVAILABLE'],
     [503, 'server_error', 'Scheduled maintenance.', 'INSIGHT_SERVICE_UNAVAILABLE'],
@@ -98,6 +213,59 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(error).toMatchObject({ code: expected, action: expect.any(String) })
     expect(events.filter(e => e.type === 'request')).toMatchObject([{ responseReceived: true, httpStatus: status, failureCode: expected }])
     expect(JSON.stringify([error, events])).not.toMatch(/sk-private-example|user@example|合成聊天片段|key=secret/)
+  }, 20000)
+
+  it.each([
+    ['insufficient_quota', 'The server is overloaded.', 'INSIGHT_QUOTA_EXCEEDED'],
+    ['unknown', 'You have no credits remaining. Add credits to continue using the API at https://example.org/?key=private', 'INSIGHT_QUOTA_EXCEEDED'],
+    ['rate_limit_exceeded', 'Too many requests.', 'INSIGHT_RATE_LIMITED'],
+    ['credit_balance_exhausted', 'No credits.', 'INSIGHT_QUOTA_EXCEEDED'],
+    ['rate_limit_error', 'Request rejected.', 'INSIGHT_REQUEST_LIMITED'],
+  ])('Responses 流内的 %s 错误明确说明额度或频率限制并保留断点', async (code, message, expected) => {
+    const fixture = overloadFixture()
+    answer = response => {
+      if (requests.length === 3) return frames(response, { type: 'response.failed', response: { status: 'failed', error: { code, message } } })
+      const item = { type: 'function_call', id: 'fc_' + requests.length, call_id: 'call_' + requests.length, name: 'read_messages', arguments: '{}' }
+      frames(response, { type: 'response.output_item.done', output_index: 0, item },
+        { type: 'response.completed', response: { status: 'completed', output: [item], usage: { input_tokens: 15, output_tokens: 5 } } })
+    }
+    await expect(fixture.run()).rejects.toMatchObject({ code: expected })
+    expect(requests).toHaveLength(3)
+    expect(fixture.events.filter(event => event.type === 'request').at(-1)).toMatchObject(
+      { httpStatus: 200, success: false, failureCode: expected })
+    const checkpoint = fixture.states.at(-1)!
+    expect(checkpoint).toMatchObject({ checkpoint: expect.any(String), requests: 3, coverage: { coveredMessageIds: ['1'] } })
+    expect(JSON.stringify(fixture.events)).not.toContain('key=private')
+    const sections = [{ content: [{ text: '周三散步', citationId: 'c1' }] }]
+    const report = { aboutYou: sections, relationship: sections, citations: [{ id: 'c1', fragments: [{ messageIds: ['1'] }] }], limitations: [], judgments: sampleJudgments() }
+    answer = response => {
+      const item = { type: 'message', id: 'msg_1', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(report) }] }
+      frames(response, { type: 'response.output_item.done', output_index: 0, item },
+        { type: 'response.completed', response: { status: 'completed', output: [item], usage: { input_tokens: 15, output_tokens: 5 } } })
+    }
+    await expect(fixture.run(checkpoint)).resolves.toMatchObject({
+      aboutYou: sections, relationship: sections,
+      citations: [{ id: 'c1', fragments: [{ sources: [{ messageId: '1' }] }] }],
+    })
+    const sessions = fixture.states.flatMap(state => state.checkpoint ? [JSON.parse(state.checkpoint).sessionFile] : [])
+    expect(new Set(sessions).size).toBe(1)
+  }, 20000)
+
+  it('Anthropic 的消费上限代码优先于 rate_limit_error 并排除私密响应', async () => {
+    answer = response => {
+      response.writeHead(429, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ type: 'error', error: { type: 'rate_limit_error',
+        details: { error_code: 'enforced_spend_limit_reached' }, message: 'Request rejected. sk-private-example' } }))
+    }
+    const events: InsightRuntimeEvent[] = []
+    const error = await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'anthropic-messages' }), purpose: 'insight',
+      insightSession: { processing: defaultProcessing } },
+      { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } }).catch(error => error)
+    expect(error).toMatchObject({ code: 'INSIGHT_QUOTA_EXCEEDED' })
+    expect(events.filter(event => event.type === 'request')).toMatchObject([
+      { responseReceived: true, httpStatus: 429, failureCode: 'INSIGHT_QUOTA_EXCEEDED' },
+    ])
+    expect(JSON.stringify([error, events])).not.toContain('sk-private-example')
   }, 20000)
 
   it('Responses 拒绝 reasoning.effort 时提示调整思考强度', async () => {
@@ -118,6 +286,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     [403, 'PERMISSION_DENIED', 'Forbidden', 'INSIGHT_AUTH_FAILED'],
     [503, 'UNAVAILABLE', 'The model is overloaded.', 'INSIGHT_PROVIDER_OVERLOADED'],
     [503, 'UNAVAILABLE', 'Maintenance window', 'INSIGHT_SERVICE_UNAVAILABLE'],
+    [429, 'RESOURCE_EXHAUSTED', 'Quota exceeded.', 'INSIGHT_REQUEST_LIMITED'],
     [0, '', '', 'INSIGHT_CONNECTION_FAILED'],
   ] as const)('Google 服务的 %i/%s 诊断仅使用已确认信息', async (status, googleStatus, detail, code) => {
     answer = response => {
@@ -213,7 +382,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
         if (stage === 'retry') setTimeout(() => fixture.controller.abort(), 10)
       })
       const expected = {
-        invalid: 'INSIGHT_REQUEST_INCOMPATIBLE', 'unavailable-model': 'MODEL_REQUEST_FAILED', quota: 'MODEL_REQUEST_FAILED',
+        invalid: 'INSIGHT_REQUEST_INCOMPATIBLE', 'unavailable-model': 'MODEL_REQUEST_FAILED', quota: 'INSIGHT_QUOTA_EXCEEDED',
         partial: 'INSIGHT_PROVIDER_OVERLOADED', interrupted: 'MODEL_REQUEST_FAILED', exhausted: 'INSIGHT_PROVIDER_OVERLOADED',
       } as const
       await expect(fixture.run()).rejects.toMatchObject(mode === 'paused' ? { name: 'AbortError' } : { code: expected[mode] })
@@ -316,7 +485,8 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const span = { messageId: 'm3', start: 0, end: 3, length: 3 }
     const controller = new AbortController()
     const runInput = { ...input(model), purpose: 'insight' as const, insightSession: { processing: defaultProcessing } }
-    const read = vi.fn(async () => ({ page: { status: 'ok' as const, nextCursor: null, messages: [{ id: 'm3', text: '周五见', sentAtMs: 0, senderName: '本人', isSelf: true, replyToMessageId: null }] }, spans: [span] }))
+    const read = vi.fn(async () => ({ page: { status: 'ok' as const, nextCursor: null,
+      transcript: '发言人：我=本人(本人)\n## 1970-01-01\nm3 00:00 我: 周五见' }, spans: [span] }))
     const normalAnswer = answer
     answer = response => {
       if (requests.length === 1) {
@@ -381,7 +551,8 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const privateFolder = 'synthetic-personal-insight-folder'
     const result = await new PiRuntime(join(directory, privateFolder)).run({ ...input({ ...model, contextWindow: 8000 }), insightSession: { processing: defaultProcessing } }, {
       ...options(), insight: {
-        read: async () => ({ page: { status: 'ok', messages: [{ id: 'm1', isSelf: true, senderName: '本人', text: longMessage, replyToMessageId: null, sentAtMs: 0 }], nextCursor: null }, spans: [span] }),
+        read: async () => ({ page: { status: 'ok', nextCursor: null,
+          transcript: '发言人：我=本人(本人)\n## 1970-01-01\nm1 00:00 我: ' + longMessage }, spans: [span] }),
         record: async event => { events.push(event) },
       },
     })
@@ -609,4 +780,46 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(result).toMatchObject({ stopReason: 'length', text: '{"events":[', usage: { totalInputTokens: 500, outputTokens: 1000 } })
   }, 20000)
 
+})
+
+
+describe('洞察请求限制分类', () => {
+  it.each([
+    [429, 'This request would exceed your organization rate limit of 30,000 input tokens per minute.'],
+    [200, 'Rate limit reached for requests per minute.'],
+  ])('明确的每分钟限额显示稍后重试（HTTP %i）', (status, message) => {
+    const error = JSON.stringify({ error: { type: 'rate_limit_error', message } })
+    expect(diagnoseInsightFailure('anthropic-messages', error, true, status).failureCode).toBe('INSIGHT_RATE_LIMITED')
+  })
+  it.each([
+    ['openai-responses', { code: 'credit_balance_exhausted' }],
+    ['openai-responses', { code: 'organization_spend_limit_exceeded' }],
+    ['openai-responses', { code: 'project_spend_limit_exceeded' }],
+    ['openai-responses', { code: 'organization_usage_limit_exceeded' }],
+    ['anthropic-messages', { type: 'rate_limit_error', details: { error_code: 'enforced_spend_limit_reached' } }],
+  ] as const)('%s 的具体额度代码优先于通用限流信息', (api, details) => {
+    const error = JSON.stringify({ error: { ...details, message: 'Limit exceeded. Check your input tokens per minute.' } })
+    expect(diagnoseInsightFailure(api, error, true, 429).failureCode).toBe('INSIGHT_QUOTA_EXCEEDED')
+  })
+
+  it.each([
+    ['openai-responses', '429 Request rejected.', 429],
+    ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', message: 'Request rejected.' } }), 429],
+    ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', message: 'Check your credits or requests per minute.' } }), 429],
+    ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', message: 'Daily quota exceeded. Check your requests per minute in the dashboard.' } }), 429],
+    ['anthropic-messages', JSON.stringify({ error: { type: 'rate_limit_error', details: { error_code: 'future_limit' }, message: 'Request rejected.' } }), 429],
+    ['google-generative-ai', JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded.' } }), undefined],
+  ] as const)('%s 缺少具体限制原因时保留未知状态', (api, error, status) => {
+    expect(diagnoseInsightFailure(api, error, true, status).failureCode).toBe('INSIGHT_REQUEST_LIMITED')
+    expect(insightFailureAction('INSIGHT_REQUEST_LIMITED')).toContain('原因未确认')
+  })
+
+  it.each([
+    ['credit_balance_exhausted: No credits.', 'INSIGHT_QUOTA_EXCEEDED'],
+    ['enforced_spend_limit_reached: Limit reached.', 'INSIGHT_QUOTA_EXCEEDED'],
+    ['rate_limit_error: Request rejected.', 'INSIGHT_REQUEST_LIMITED'],
+    ['slow_down: Request rate increased too quickly.', 'INSIGHT_RATE_LIMITED'],
+  ])('流内无结构化字段的错误 %s 仍按具体原因分类', (error, expected) => {
+    expect(diagnoseInsightFailure('openai-responses', error, true, 200).failureCode).toBe(expected)
+  })
 })

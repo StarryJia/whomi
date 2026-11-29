@@ -95,15 +95,19 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         await expect.poll(() => track.some(event => event.action === 'held-before-reply'), { timeout: 60_000 }).toBe(true)
         await btn('暂停生成').click()
         await expect(btn('继续洞察')).toBeEnabled()
-        await expect(page.getByText('已提交分析 0 / 4,600 条', { exact: true })).toBeVisible()
+        const firstSegment = track.find(event => event.action === 'segment-card')
+        expect(firstSegment.segmentIndex).toBe(0)
+        expect(firstSegment.confirmed).toBeGreaterThan(0)
+        expect(firstSegment.confirmed).toBeLessThan(count)
+        await expect(page.getByText('已提交分析 ' + firstSegment.confirmed.toLocaleString('en-US') + ' / 4,600 条', { exact: true })).toBeVisible()
         paused = await task()
-        expect(paused).toMatchObject({ state: 'stopped', analyzedMessages: 0, totalMessages: count })
+        expect(paused).toMatchObject({ state: 'stopped', analyzedMessages: firstSegment.confirmed, totalMessages: count })
         await evidence('paused', paused)
         await shot('02-paused')
         await app.close()
         await launch()
         const reopened = await task()
-        expect(reopened).toMatchObject({ id: paused.id, state: 'stopped', analyzedMessages: 0, usage: paused.usage })
+        expect(reopened).toMatchObject({ id: paused.id, state: 'stopped', analyzedMessages: paused.analyzedMessages, usage: paused.usage })
         await btn('对话洞察').click()
         await btn('继续洞察').click()
       }
@@ -149,9 +153,18 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       const reread = track.find(event => event.previousArgs?.messageId === model.state.earlyId)
       expect(reread?.receivedIds).toEqual(['1', '2', '3', '4'])
       if (count > 8) {
-        expect(track.some(event => event.action === 'resume-cursor' && event.previousArgs?.messageId === model.state.earlyId)).toBe(true)
+        const cards = track.filter(event => event.action === 'segment-card')
+        expect(cards.length).toBeGreaterThan(1)
+        expect(cards.map(event => event.segmentIndex)).toEqual(cards.map((_, i) => i))
+        expect(cards.flatMap(event => event.receivedIds)).toHaveLength(count)
+        expect(cards.every(event => event.tools.length === 0)).toBe(true)
+        expect(reread.action).toBe('report')
+        expect(track.some(event => event.action === 'compaction')).toBe(false)
         await page.getByRole('button', { name: new RegExp('会话洞察 #' + saved.id + '$') }).click()
-      } else await btn('查看报告').click()
+      } else {
+        expect(model.state.cards).toHaveLength(0)
+        await btn('查看报告').click()
+      }
       await expect(page.getByRole('heading', { name: '关于你' })).toBeVisible()
       await expect(page.getByRole('heading', { name: '你们的相处' })).toBeVisible()
       if (count > 8) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 640))
@@ -162,10 +175,10 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       await expect(article.getByRole('heading', { level: 2 })).toHaveText(['关于你', '你们的相处'])
       await expect(article.getByRole('heading', { level: 3 })).toHaveText(['MBTI 人格倾向', '个人观察'])
       await expect(article.getByRole('heading', { level: 4 })).toHaveText([
-        /E.*偏向外向/, /S.*偏向实感/, /T\s*\/\s*F.*暂难判断/, /J\s*\/\s*P.*暂难判断/,
+        /E.*外向.*温和倾向/, /S.*实感.*温和倾向/, /T\s*\/\s*F.*线索不足/, /J\s*\/\s*P.*线索不足/,
       ])
       await expect(page.getByRole('button', { name: /打开完整会话|回到开头/ })).toHaveCount(0)
-      await expect(article.getByRole('complementary', { name: '分析依据限制' }).getByText(report.limitations[0], { exact: true })).toBeVisible()
+      await expect(article.getByRole('complementary', { name: '分析依据限制' })).toHaveCount(0)
       const placement = await prediction.evaluate(element => {
         const article = element.closest('article').getBoundingClientRect()
         const range = document.createRange()
@@ -179,7 +192,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       expect(placement.height).toBeGreaterThan(48)
       expect(placement.gaps).toHaveLength(3)
       expect(Math.min(...placement.gaps)).toBeGreaterThan(0)
-      await article.getByRole('heading', { level: 4, name: /偏向实感/ }).scrollIntoViewIfNeeded()
+      await article.getByRole('heading', { level: 4, name: /实感.*温和倾向/ }).scrollIntoViewIfNeeded()
       await shot('03-personality')
       if (checkLayout) {
         for (const [width, height] of [[1280, 800], [960, 640]]) {

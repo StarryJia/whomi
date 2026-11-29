@@ -2,7 +2,7 @@ import { isOperationId } from './operation-diagnostics'
 import { isSubscriptionId } from './chatgpt-plan'
 import type { AiEvent, AiMethods } from './ai-contract'
 import { BoundaryError, availableSourceWindowFields, listArrangement, localId } from './desktop-validation'
-import { dimensionKeys, insightTitle, isInsightScope, isInsightTimezone, type InsightCitation, type InsightCitationWindow, type InsightJudgment } from './conversation-insights'
+import { dimensionKeys, insightTitle, isInsightScope, isInsightTimezone, type InsightCitation, type InsightCitationWindow, type InsightJudgment, type InsightReport } from './conversation-insights'
 import { isModelProtocol } from './model-protocol'
 
 type Check = (value: unknown) => boolean
@@ -39,15 +39,22 @@ const fragment = object({ sources: value => sourceRefs(value) && (value as unkno
 export const isInsightCitationId = key
 const citation = object({ id: isInsightCitationId, conversationId: localId, fragments: value => array(fragment, 200)(value) && (value as unknown[]).length > 0 })
 export function isInsightCitation(value: unknown): value is InsightCitation { return citation(value) }
-const paragraphs = array(object({ content: array(object({ text: text(20000, true), citationId: optional(isInsightCitationId), quoteFragmentIndex: optional(count), quoteMessageId: optional(localId) }), 200) }), 200)
+const paragraphs = array(object({ heading: optional(text(200, true)), content: array(object({ text: text(20000, true), citationId: optional(isInsightCitationId), quoteFragmentIndex: optional(count), quoteMessageId: optional(localId) }), 200) }), 200)
 const notes = array(text(4000, true), 200)
-const judgmentFields = { text: text(4000, true), supportingSources: judgmentSources, counterexampleSources: judgmentSources, alternativeExplanations: notes, limitations: notes }
+const judgmentFields = { confidence: optional(value => value === 'clear' || value === 'mild' || value === 'insufficient'),
+  text: text(4000, true), supportingSources: judgmentSources, counterexampleSources: judgmentSources, alternativeExplanations: notes, limitations: notes }
 const judgments = array(value => {
   if (!dimensionKeys.some(dimension => object({ dimension: name => name === dimension, direction: direction(dimension), ...judgmentFields })(value))) return false
   const judgment = value as InsightJudgment
+  if (judgment.confidence !== undefined && (judgment.confidence === 'insufficient') !== (judgment.direction === null)) return false
   return judgment.direction === null || judgment.supportingSources.length > 0
 }, 200)
-const insightReport = object({ format: value => value === 'conversation-insights-v1', aboutYou: paragraphs, relationship: paragraphs, citations: array(citation, 2000), limitations: notes, judgments: optional(judgments) })
+const insightReportFields = object({ format: value => value === 'conversation-insights-v1', safetyNotice: optional(text(1000, true)), safetyLead: optional(bool), aboutYou: paragraphs, relationship: paragraphs, citations: array(citation, 2000), limitations: optional(notes), judgments: optional(judgments) })
+const insightReport: Check = value => {
+  if (!insightReportFields(value)) return false
+  const { safetyLead, safetyNotice, aboutYou } = value as InsightReport
+  return !safetyLead || (safetyNotice === undefined && !!aboutYou[0]?.content.length)
+}
 const modelIdentity = object({ id: key, version: positive, label: text(256, true), model: key })
 const analysis = object({ id: localId, conversationId: localId, conversationTitle: optional(text(100000)), counterpartName: optional(text(100000)), title: optional(value => typeof value === 'string' && insightTitle(value) === value), scope: optional(isInsightScope), timezone: optional(isInsightTimezone), insightContentRevision: optional(revision), insightSelfFingerprint: optional(revision), elapsedMs: optional(count), elapsedSampledAtMs: optional(count), modelId: key, modelIdentity: optional(modelIdentity), createdAtMs: optional(nullable(count)), completedAtMs: optional(nullable(count)), sourceStartTimeMs: optional(nullable(timestamp)), sourceEndTimeMs: optional(nullable(timestamp)), pinned: optional(bool), thinkingLevel: optional(thinking), state, analyzedMessages: count, totalMessages: count, skippedMessages: count, usage: analysisUsage, error: optional(text(2000)), failureOperationId: optional(isOperationId), failureAtMs: optional(count), report: optional(insightReport), valid: bool, eventSequence: count })
 const turn = object({ id: localId, threadId: localId, requestId: key, prompt: text(100000, true), referenceIds: ids, modelId: key, modelIdentity: optional(modelIdentity), thinkingLevel: optional(thinking), skillId: optional(key), text: text(2 * 1024 ** 2), state, attempt: positive, usage, error: optional(text(2000)), eventSequence: count })
@@ -68,7 +75,7 @@ const input: Record<keyof AiMethods, Check[]> = {
   previewInsightScope: [object({ conversationId: localId, scope: optional(isInsightScope) })],
   prepareAnalysis: [object({ conversationId: localId, modelId: key, thinkingLevel: optional(thinking), scope: optional(isInsightScope) })], confirmAnalysis: [object({ token: key, requestId: key })],
   discardAnalysisPreparation: [key],
-  getAnalysis: [localId], listAnalyses: [optional(localId)], arrangeAnalysis: [listArrangement], renameAnalysis: [object({ taskId: localId, title: value => insightTitle(value) !== null })], deleteAnalysis: [localId], stopAnalysis: [localId], continueAnalysis: [localId], getReport: [localId],
+  getAnalysis: [localId], listAnalyses: [optional(localId)], arrangeAnalysis: [listArrangement], renameAnalysis: [object({ taskId: localId, title: value => insightTitle(value) !== null })], deleteAnalysis: [localId], stopAnalysis: [localId], continueAnalysis: [localId, optional(object({ modelId: key, version: positive, thinkingLevel: optional(thinking) }))], getReport: [localId],
   readInsightCitation: [object({ taskId: localId, citationId: isInsightCitationId, fragmentIndex: count, messageId: optional(localId) })],
   openThread: [localId], listThreads: [localId], createThread: [localId], getThread: [localId], arrangeThread: [localId, listArrangement], deleteThread: [localId, localId], sendTurn: [object({ threadId: localId, requestId: key, prompt: text(100000, true), referenceIds: ids, modelId: key, thinkingLevel: optional(thinking), skillId: optional(key) })], retryTurn: [localId], stopTurn: [localId],
 }
@@ -82,6 +89,7 @@ const output: Record<keyof AiMethods, Check> = {
 export function validateAiCall(method: unknown, args: unknown): asserts method is keyof AiMethods {
   if (typeof method !== 'string' || !Object.hasOwn(input, method)) throw new BoundaryError('INVALID_METHOD')
   if (method === 'listAnalyses' && Array.isArray(args) && args.length === 0) return
+  if (method === 'continueAnalysis' && Array.isArray(args) && args.length === 1 && localId(args[0])) return
   const checks = input[method as keyof AiMethods]
   if (!Array.isArray(args) || args.length !== checks.length || !checks.every((check, index) => check(args[index]))) throw new BoundaryError('INVALID_ARGUMENT')
   if (method === 'saveModel') {

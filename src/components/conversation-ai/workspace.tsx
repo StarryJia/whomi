@@ -12,7 +12,8 @@ import { ConversationPopoverOwner, ModelSelector, ThinkingSelector, type Thinkin
 import { usePaneDivider } from '../ui/pane-divider'
 import { ManagedRow } from '../ui/managed-row'
 import { ExceptionNotice, ExceptionNoticeScope, useExceptionNotice } from '../ui/exception-notices'
-import { isInsightScope, type InsightScope, type InsightScopePreview } from '../../shared/conversation-insights'
+import { isInsightScope, MAX_INSIGHT_MESSAGES, type InsightScope, type InsightScopePreview } from '../../shared/conversation-insights'
+import { InsightResumeModel } from '../insights/insight-resume-model'
 import { InsightScopeFields } from '../insights/insight-scope-fields'
 import { formatInsightNumber, insightElapsed, insightPercentage, insightRange, insightSpeed, InsightFailureNotice, InsightRing, InsightStatus, InsightTaskDetails, InsightTaskModel, useInsightRunDuration } from '../insights/insight-task'
 import { CherryComposer, clearComposerDraft, clearComposerInputHistory, moveComposerInputHistory, readComposerDraft, useComposerDraft, writeComposerDraft, type CherryComposerHandle } from './cherry/composer'
@@ -244,6 +245,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const [scopeAttempt, setScopeAttempt] = useState(0)
   const validScope = isInsightScope(analysisScope)
   const currentScope = scopePreview?.scope === analysisScope ? scopePreview.preview : undefined
+  const scopeCount = adapter?.previewInsightScope ? currentScope?.analyzableMessages : analysisScope.kind === 'all' ? messageCount : undefined
+  const scopeTooLarge = scopeCount !== undefined && scopeCount > MAX_INSIGHT_MESSAGES
   const [preparing, setPreparing] = useState(false)
   const [prepareAttempt, setPrepareAttempt] = useState(0)
   const [restoring, setRestoring] = useState(false)
@@ -464,9 +467,10 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   }, [analysisOpen, analysisConfirming, validScope, adapter, conversationId, analysisScope, scopeAttempt])
   useEffect(() => {
     if (!analysisOpen || !analysisConfirming || !adapter?.prepareAnalysis || !selectedAnalysisModel || !validScope ||
-      (adapter.previewInsightScope && !currentScope?.analyzableMessages)) {
+      (adapter.previewInsightScope && !currentScope?.analyzableMessages) || scopeTooLarge) {
       setPreparing(false)
       setPreparation(undefined)
+      if (analysisOpen && analysisConfirming && scopeTooLarge) setAnalysisError('')
       return
     }
     let current = true
@@ -485,7 +489,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
       if (preparedToken && !submittedPreparations.current.has(preparedToken)) discardPreparation(adapter, preparedToken)
     }
   }, [analysisOpen, analysisConfirming, adapter, conversationId, identityRevision, analysisModelId, effectiveAnalysisThinkingLevel,
-    selectedAnalysisModel, prepareAttempt, analysisScope, validScope, currentScope])
+    selectedAnalysisModel, prepareAttempt, analysisScope, validScope, currentScope, scopeTooLarge])
   useEffect(() => {
     const query = window.matchMedia('(max-width: 1000px)')
     const update = () => { setNarrow(query.matches); if (query.matches) setThreadListOpen(false) }
@@ -742,10 +746,10 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     } catch (error) { if (stillPending()) setSendError(errorText(error)) }
     finally { if (alive.current && generation === threadGeneration.current) setConfirmingAcceptance(false) }
   }
-  const rangeCount = preparation?.analyzableMessages ?? currentScope?.analyzableMessages ??
-    (!adapter?.previewInsightScope && analysisScope.kind === 'all' ? messageCount : undefined)
+  const rangeCount = scopeTooLarge ? scopeCount : preparation?.analyzableMessages ?? scopeCount
   const scopeLoading = !!adapter?.previewInsightScope && validScope && !currentScope && !scopeError
   const canStart = !!selectedAnalysisModel && validScope && !scopeLoading && !scopeError && rangeCount !== 0 &&
+    (rangeCount === undefined || rangeCount <= MAX_INSIGHT_MESSAGES) &&
     !modelSaving.analysis && !preparing && (adapter?.prepareAnalysis ? !!preparation : analysisScope.kind === 'all' || rangeCount !== undefined)
 
   function analyze() {
@@ -774,6 +778,13 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const analysisUsage = analysisResult?.usage ?? progress?.usage
   const confirmAnalysis = () => { setPreparation(undefined); setAnalysisConfirming(true); setAnalysisError(''); setPrepareAttempt(value => value + 1) }
   const activeTask = progress?.task
+  const [replacingAnalysisModel, setReplacingAnalysisModel] = useState(false)
+  const replaceAnalysisTrigger = useRef<HTMLButtonElement>(null)
+  useEffect(() => { setReplacingAnalysisModel(false) }, [activeTask?.id, analysisState])
+  function cancelAnalysisReplacement() {
+    setReplacingAnalysisModel(false)
+    requestAnimationFrame(() => replaceAnalysisTrigger.current?.focus())
+  }
   const pauseSupported = !!adapter?.continueAnalysis
   const waitingForStart = analysisState === 'running' && pauseSupported &&
     (!activeTask || !['queued', 'running'].includes(activeTask.state))
@@ -782,8 +793,10 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const titles = { idle: '生成中', running: '生成中', done: '已完成', interrupted: '生成失败',
     stopped: pauseSupported ? '已暂停' : '已停止', failed: '生成失败' } as const
   const statusTitle = analysis.stopping ? '正在暂停' : analysis.resuming === 'continue' ? '正在继续'
-    : analysis.resuming === 'retry' ? '正在重试' : titles[analysisState]
+    : analysis.resuming === 'retry' ? '正在重试'
+    : analysisState === 'running' && activeTask?.state === 'queued' ? '排队中' : titles[analysisState]
   const closeAnalysis = () => {
+    setReplacingAnalysisModel(false)
     setAnalysisOpen(false)
     if (analysisState !== 'idle') setAnalysisConfirming(false)
     analysisAnchor.current?.focus()
@@ -892,16 +905,21 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
             ? <InsightFailureNotice task={activeTask} className="conversation-error"
                 actionFailure={analysis.errorOperation && { detail: analysisError, operation: analysis.errorOperation }} />
             : <ExceptionNotice title="会话洞察异常" detail={analysisError} className="conversation-error" />)}
-          <footer>{analysisState === 'running'
+          {replacingAnalysisModel && activeTask && analysis.replaceable ? <InsightResumeModel task={activeTask} models={adapter?.models ?? []} reloadModels={adapter?.reloadModels}
+            busy={!!analysis.resuming} onCancel={cancelAnalysisReplacement} onContinue={replacement => {
+              void analysis.run(undefined, replacement).then(accepted => { if (accepted) setReplacingAnalysisModel(false) })
+            }} /> : <footer>{analysisState === 'running'
             ? <button type="button" disabled={analysis.stopping || waitingForStart} className="analysis-secondary" onClick={() => { void analysis.stop() }}>
                 {pauseSupported ? <Pause aria-hidden="true" /> : <Square aria-hidden="true" />}{pauseSupported ? '暂停生成' : '停止生成'}</button> : null}
             {analysisState !== 'running' && analysisState !== 'idle' &&
               <button type="button" className="analysis-secondary" disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
+            {analysis.replaceable && <button ref={replaceAnalysisTrigger} type="button" className="analysis-secondary" disabled={analysis.stopping || !!analysis.resuming}
+              onClick={() => setReplacingAnalysisModel(true)}>更换模型并继续</button>}
             {analysis.resumable && <button className="analysis-primary" type="button" disabled={analysis.stopping || !!analysis.resuming} onClick={() => { void analysis.run() }}>
               {failure ? <RotateCw aria-hidden="true" /> : <Play aria-hidden="true" />}{failure ? '重试' : '继续洞察'}</button>}
             {reportAvailable &&
               <button type="button" className="analysis-primary" onClick={openReport}>查看报告<ArrowRight aria-hidden="true" /></button>}
-          </footer>
+          </footer>}
         </>}
       </section>
     </Popover>}

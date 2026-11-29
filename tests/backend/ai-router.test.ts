@@ -1,5 +1,47 @@
 import { expect, test } from 'vitest'
 import { createAiRouter } from '../../electron/main/ai-router'
+import type { AiMethods, AnalysisTask } from '../../src/shared/ai-contract'
+
+test.each(['确认返回', '入队前读取列表', '入队后读取列表', '先开始运行', '窗口被释放'] as const)(
+  '新任务的排队事件只向所属窗口投递一次（%s）', async ordering => {
+    const model = { id: 'm', label: '示例', model: 'm', baseUrl: 'http://localhost:9900/v1', contextWindow: 8000, maxTokens: 1000, version: 1, enabled: true, hasCredential: false }
+    const task: AnalysisTask = { id: '3', conversationId: '1', modelId: 'm', state: 'queued', analyzedMessages: 0, totalMessages: 1, skippedMessages: 0, usage: {}, valid: true, eventSequence: 0 }
+    const event = { kind: 'analysis' as const, snapshot: task }
+    const running = { kind: 'analysis' as const, snapshot: { ...task, state: 'running' as const, eventSequence: 1 } }
+    let confirmed = false
+    const router = createAiRouter({
+      prepareAnalysis: async () => ({ token: 'prepared', conversationId: '1', title: '示例', selfName: '我', totalMessages: 1, analyzableMessages: 1, snapshotMaxId: '1', expiresAt: 2000, model }),
+      listAnalyses: async () => [task],
+      confirmAnalysis: async ({ token }) => {
+        if (!confirmed) {
+          confirmed = true
+          if (ordering === '窗口被释放') router.release(1)
+          if (ordering === '入队前读取列表') await router.invoke(1, 'listAnalyses', [])
+          router.publish(event, token)
+          if (ordering === '先开始运行') router.publish(running)
+          if (ordering === '入队后读取列表') await router.invoke(1, 'listAnalyses', [])
+        }
+        return task
+      },
+    } as AiMethods)
+    const ownerEvents: unknown[] = [], otherEvents: unknown[] = []
+    router.subscribe(1, value => ownerEvents.push(value))
+    router.subscribe(2, value => otherEvents.push(value))
+    await router.invoke(1, 'prepareAnalysis', [{ conversationId: '1', modelId: 'm' }])
+    const confirmation = [{ token: 'prepared', requestId: 'confirm-once' }]
+    if (ordering === '窗口被释放') {
+      await expect(router.invoke(1, 'confirmAnalysis', confirmation)).rejects.toHaveProperty('code', 'INVALID_OWNER')
+      await expect(router.invoke(2, 'listAnalyses', [])).resolves.toEqual([task])
+      expect(ownerEvents).toEqual([])
+      expect(otherEvents).toEqual([])
+      return
+    }
+    await router.invoke(1, 'confirmAnalysis', confirmation)
+    await router.invoke(1, 'confirmAnalysis', confirmation)
+    expect(ownerEvents).toEqual(ordering === '先开始运行' ? [event, running] : [event])
+    expect(otherEvents).toEqual([])
+  },
+)
 
 test('confirmation credentials and thread mutations stay in their originating window', async () => {
   const model = { id: 'm', label: '示例', model: 'm', baseUrl: 'http://localhost:9900/v1', contextWindow: 8000, maxTokens: 1000, version: 1, enabled: true, hasCredential: false }

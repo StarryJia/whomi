@@ -98,7 +98,7 @@ else {
       })
     let suspended = false, servicesClosed = false, requests = 0
     let publishImport: Parameters<DataHost['onEvent']>[0] = () => {}
-    let publishAi: Parameters<NonNullable<typeof aiService>['subscribe']>[0] = () => {}
+    let publishAi: ReturnType<typeof createAiRouter>['publish'] = () => {}
     const secrets = createCredentialVault(safeStorage)
     const accountOptions = { directory: userDataPath, vault: secrets, openBrowser: (url: string) => shell.openExternal(url) }
     const chatgpt = createChatgptAuth(accountOptions)
@@ -137,14 +137,14 @@ else {
             return agentHost!.run({ ...input, insightSession: { ...input.insightSession, headers } }, options)
           }
           return accountRunners[provider].run(input, options)
-        } }, secrets, diagnostics: operations, deleteInsightSessions: insightSessions.remove,
+        } }, secrets, diagnostics: operations, deleteInsightSessions: insightSessions.remove, dataDirectory: directory, writeInsightTrace: true,
         insightAccountAccess: async (model, accountId, signal) => {
           const provider = model.planProvider ?? 'openai-codex'
           return provider === 'openai-codex'
             ? { token: await chatgpt.accessToken(accountId, signal), baseUrl: subscriptionProviders[provider].baseUrl }
             : accounts[provider].access(accountId, signal)
         },
-        changed: event => publishAi(event),
+        changed: (event, confirmationToken) => publishAi(event, confirmationToken),
         logError: appErrorLogs.record,
         processing: async conversationId => {
           const [settings, members] = await Promise.all([requestData<SettingsSnapshot>('settingsStorage', ['get', []]), requestData<ProcessingMember[]>('listMembers', [conversationId])])
@@ -159,7 +159,7 @@ else {
     await finishReopen(true).catch(() => {})
     await importDiagnostics.flush()
     const aiRouter = createAiRouter(new Proxy({} as AiMethods, { get: (_target, method: keyof AiMethods) => (...args: unknown[]) => (aiService![method] as (...values: unknown[]) => Promise<unknown>)(...args) }))
-    publishAi = event => aiRouter.publish(event)
+    publishAi = aiRouter.publish
     const locations = createStorageLocationService({ userDataPath, blockedDirectories: app.isPackaged ? [dirname(process.execPath)] : [],
       async stopServices() {
         suspended = true

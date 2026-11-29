@@ -64,7 +64,7 @@ function cleanCard(text: string) {
   return values.length ? [...new Set(values)].join('\n') : text
 }
 
-function* passwordValues(input: string): Generator<TextMatch> {
+export function* passwordValues(input: string): Generator<TextMatch> {
   // 仅带引号的结构化键和值允许分行，普通聊天字段只接受横向空白。
   const field = /(["'])(?:密码|password)\1[ \t\r\n]*:[ \t\r\n]*(?=["'])|(?:密码|\bpassword)["']?[\t\p{Zs}]*(?:[=:：]|[是为](?![\t\p{Zs}]*(?:否|什么|啥|多少|不是|哪|几[位个]|怎么))[\t\p{Zs}]*[:：]?)[\t\p{Zs}]*/giu
   const valueAtField = /"(?:\\[^\r\n]|[^"\\\r\n])+"|'(?:\\[^\r\n]|[^'\\\r\n])+'|“[^”\r\n]+”|‘[^’\r\n]+’|(`+)(?!`)[^\r\n]+?\1(?!`)|[^\s"'“”‘’,;，。；！？、][^\s,;，。；！？、]*/y
