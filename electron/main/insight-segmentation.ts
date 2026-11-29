@@ -18,7 +18,7 @@ export type InsightSegmentPlan = {
   estimatedTokens: number
 }
 
-function segmentTokenCap(estimatedTotalTokens?: number) {
+export function segmentTokenCap(estimatedTotalTokens?: number) {
   if (estimatedTotalTokens !== undefined && estimatedTotalTokens > defaultSegmentTokenCap * adaptiveSegmentThreshold) {
     return Math.min(maxAdaptiveSegmentTokenCap, Math.ceil(estimatedTotalTokens / adaptiveSegmentThreshold))
   }

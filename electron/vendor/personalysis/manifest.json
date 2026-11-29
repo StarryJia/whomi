@@ -1,12 +1,12 @@
 {
   "id": "personalysis",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "sourceRepo": "https://github.com/StarryJia/personalysis-skill",
-  "sourceCommit": "f52abd7b49aecab92dba4ab4cb985c2a11ab5d5e",
-  "sourceBlobSha": "20ae427ca0c280945918a0e9bf40a25aadf19602",
-  "sourceSha256": "4fbec1ceb6eaf5c30ca7e3e283ca41517dcf7d52d60770cc8bbfc4f3e37a2d11",
-  "bodySha256": "69a9871404372c408c1d975b79e3e8ff5112026a0a45a046ac5a2b6107cc06fa",
-  "materialAnalysisSha256": "d8b6a555eea788a2ec0ebc2f737fffd03833fe2d3fcb348ba3fb95ff9fef9bd4",
-  "interactiveDialogueSha256": "3ea201431221acc679416d2de9b014c3b83c46a90f9358cd5f418a988c9986b7",
+  "sourceCommit": "448dd8c695332f9464cdd2ba66ee6b4cd19170f8",
+  "sourceBlobSha": "4252f64cdd0c58ff6de2881006f6d3feefbc642e",
+  "sourceSha256": "b91b7bea113be11e76b8f8889356cb2961c0584df7af3c17006d424a2b4c414e",
+  "bodySha256": "2a8c2d78888f3c97379349e3fa8ff42c3747cfd064d471e8b2db2150ae5a946e",
+  "materialAnalysisSha256": "4304c91d880e8ceed52af20551487bf9ab0784e2e8d2892f7718850112f38379",
+  "interactiveDialogueSha256": "e92d058369d5627c19bf00319e5ce71ca302f4afe7deb98236d6fc6406bba487",
   "licenseSha256": "f13c7b1dffaf2e151e3ee52ec20727782076b49f8644062421fbc00b6b284454"
 }

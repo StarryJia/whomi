@@ -107,14 +107,54 @@ it('排队期间运行时间冻结，开始生成才递增，失败后保留覆�
   }
 })
 
-it('旧报告的全局限制不显示，各维度的适用范围仍可在对应观察中阅读', () => {
+it('旧报告的全局限制不显示，展开补充说明可阅读各维度的适用范围', async () => {
   const judgment: InsightJudgment = { dimension: 'JP', direction: null, text: '你和 ta 商量改期。',
     supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: ['仅凭这次改期无法判断你平时是否喜欢提前安排。'] }
   render(<InsightArticle report={{ ...report, limitations: ['这份材料只涵盖十月。'], judgments: [judgment] }} />)
   expect(screen.queryByRole('complementary', { name: '分析依据限制' })).toBeNull()
   expect(screen.queryByText('这份材料只涵盖十月。')).toBeNull()
   const dimension = screen.getByRole('heading', { level: 4, name: 'J / P · 暂难判断' }).parentElement!
-  expect(within(dimension).getByText(judgment.limitations[0])).toBeVisible()
+  const limitation = within(dimension).getByText(judgment.limitations[0])
+  expect(limitation).not.toBeVisible()
+  await userEvent.click(within(dimension).getByText('补充说明'))
+  expect(limitation).toBeVisible()
+})
+
+it('独立风险提示只展示事实，主题标题跟随章节层级，四维摘要区分三档把握度', () => {
+  const details = { text: '你提议见面。', supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }
+  const saved: InsightReport = { ...report, safetyNotice: '最近的聊天中，你提到 ta 动手打了你。',
+    aboutYou: [{ heading: '主动联络', content: [{ text: '你连续两周提议见面。' }] }],
+    relationship: [{ heading: '开始商量时间', content: [{ text: '你们约定每周碰面。' }] }],
+    judgments: [
+      { ...details, dimension: 'EI', direction: 'E', confidence: 'clear' },
+      { ...details, dimension: 'SN', direction: null, confidence: 'insufficient' },
+      { ...details, dimension: 'TF', direction: 'F', confidence: 'clear' },
+      { ...details, dimension: 'TF', direction: 'F', confidence: 'mild' },
+      { ...details, dimension: 'JP', direction: 'J', confidence: 'clear' },
+      { ...details, dimension: 'JP', direction: 'J' },
+    ] }
+  const { rerender } = render(<InsightArticle report={saved} />)
+  const note = screen.getByRole('note', { name: '风险提示' })
+  expect(note).toBe(screen.getByRole('article').firstElementChild)
+  expect(note.textContent).toBe(saved.safetyNotice)
+  expect(note.querySelector('button, a, [role="button"]')).toBeNull()
+  const region = within(screen.getByRole('region', { name: 'MBTI 人格倾向' }))
+  expect(region.getByTitle('迈尔斯–布里格斯性格类型指标').parentElement).toHaveTextContent('在这段关系里的 MBTI 倾向')
+  const letters = region.getByLabelText(/在这段关系里的 MBTI 倾向.*明显外向.*线索不足.*温和情感.*偏向判断/)
+  expect(letters).toHaveTextContent('E?FJ')
+  expect(letters.children[0]).not.toHaveAttribute('class')
+  expect(letters.children[1]).toHaveClass('insight-prediction-unknown')
+  expect(letters.children[2]).toHaveClass('insight-prediction-mild')
+  expect(letters.children[3]).not.toHaveAttribute('class')
+  for (const label of ['E · 明显外向', 'F · 温和情感', 'J · 偏向判断']) expect(region.getByText(label)).toBeVisible()
+  for (const name of ['E · 外向 明确倾向', 'S / N · 线索不足', 'F · 情感 温和倾向', 'J · 偏向判断']) {
+    expect(screen.getByRole('heading', { level: 4, name })).toBeVisible()
+  }
+  expect(screen.queryByText('补充说明')).toBeNull()
+  expect(screen.getByRole('heading', { level: 4, name: '主动联络' }).nextElementSibling).toHaveTextContent('你连续两周提议见面。')
+  expect(screen.getByRole('heading', { level: 3, name: '开始商量时间' }).nextElementSibling).toHaveTextContent('你们约定每周碰面。')
+  rerender(<InsightArticle report={{ ...saved, judgments: [] }} />)
+  expect(screen.getByRole('heading', { level: 3, name: '主动联络' })).toBeVisible()
 })
 
 it('旧报告只有全局限制时显示正文空状态', () => {
@@ -131,7 +171,7 @@ it('先读本次四维预测，再从判断正文里的原话打开对应依据�
   const observed: InsightJudgment = { dimension: 'JP', direction: 'J', text: '你先说「我来订票」，还提议「先看早场」，又问「在哪一站集合」。',
     supportingSources: [{ messageId: '20', revision: 'r20', excerpts: ['我来订票', '先看早场'] }, { messageId: '21', revision: 'r21', excerpts: ['在哪一站集合'] }],
     counterexampleSources: [{ messageId: '28', revision: 'r28', excerpts: ['到时再定'] }],
-    alternativeExplanations: ['你这次负责订票。'], limitations: ['只涉及这次见面。'] }
+    alternativeExplanations: ['你这次负责订票。'], limitations: ['只涉及这次见面。你也说过「到时再定」。'] }
   const saved: InsightReport = { ...report, judgments: [observed, unknown] }
   const readInsightCitation = vi.fn(async () => ({ status: 'expired' }))
   const api = { ai: { listAnalyses: async () => [{ ...completed, report: saved }], getReport: async () => saved, readInsightCitation, onEvent: () => () => {} } } as unknown as DesktopApi
@@ -147,6 +187,8 @@ it('先读本次四维预测，再从判断正文里的原话打开对应依据�
   expect(article.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['关于你', '你们的相处'])
   expect(article.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['MBTI 人格倾向', '个人观察'])
   expect(article.getAllByRole('heading', { level: 4 }).map(h => h.textContent)).toEqual(['E / I · 暂难判断', 'J · 偏向判断'])
+  expect(article.getByText('你这次负责订票。', { exact: false })).not.toBeVisible()
+  await user.click(article.getByText('补充说明'))
   expect(article.getByText('你这次负责订票。', { exact: false })).toBeVisible()
   expect(article.getByText('只涉及这次见面。', { exact: false })).toBeVisible()
   for (const [kind, fragmentIndex, quote] of [

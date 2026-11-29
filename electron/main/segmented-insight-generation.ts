@@ -10,7 +10,7 @@ import { parseInsightEvidenceCard } from './insight-evidence-card'
 import { createMessageProcessor } from './message-processing'
 import { insightWorkload } from './pi-insight-capacity'
 import { generatePiInsight, overloadBackoffMs, type InsightReceipt, type PiInsightCheckpoint, type PiInsightOptions } from './pi-insight-generation'
-import { adaptiveSegmentThreshold, insightSegmentTokenBudget, planMeasuredSegments, type InsightSegmentPlan } from './insight-segmentation'
+import { adaptiveSegmentThreshold, insightSegmentTokenBudget, planMeasuredSegments, segmentTokenCap, type InsightSegmentPlan } from './insight-segmentation'
 import { estimateTranscriptTokens, formatInsightTranscript, measuredTranscriptBytes, measureInsightMessage } from './insight-transcript'
 import { fittingInsightFragmentEnd } from './insight-reader'
 
@@ -271,10 +271,10 @@ export async function generateSegmentedInsight(options: Options) {
       sources = sources.slice(0, segment.messageCount)
       requestTokens = segment.estimatedTokens
     }
-    // 单条可用旧卡的实际剩余容量，避免仅因规划预留空间而拆开发言。
+    // 单条消息及其片段已有完整卡片前缀，按实际剩余容量取原文，避免过小片段产生过多证据。
     const needsFragment = segment.messageCount === 1 && (state.fragment || requestTokens > available)
     const { data, receipt } = needsFragment
-      ? await extractMessageFragments(options, state, segment, sources[0], earlierIds, header, budget)
+      ? await extractMessageFragments(options, state, segment, sources[0], earlierIds, header, Math.min(available, segmentTokenCap(estimatedTotalTokens)))
       : await extractCard(options, state, segment, sources, earlierIds, header)
     const { index: segmentIndex, startMessageId, endMessageId, startTimeMs, endTimeMs } = segment
     const card = { segmentIndex, startMessageId, endMessageId, startTimeMs, endTimeMs, data }
