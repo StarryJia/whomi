@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { createOperationDiagnostics } from '../../electron/main/operation-diagnostics'
@@ -20,6 +21,23 @@ const options = { snapshot, conversationId: '2', thinkingLevel: undefined, promp
   read: async () => [{ id: '11', revision: 'a'.repeat(64), text: '周三一起约。', senderName: '我', isSelf: true, sentAtMs: 0, replyToMessageId: null }] }
 const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
 const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }], limitations: [], judgments: sampleJudgments() }
+
+test('新版任务要求四维均给出置信度，缺一项时先补齐再保存', async () => {
+  const prompts: string[] = [], reports = []
+  const judgments = sampleJudgments({ SN: { confidence: undefined } })
+  const saved = await generatePiInsight({ ...options, methodology: createMethodologySnapshot('insight'), editablePrompt: '',
+    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
+    save: async state => { if (state.report) reports.push(state.report) },
+    run: async input => {
+      prompts.push(input.prompt)
+      return { text: JSON.stringify(prompts.length === 1 ? { ...draft, judgments } : draft), checkpoint: 'done', usage: {} }
+    } })
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('人格判断缺少倾向强度')
+  expect(reports).toEqual([saved])
+  expect(saved.judgments?.map(row => row.confidence)).toEqual(Array(4).fill('insufficient'))
+})
 
 async function openLog() {
   const root = await mkdtemp(join(tmpdir(), 'whomi-insight-log-'))

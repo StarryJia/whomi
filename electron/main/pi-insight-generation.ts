@@ -82,6 +82,7 @@ function systemPrompt(prompts: InsightPrompts) {
 
 export async function generatePiInsight(options: PiInsightOptions): Promise<InsightReport> {
   const { snapshot, signal, operation } = options
+  const usesReportV7 = options.methodology?.hostAdapter.version === '7'
   const state: PiInsightCheckpoint = options.checkpoint ?? {
     version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: null,
     processing: options.processing, coverage: { coveredMessageIds: [], partial: {} },
@@ -336,6 +337,9 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       const allowed = new Set(state.coverage.coveredMessageIds)
       const report = parseReport(result, options.conversationId, refs, allowed, allowed, null)
       const judgments = report.judgments ?? []
+      if (usesReportV7 && judgments.some(item => item.confidence === undefined)) {
+        throw new BoundaryError('INVALID_INSIGHT_OUTPUT', '人格判断缺少倾向强度，请继续生成。')
+      }
       const supporting = judgments.flatMap(item => item.supportingSources.map(source => source.messageId))
       const excerpts = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources]).filter(source => source.excerpts?.length)
       const ids = [...new Set([...supporting, ...excerpts.map(source => source.messageId)])]
@@ -350,7 +354,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       const { correctionPrompt, ...metrics } = analyzeInsightTimeCoverage(snapshot, report, segments, evidenceCards.map(card => card.data))
       state.timeCoverage ??= { initial: null, correctionTriggered: false, final: null }
       state.timeCoverage.initial ??= metrics
-      const coverageCorrection = [correctionPrompt, paragraphCitationCorrection(report)].filter(Boolean).join('\n')
+      const coverageCorrection = [correctionPrompt, usesReportV7 && paragraphCitationCorrection(report)].filter(Boolean).join('\n')
       if (coverageCorrection && !state.timeCoverage.correctionTriggered) {
         state.timeCoverage.correctionTriggered = true
         state.pendingTimeCorrection = correction = coverageCorrection

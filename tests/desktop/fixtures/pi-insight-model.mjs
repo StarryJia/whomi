@@ -87,6 +87,7 @@ export function sampleJudgments(observations = {}) {
   }
   return Object.entries(missingEvidence).map(([dimension, text]) => ({
     dimension, text, direction: null, supportingIds: [], counterexampleIds: [],
+    confidence: observations[dimension]?.direction ? 'mild' : 'insufficient',
     alternativeExplanations: [], limitations: [], ...observations[dimension],
   }))
 }

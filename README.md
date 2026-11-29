@@ -17,7 +17,7 @@
 
 Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别为研究方向，参考[人格证据链（Chain-of-Personality-Evidence，CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架中「具体情境 → 当场表现 → 长期特质」的分析思路。
 
-开发分支的会话洞察与 AI 对话使用 [Personalysis 0.3.1](https://github.com/StarryJia/personalysis-skill/tree/f52abd7b49aecab92dba4ab4cb985c2a11ab5d5e)。例如长聊天按时段提取证据卡，再综合生成可回查原话的报告。这些改动尚未随 `0.1.11` 安装包发布。见[接入与验收记录](docs/designs/personalysis-integration-v1.md)。
+开发分支的会话洞察与 AI 对话使用 [Personalysis 0.4.0](https://github.com/StarryJia/personalysis-skill/tree/448dd8c695332f9464cdd2ba66ee6b4cd19170f8)。例如长聊天按时段提取证据卡，再综合生成可回查原话的报告。这些改动尚未随 `0.1.11` 安装包发布。见[接入与验收记录](docs/designs/personalysis-integration-v1.md)。
 
 ## 支持的会话平台
 

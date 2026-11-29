@@ -11,6 +11,9 @@ import { diagnoseInsightFailure, insightFailureAction } from '../../electron/age
 import type { AiModel } from '../../src/shared/ai-contract'
 import { generateInsight } from '../../electron/main/insight-generation'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
+import { generateSegmentedInsight, type SegmentedInsightCheckpoint } from '../../electron/main/segmented-insight-generation'
+import { planInsightSegments } from '../../electron/main/insight-segmentation'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { defaultInsightRunLimits } from '../../electron/main/insight-policy'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
@@ -22,7 +25,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
   let directory: string
   let server: ReturnType<typeof createServer>
   let model: AiModel
-  let requests: { messages: { role: string; content: unknown }[]; tools?: unknown[]; prompt_cache_key?: string }[]
+  let requests: { messages: { role: string; content: unknown }[]; tools?: unknown[]; prompt_cache_key?: string; max_output_tokens?: number }[]
   let answer: (response: ServerResponse) => void
   beforeEach(async () => {
     directory = mkdtempSync(join(tmpdir(), 'whomi-pi-'))
@@ -107,6 +110,52 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(new Set(keys).size).toBe(3)
     expect(headers).toEqual(keys)
   }, 20000)
+
+  it.each([8192, 6144])('输入上限 %i 的长消息分片为证据卡留出输出并从已保存偏移续读', async maxInputTokens => {
+    const sources = ['x'.repeat(12_000), '尾条'].map((text, i) => ({
+      id: String(i + 1), revision: 'a'.repeat(64), senderName: '本人', isSelf: true, text, replyToMessageId: null, sentAtMs: i,
+    }))
+    const segments = planInsightSegments(sources, 'UTC', 1000)
+    const read = async (ids: readonly string[]) => sources.filter(source => ids.includes(source.id))
+    const runtime = new PiRuntime(directory)
+    const evidence = JSON.stringify({ period: '本段', events: [{ summary: '确认一起参加', options: '', selfChoice: '',
+      counterpartResponse: '', messageIds: ['1'] }], selfSignals: [] })
+    let checkpoint: SegmentedInsightCheckpoint | null = null
+    const offsets: number[] = []
+    const run = async (pauseAfterFirst: boolean) => {
+      const controller = new AbortController()
+      await generateSegmentedInsight({
+        snapshot: { taskId: '7', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0, sourceStartTimeMs: 0, sourceEndTimeMs: 1,
+          sources: sources.map(({ id, revision }) => ({ messageId: id, revision })), sourceTextBytes: sources.reduce((n, item) => n + Buffer.byteLength(item.text), 0) },
+        conversationId: '1', model: { ...model, protocol: 'openai-responses', contextWindow: 8192, maxInputTokens, maxTokens: 2048 },
+        methodology: createMethodologySnapshot('insight'), editablePrompt: '', thinkingLevel: undefined, processing: defaultProcessing,
+        checkpoint, segments, signal: controller.signal, operation: aiOperation(undefined, 'insight', 'generate'),
+        read, readSegment: async ids => { const selected = await read(ids); return { sources: selected, originals: selected } },
+        listCards: async () => [],
+        save: async (state, receipt, card) => {
+          checkpoint = structuredClone(state)
+          if (receipt && !receipt.usage.incomplete && state.fragment) {
+            offsets.push(state.fragment.offset)
+            if (pauseAfterFirst) controller.abort()
+          }
+          if (card) controller.abort()
+        },
+        run: (request, io) => runtime.run(request, { signal: controller.signal, onText: () => {}, insight: io }),
+      })
+    }
+    answer = response => finishResponse(response, { type: 'message', role: 'assistant', id: 'msg_card', content: [
+      { type: 'output_text', text: evidence },
+    ] })
+    await expect(run(true)).rejects.toHaveProperty('name', 'AbortError')
+    expect(offsets).toHaveLength(1)
+    await expect(run(false)).rejects.toHaveProperty('name', 'AbortError')
+    const ends = [...offsets, sources[0].text.length]
+    expect(requests).toHaveLength(ends.length)
+    for (const [i, end] of ends.entries()) {
+      expect(requests[i].max_output_tokens).toBeGreaterThanOrEqual(Buffer.byteLength(evidence))
+      expect(JSON.stringify(requests[i])).toContain(`[片段 ${ends[i - 1] ?? 0}-${end}/${sources[0].text.length}]`)
+    }
+  }, 30000)
 
   it('综合回查拒绝空参数，按消息编号读取时最多分配 4000 词元', async () => {
     const lookup = { messageId: '1', before: 20, after: 20 }

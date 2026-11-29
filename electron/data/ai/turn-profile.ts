@@ -1,6 +1,6 @@
 import type { InsightReport, InsightSourceRef } from '../../../src/shared/conversation-insights'
 import type { ProcessingSettings } from '../../../src/shared/settings-contract'
-import { createMessageProcessor } from '../../main/message-processing'
+import { createMessageProcessor, passwordValues } from '../../main/message-processing'
 import type { Store } from '../db/open'
 import { quotedInsightPhrases, readCurrentInsightSources } from './insight-sources'
 
@@ -10,12 +10,24 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
   const paragraphs = [...report.aboutYou, ...report.relationship]
   const citations = new Map(report.citations.map(citation => [citation.id, citation.fragments.flatMap(fragment => fragment.sources)]))
   const hidden = new Set<string>()
+  const hiddenInHeadingsAndNotice = new Set<string>()
   if (settings && (settings.redact || settings.clean || settings.denoise)) {
     const ids = new Set([...evidence, ...Array.from(citations.values()).flat()].map(ref => ref.messageId))
     const processor = createMessageProcessor(settings, [])
+    const headingsAndNotice = [report.safetyNotice, ...paragraphs.map(paragraph => paragraph.heading)].filter((text): text is string => !!text)
+    const checkPasswords = headingsAndNotice.length > 0 && settings.redact && settings.rules.includes('password')
     const sources = new Map(readCurrentInsightSources(db, conversationId, [...ids]).map(row => {
       const processed = processor.prepare([{ ...row, kind: 'text' }])[0]
-      return [row.id, { revision: row.revision, original: row.text, processed: processed?.text ?? '' }]
+      const visible = processed?.text ?? ''
+      if (checkPasswords && row.text !== visible) {
+        for (const match of passwordValues(row.text)) {
+          const value = match[0]
+          if (headingsAndNotice.some(text => text.includes(value)) && row.text.split(value).length > visible.split(value).length) {
+            hiddenInHeadingsAndNotice.add(value)
+          }
+        }
+      }
+      return [row.id, { revision: row.revision, original: row.text, processed: visible }]
     }))
     // 单独发送密码值会丢失 password: 这样的识别上下文，须在完整消息中核对引文。
     function check(phrase: string, ref: InsightSourceRef, exact: boolean) {
@@ -37,15 +49,21 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
     }
   }
   for (const ref of evidence) delete ref.excerpts
-  const phrases = [...hidden].filter(Boolean).sort((a, b) => b.length - a.length)
-  function protect(text: string) {
-    for (const phrase of phrases) text = text.replaceAll(phrase, '[已遮盖]')
+  const allPhrases = [...new Set([...hidden, ...hiddenInHeadingsAndNotice])].sort((a, b) => b.length - a.length)
+  const phrases = allPhrases.filter(phrase => hidden.has(phrase))
+  function replacePhrases(text: string, selected: string[]) {
+    for (const phrase of selected) text = text.replaceAll(phrase, '[已遮盖]')
     return text
   }
-  for (const paragraph of paragraphs) for (const part of paragraph.content) {
-    delete part.quoteFragmentIndex
-    delete part.quoteMessageId
-    part.text = protect(part.text)
+  const protect = (text: string) => replacePhrases(text, phrases)
+  if (report.safetyNotice !== undefined) report.safetyNotice = replacePhrases(report.safetyNotice, allPhrases)
+  for (const paragraph of paragraphs) {
+    if (paragraph.heading !== undefined) paragraph.heading = replacePhrases(paragraph.heading, allPhrases)
+    for (const part of paragraph.content) {
+      delete part.quoteFragmentIndex
+      delete part.quoteMessageId
+      part.text = protect(part.text)
+    }
   }
   for (const item of judgments) {
     item.text = protect(item.text)

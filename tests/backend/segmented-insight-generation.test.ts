@@ -90,6 +90,7 @@ async function setup(messageTexts = originals, { replacementWindow = 16_000, seg
     return { ...context, methodology: context.methodology!, editablePrompt: preference, thinkingLevel: undefined,
       checkpoint: context.checkpoint ? JSON.parse(context.checkpoint) : null, signal: new AbortController().signal, operation,
       processing: defaultProcessing, snapshot, conversationId: '1', read, segments, trace: writeTrace,
+      readSegment: async ids => { const sources = await read(ids); return { sources, originals: sources } },
       listCards: async () => db.listInsightEvidenceCards(taskId),
       save: async (state, receipt, card) => {
         const saved = await db.saveInsightCheckpoint(taskId, JSON.stringify(state), state.coverage.coveredMessageIds, undefined, receipt, card)
@@ -241,7 +242,7 @@ test('超窗原文逐片提取，暂停后换小模型从原偏移继续，尾�
   const long = '甲😀乙\\'.repeat(16_000)
   const texts = [...originals]
   texts[2] = long
-  const f = await setup(texts, { replacementWindow: 8192, segmentBudget: 200 })
+  const f = await setup(texts, { replacementWindow: 12_000, segmentBudget: 200 })
   let calls = 0, nextOffset = 0
   const starts: number[] = []
   const run: Parameters<typeof generateSegmentedInsight>[0]['run'] = async (input, io) => {
@@ -293,6 +294,55 @@ test('超窗原文逐片提取，暂停后换小模型从原偏移继续，尾�
   expect(await f.db().completeAnalysis(f.taskId, report)).toMatchObject({ analyzedMessages: 6, usage: { inputTokens: calls * 60 } })
 })
 
+test('续跑时保留旧卡和分片进度，只移除在原文中找不到的脱敏摘录', async () => {
+  const address = 'sample@example.invalid'
+  const text = '邮件发给 ' + address + '。明天见。'
+  const f = await setup([text, text + '周'.repeat(32_000)], { segmentBudget: 1 })
+  const first = f.options()
+  const readSegment = async (ids: readonly string[]) => {
+    const originals = await first.read(ids)
+    return { originals, sources: originals.map(source => ({ ...source, text: source.text.replaceAll(address, '[邮箱]') })) }
+  }
+  const visiblePrefix = text.replace(address, '[邮箱]')
+  const legacyCard = (messageId: string): InsightEvidenceCard => ({
+    period: '约定见面', selfSignals: [], revisions: [], openThreads: [], riskSignals: [],
+    events: [{ summary: '已约时间', options: '', selfChoice: '', counterpartResponse: '', messageIds: [messageId],
+      excerpts: ['邮件发给 [邮箱]', '明天见。'].map(text => ({ messageId, text })) }],
+  })
+  const state: SegmentedInsightCheckpoint = { version: 'segmented-insight-v1', taskId: f.taskId, checkpoint: null,
+    coverage: { coveredMessageIds: ['1'], partial: {} }, segments: first.segments, processing: defaultProcessing,
+    requests: 2, input: 120, output: 20, stalled: 0,
+    fragment: { messageId: '2', length: visiblePrefix.length + 32_000, offset: visiblePrefix.length, data: legacyCard('2') } }
+  const { index, startMessageId, endMessageId, startTimeMs, endTimeMs } = first.segments[0]
+  await first.save(state, undefined, { segmentIndex: index, startMessageId, endMessageId, startTimeMs, endTimeMs, data: legacyCard('1') })
+  const segmentPrompts: string[] = []
+  const synthesisLeaves: (string | null)[] = []
+  let calls = 0
+  const run: Parameters<typeof generateSegmentedInsight>[0]['run'] = async (input, io) => {
+    expect(input.prompt).not.toContain('邮件发给 [邮箱]')
+    if (input.insightSession?.mode === 'segment') {
+      segmentPrompts.push(input.prompt)
+      return reply(io, 'restored-' + ++calls, { period: '约定见面', events: [], selfSignals: [] })
+    }
+    synthesisLeaves.push(input.checkpoint)
+    if (!input.checkpoint) {
+      for (const id of ['1', '2']) expect(input.prompt).toContain(JSON.stringify([{ messageId: id, text: '明天见。' }]))
+    }
+    const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
+    return reply(io, 'synthesis-' + ++calls, { aboutYou: section, relationship: section,
+      citations: [{ id: 'c', fragments: [{ messageIds: ['1', '2'] }] }], judgments: sampleJudgments() })
+  }
+  await generateSegmentedInsight({ ...f.options(), readSegment, run })
+  expect(segmentPrompts[0]).toContain('[片段 ' + visiblePrefix.length + '-')
+  expect(f.db().listInsightEvidenceCards(f.taskId)[1].data.events).toMatchObject([{ summary: '已约时间', excerpts: [{ messageId: '2', text: '明天见。' }] }])
+  const finished = f.options().checkpoint!
+  for (const [leaf, legacyExcerptSegments] of [['旧模型会话', undefined], ['已修正的模型会话', [0]]] as const) {
+    const checkpoint = { ...finished, report: undefined, checkpoint: leaf, legacyExcerptSegments: legacyExcerptSegments && [...legacyExcerptSegments] }
+    await generateSegmentedInsight({ ...f.options(), checkpoint, readSegment, run })
+  }
+  expect(synthesisLeaves).toEqual([null, null, '已修正的模型会话'])
+})
+
 test('同段多条反斜杠原文按序列化容量重新拆分后全部送阅', async () => {
   const texts = originals.map(line => line + '\\'.repeat(24_000))
   const f = await setup(texts)
@@ -333,8 +383,8 @@ test('重复虚构编号只纠正一次，失败回执落盘且没有任何已�
 
 test('新模型放不下原计划时只拆后续时段，保留早期证据编号与完整原话', async () => {
   // 给新版方法和累积旧卡留足空间，使单条能完整送阅、两条需要拆段。
-  const texts = originals.map(line => line + 'x'.repeat(2600))
-  const f = await setup(texts, { replacementWindow: 8000 })
+  const texts = originals.map(line => line + 'x'.repeat(4200))
+  const f = await setup(texts, { replacementWindow: 11_500 })
   const first = f.options()
   const controller = new AbortController()
   await expect(generateSegmentedInsight({ ...first, signal: controller.signal, run: async (_, io) => reply(io, 'first', evidence(0)),
@@ -394,6 +444,21 @@ test('前序卡片占用实际输入空间时优先收紧自适应预算', () =>
   const remaining = methodologySegmentBudget(128_000, methodology, preference, header, 432_000)
   expect(remaining).toBeGreaterThan(0)
   expect(remaining).toBeLessThan(24_000)
+})
+
+test('固定提示已占满 Pi 的预留空间时仍允许提交放得下的简短证据卡', async () => {
+  const f = await setup()
+  const options = f.options()
+  const controller = new AbortController()
+  await expect(generateSegmentedInsight({ ...options, signal: controller.signal,
+    model: { ...options.model, contextWindow: 6400, maxInputTokens: 6000, maxTokens: 400 },
+    run: (_, io) => reply(io, 'short', { period: '周三', events: [], selfSignals: [] }),
+    save: async (state, receipt, card) => {
+      await options.save(state, receipt, card)
+      if (card) controller.abort()
+    },
+  })).rejects.toHaveProperty('name', 'AbortError')
+  expect(f.commits).toHaveLength(1)
 })
 
 test('首段过载按退避重新请求，已存费用与进度分别保留', async () => {

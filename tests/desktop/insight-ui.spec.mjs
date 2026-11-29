@@ -92,7 +92,7 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
           result.citations[1].fragments[0].messageIds = ['2']
         }
         if (distinctOverviewJudgments && prompt.messages.some(message => message.id === '4')) {
-          Object.assign(result.judgments.find(item => item.dimension === 'JP'), { direction: 'J', text: '你提前定好了见面时间。', supportingIds: ['4'],
+          Object.assign(result.judgments.find(item => item.dimension === 'JP'), { direction: 'J', confidence: 'mild', text: '你提前定好了见面时间。', supportingIds: ['4'],
             counterexampleIds: [], alternativeExplanations: [], limitations: ['仅限这次见面。'] })
         }
         if (longReport) {

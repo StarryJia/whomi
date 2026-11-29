@@ -175,7 +175,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       await expect(article.getByRole('heading', { level: 2 })).toHaveText(['关于你', '你们的相处'])
       await expect(article.getByRole('heading', { level: 3 })).toHaveText(['MBTI 人格倾向', '个人观察'])
       await expect(article.getByRole('heading', { level: 4 })).toHaveText([
-        /E.*偏向外向/, /S.*偏向实感/, /T\s*\/\s*F.*暂难判断/, /J\s*\/\s*P.*暂难判断/,
+        /E.*外向.*温和倾向/, /S.*实感.*温和倾向/, /T\s*\/\s*F.*线索不足/, /J\s*\/\s*P.*线索不足/,
       ])
       await expect(page.getByRole('button', { name: /打开完整会话|回到开头/ })).toHaveCount(0)
       await expect(article.getByRole('complementary', { name: '分析依据限制' })).toHaveCount(0)
@@ -192,7 +192,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       expect(placement.height).toBeGreaterThan(48)
       expect(placement.gaps).toHaveLength(3)
       expect(Math.min(...placement.gaps)).toBeGreaterThan(0)
-      await article.getByRole('heading', { level: 4, name: /偏向实感/ }).scrollIntoViewIfNeeded()
+      await article.getByRole('heading', { level: 4, name: /实感.*温和倾向/ }).scrollIntoViewIfNeeded()
       await shot('03-personality')
       if (checkLayout) {
         for (const [width, height] of [[1280, 800], [960, 640]]) {

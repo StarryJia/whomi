@@ -104,7 +104,7 @@ button.insight-report-row:active { background: var(--pressed); }
   display: flex; justify-content: center; gap: .1em;
   margin: 6px 0 10px; font: 750 clamp(70px, 10vw, 140px)/1.05 "Segoe UI", Arial, sans-serif;
 }
-.insight-prediction-unknown { color: color-mix(in srgb, var(--text-muted) 52%, var(--surface)); }
+.insight-prediction-unknown { color: color-mix(in srgb, var(--text-muted) 72%, var(--surface)); }
 .insight-prediction-mild { color: color-mix(in srgb, var(--text) 56%, var(--surface)); }
 .insight-prediction-meaning { font-size: clamp(19px, 2vw, 26px); font-weight: 600; line-height: 1.5; }
 .insight-prediction-meaning span { display: inline-block; }
