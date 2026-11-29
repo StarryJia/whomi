@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { mockReadAction, suggestionReport, syntheticInsightReportTitle, syntheticInsightScope } from './fixtures/insight-model.mjs'
-import { completeModel } from './fixtures/pi-insight-model.mjs'
+import { completeModel, readTurns } from './fixtures/pi-insight-model.mjs'
 
 function replyForScope(messages) {
   const reply = suggestionReport()
   const includesLaterReply = messages.some(message => message.id === '4')
-  Object.assign(reply.judgments.find(item => item.dimension === 'TF'), includesLaterReply
+  Object.assign(reply.judgments.find(item => item.dimension === 'TF'), { confidence: 'mild' }, includesLaterReply
     ? { direction: 'F', text: '你这一次先回应了 ta 想被倾听的需要。', supportingIds: ['4'] }
     : { direction: 'T', text: '你起初先给出了解决办法。' })
   if (includesLaterReply) {
@@ -168,6 +168,10 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     expect(requests.filter(request => request.prompt.action === 'open')).toHaveLength(1)
     expect(requests[1].prompt.messages.map(message => message.id)).toEqual(['1', '2', '3'])
     expect(requests[1].prompt.messages[2].replyToMessageId).toBe('1')
+    const scoped = new Map(messages.slice(0, 3).map(item => [item.platformMessageId, item.content]))
+    for (const { input } of requests) for (const { result } of readTurns(input)) {
+      for (const { id, text } of result.messages) expect(text).toBe(scoped.get(id))
+    }
     for (const message of messages.slice(3)) expect(JSON.stringify(requests)).not.toContain(message.content)
     expect(requests.every(request => request.authorization === 'Bearer test-only-key')).toBe(true)
     expect(requests.every(request => request.input.tools?.length === 1 && request.input.tools[0].function.name === 'read_messages')).toBe(true)
@@ -178,7 +182,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     expect(report.format).toBe('conversation-insights-v1')
     const thinking = report.judgments.find(item => item.dimension === 'TF')
     expect(thinking).toMatchObject({
-      direction: 'T',
+      direction: 'T', confidence: 'mild',
       supportingSources: [{ messageId: '1', revision: expect.any(String) }],
       counterexampleSources: [{ messageId: '3', revision: expect.any(String) }],
     })
@@ -207,8 +211,8 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     expect(stopped).toMatchObject({ state: 'stopped', analyzedMessages: 12 })
     const allInput = requests[secondStart + 1].prompt.messages
     expect(allInput.map(message => message.text)).toEqual(messages.slice(0, 12).map(message => message.content))
-    expect(allInput[3]).toMatchObject({ isSelf: true, replyToMessageId: '3' })
-    expect(allInput[5]).toMatchObject({ isSelf: false, replyToMessageId: '5' })
+    expect(allInput[3]).toMatchObject({ speaker: '我', replyToMessageId: '3' })
+    expect(allInput[5]).toMatchObject({ speaker: 'ta', replyToMessageId: '5' })
 
     await restart()
     expect(await page.evaluate(id => window.whomi.ai.getAnalysis(id), second.id)).toMatchObject({
@@ -238,7 +242,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     const saved = await page.evaluate(id => window.whomi.ai.getAnalysis(id), second.id)
     expect(saved).toMatchObject({ id: second.id, state: 'completed', scope: { kind: 'all' }, totalMessages: 12, analyzedMessages: 12 })
     const feeling = saved.report.judgments.find(item => item.dimension === 'TF')
-    expect(feeling).toMatchObject({ direction: 'F', supportingSources: [{ messageId: '4', revision: expect.any(String) }] })
+    expect(feeling).toMatchObject({ direction: 'F', confidence: 'mild', supportingSources: [{ messageId: '4', revision: expect.any(String) }] })
     expect(feeling.counterexampleSources).toEqual(savedReport.judgments.find(item => item.dimension === 'TF').counterexampleSources)
     expect(saved.report.citations.find(item => item.id === 'later-listening').fragments[0].sources)
       .toEqual(feeling.supportingSources)

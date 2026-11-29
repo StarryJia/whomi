@@ -1,11 +1,19 @@
-import { act, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { Profiler } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { ConversationWorkspace } from './workspace'
 import type { AnalysisResult, ConversationAiAdapter, GenerationUsage } from './types'
-import type { AnalysisTask } from '../../shared/ai-contract'
+import type { AnalysisPreparation, AnalysisTask } from '../../shared/ai-contract'
 
-function setupAnalysis(onOpenAnalysisResult?: (taskId: string) => void) {
+const fullPreparation: AnalysisPreparation = {
+  token: 'full', conversationId: 'c', title: '示例会话', selfName: '本人', scope: { kind: 'all' },
+  totalMessages: 50_000, analyzableMessages: 50_000, snapshotMaxId: '50000', expiresAt: Date.now() + 60_000,
+  model: { id: 'm', label: '示例模型', model: 'example', baseUrl: 'https://example.test', version: 1,
+    contextWindow: 8000, maxTokens: 1000, enabled: true, hasCredential: true },
+}
+
+function setupAnalysis(onOpenAnalysisResult?: (taskId: string) => void, messageCount = 7) {
   let complete: (result: { taskId: string; usage?: GenerationUsage }) => void = () => {}
   let progress: Parameters<ConversationAiAdapter['analyze']>[1]['onProgress'] = () => {}
   const adapter: ConversationAiAdapter = {
@@ -16,7 +24,7 @@ function setupAnalysis(onOpenAnalysisResult?: (taskId: string) => void) {
       return new Promise<AnalysisResult>(resolve => { complete = resolve })
     }),
   }
-  render(<ConversationWorkspace conversationId="example-conversation" title="示例会话" messageCount={7}
+  render(<ConversationWorkspace conversationId="example-conversation" title="示例会话" messageCount={messageCount}
     references={[]} onClearReferences={() => {}} onJumpReference={() => {}} adapter={adapter}
     onOpenAnalysisResult={onOpenAnalysisResult}>
     {({ analysisControl, chatControl }) => <>{analysisControl}{chatControl}</>}
@@ -25,6 +33,113 @@ function setupAnalysis(onOpenAnalysisResult?: (taskId: string) => void) {
 }
 
 describe('会话洞察确认与任务用量', () => {
+  it.each([true, false])('超限时仅在范围内提示，缩短日期后可准备并开始洞察（支持预览：%s）', async hasPreview => {
+    const user = userEvent.setup()
+    const prepareAnalysis = vi.fn<NonNullable<ConversationAiAdapter['prepareAnalysis']>>(async ({ conversationId, scope }) => {
+      if (scope?.kind !== 'dates') throw new Error('单次洞察超出消息上限。')
+      return { ...fullPreparation, token: 'november', conversationId, scope }
+    })
+    const adapter: ConversationAiAdapter = {
+      models: [{ id: 'm', label: '示例模型' }], skills: [], analyze: vi.fn(), respond: vi.fn(), prepareAnalysis,
+      previewInsightScope: hasPreview ? async ({ scope = { kind: 'all' } }) => {
+        const count = scope.kind === 'all' ? 50_001 : 50_000
+        return { scope, timezone: 'Asia/Shanghai', analyzableMessages: count, totalMessages: count,
+          sourceStartTimeMs: null, sourceEndTimeMs: null }
+      } : undefined,
+    }
+    render(<ConversationWorkspace conversationId="c" title="示例会话" messageCount={50_001} references={[]}
+      onClearReferences={() => {}} onJumpReference={() => {}} adapter={adapter}>
+      {({ analysisControl }) => analysisControl}
+    </ConversationWorkspace>)
+    await user.click(screen.getByRole('button', { name: '会话洞察' }))
+    const range = within(screen.getByRole('group', { name: '范围' }))
+    expect(await range.findByText('50,001 条消息')).toBeVisible()
+    expect(range.getByRole('alert')).toHaveTextContent(/50,000.*缩小日期范围/)
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(prepareAnalysis).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '开始洞察' })).toBeDisabled()
+
+    await user.click(range.getByRole('radio', { name: '日期范围' }))
+    fireEvent.change(range.getByLabelText('开始日期'), { target: { value: '2026-11-01' } })
+    fireEvent.change(range.getByLabelText('结束日期'), { target: { value: '2026-11-30' } })
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始洞察' })).toBeEnabled())
+    expect(range.getByText('50,000 条消息')).toBeVisible()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(prepareAnalysis).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      scope: expect.objectContaining({ kind: 'dates', startDate: '2026-11-01', endDate: '2026-11-30' }),
+    }))
+  })
+
+  it('仅有会话消息总数时也禁用超限的全部记录', async () => {
+    const user = userEvent.setup()
+    setupAnalysis(undefined, 50_001)
+    await user.click(screen.getByRole('button', { name: '会话洞察' }))
+    expect(screen.getByRole('button', { name: '开始洞察' })).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent(/50,000.*缩小日期范围/)
+  })
+
+  it('无预览的会话新增消息导致超限时，首次渲染就禁用已准备的旧范围', async () => {
+    const adapter: ConversationAiAdapter = {
+      models: [{ id: 'm', label: '示例模型' }], skills: [], analyze: vi.fn(), respond: vi.fn(),
+      prepareAnalysis: vi.fn().mockResolvedValue(fullPreparation), discardAnalysisPreparation: vi.fn(async () => {}),
+    }
+    const frames: { countVisible: boolean; startDisabled: boolean }[] = []
+    const workspace = (messageCount: number) => <Profiler id="范围" onRender={() => {
+      if (messageCount === 50_001) frames.push({
+        countVisible: !!screen.queryByText('50,001 条消息'),
+        startDisabled: screen.getByRole<HTMLButtonElement>('button', { name: '开始洞察' }).disabled,
+      })
+    }}>
+      <ConversationWorkspace conversationId="c" title="示例会话" messageCount={messageCount} references={[]}
+        openAnalysisOnEntry onClearReferences={() => {}} onJumpReference={() => {}} adapter={adapter}>
+        {({ analysisControl }) => analysisControl}
+      </ConversationWorkspace>
+    </Profiler>
+    const view = render(workspace(50_000))
+    await waitFor(() => expect(screen.getByRole('button', { name: '开始洞察' })).toBeEnabled())
+    view.rerender(workspace(50_001))
+    expect(frames[0]).toEqual({ countVisible: true, startDisabled: true })
+    expect(adapter.discardAnalysisPreparation).toHaveBeenCalledExactlyOnceWith('full')
+    expect(adapter.prepareAnalysis).toHaveBeenCalledOnce()
+  })
+
+  it.each(['暂停', '开始运行'])('排队中的浮窗保留耗时并支持%s', async action => {
+    vi.useFakeTimers()
+    try {
+      const queued: AnalysisTask = { id: '7', conversationId: 'c', modelId: 'm', state: 'queued',
+        analyzedMessages: 8, totalMessages: 24, elapsedMs: 3000, skippedMessages: 0, usage: {}, valid: true, eventSequence: 2 }
+      let publish!: (snapshot: AnalysisTask) => void
+      const stopAnalysis = vi.fn(async (): Promise<AnalysisTask> => ({ ...queued, state: 'stopped', eventSequence: 3 }))
+      const adapter: ConversationAiAdapter = {
+        models: [{ id: 'm', label: '示例模型' }], skills: [], analyze: vi.fn(), respond: vi.fn(), continueAnalysis: vi.fn(), stopAnalysis,
+        watchAnalysis: async (_id, update) => { publish = update; update(queued) },
+      }
+      render(<ConversationWorkspace conversationId="c" title="示例会话" references={[]} initialAnalysisTaskId={queued.id}
+        openAnalysisOnEntry onClearReferences={() => {}} onJumpReference={() => {}} adapter={adapter}>
+        {({ analysisControl }) => analysisControl}
+      </ConversationWorkspace>)
+      const elapsed = screen.getByText('已运行时间').nextElementSibling
+      expect(screen.getByRole('status')).toHaveTextContent('排队中')
+      expect(screen.getByRole('button', { name: '会话洞察' })).toHaveAccessibleDescription('排队中，已提交分析 8 / 24 条')
+      expect(screen.getByRole('button', { name: '暂停生成' })).toBeEnabled()
+      act(() => vi.advanceTimersByTime(10_000))
+      expect(elapsed).toHaveTextContent('00:03')
+      if (action === '暂停') {
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: '暂停生成' })) })
+        expect(stopAnalysis).toHaveBeenCalledExactlyOnceWith(queued.id)
+        expect(screen.getByRole('status')).toHaveTextContent('已暂停')
+        expect(elapsed).toHaveTextContent('00:03')
+      } else {
+        act(() => publish({ ...queued, state: 'running', eventSequence: 3, elapsedSampledAtMs: Date.now() }))
+        expect(screen.getByRole('status')).toHaveTextContent('生成中')
+        act(() => vi.advanceTimersByTime(2000))
+        expect(elapsed).toHaveTextContent('00:05')
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it.each([
     { state: 'stopped', action: '继续洞察', pending: '正在继续', previous: '已暂停' },
     { state: 'failed', action: '重试', pending: '正在重试', previous: '生成失败' },

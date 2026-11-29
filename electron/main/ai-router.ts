@@ -32,6 +32,7 @@ export function createAiRouter(service: AiMethods) {
       const invoke = service[method] as (...args: unknown[]) => Promise<unknown>
       const value = await invoke(...input)
       validateAiResult(method, value)
+      if (method === 'confirmAnalysis') requireOwner('token', (input[0] as { token: string }).token, owner)
       if (method === 'prepareAnalysis') claim('token', (value as AnalysisPreparation).token, owner)
       if (method === 'confirmAnalysis' || method === 'getAnalysis' || method === 'continueAnalysis' || method === 'stopAnalysis') claim('analysis', (value as AnalysisTask).id, owner)
       if (method === 'listAnalyses') for (const task of value as AnalysisTask[]) claim('analysis', task.id, owner)
@@ -39,9 +40,15 @@ export function createAiRouter(service: AiMethods) {
       if (method === 'sendTurn' || method === 'retryTurn' || method === 'stopTurn') claim('turn', (value as AiTurn).id, owner)
       return value
     },
-    publish(event: AiEvent) {
+    publish(event: AiEvent, confirmationToken?: string) {
       validateAiEvent(event)
-      const owner = owners.get(`${event.kind === 'turn' ? 'turn' : 'analysis'}:${event.kind === 'analysis-deleted' ? event.taskId : event.snapshot.id}`)
+      const taskKey = `${event.kind === 'turn' ? 'turn' : 'analysis'}:${event.kind === 'analysis-deleted' ? event.taskId : event.snapshot.id}`
+      let owner = owners.get(taskKey)
+      // 新任务的入队事件可能先于确认返回，此时准备凭据仍标识发起窗口。
+      if (owner === undefined && confirmationToken && event.kind === 'analysis' && event.snapshot.state === 'queued') {
+        owner = owners.get(`token:${confirmationToken}`)
+        if (owner !== undefined) owners.set(taskKey, owner)
+      }
       if (owner !== undefined) for (const listener of listeners.get(owner) ?? []) { try { listener(event) } catch { /* 已关闭窗口不影响后台运行。 */ } }
     },
     subscribe(owner: number, listener: (event: AiEvent) => void) { const group = listeners.get(owner) ?? new Set(); group.add(listener); listeners.set(owner, group); return () => { group.delete(listener) } },

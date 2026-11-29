@@ -59,6 +59,10 @@ describe('正式会话 AI 适配器', () => {
       { id: 'm', label: '模型', model: 'example', version: 1, providerId: 'a', providerName: '示例服务 A', group: '系列 A' },
       { id: 'second', label: '模型', model: 'example', version: 1, providerId: 'b', providerName: '示例服务 B' },
     ])
+    methods.listModels.mockResolvedValue([{ ...model, version: 2, label: '更新后的模型' }])
+    await expect(adapter.reloadModels!()).resolves.toEqual([
+      { id: 'm', version: 2, label: '更新后的模型', model: 'example', providerId: 'a', providerName: '示例服务 A', group: '系列 A' },
+    ])
   })
   it('成功保存选模后更新共享偏好，分别记忆两个功能且失败不覆盖', async () => {
     const { client } = api()
@@ -577,4 +581,16 @@ describe('正式会话 AI 适配器', () => {
     expect(methods.continueAnalysis).toHaveBeenCalledTimes(1)
     expect(methods.confirmAnalysis).not.toHaveBeenCalled()
   })
+})
+
+
+it('更换模型的恢复请求传递目标配置，状态冲突不能当成切换成功', async () => {
+  const { methods, client } = api()
+  const replacement = { modelId: 'replacement', version: 3, thinkingLevel: 'high' as const }
+  const adapter = await createConversationAiClient(client)
+  const conflict = { code: 'INVALID_STATE' }
+  methods.continueAnalysis.mockRejectedValueOnce(conflict)
+  await expect(adapter.continueAnalysis!('saved', new AbortController().signal, vi.fn(), replacement)).rejects.toBe(conflict)
+  expect(methods.continueAnalysis).toHaveBeenCalledWith('saved', replacement)
+  expect(methods.getAnalysis).not.toHaveBeenCalled()
 })

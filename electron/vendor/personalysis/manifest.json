@@ -1,0 +1,12 @@
+{
+  "id": "personalysis",
+  "version": "0.4.0",
+  "sourceRepo": "https://github.com/StarryJia/personalysis-skill",
+  "sourceCommit": "448dd8c695332f9464cdd2ba66ee6b4cd19170f8",
+  "sourceBlobSha": "4252f64cdd0c58ff6de2881006f6d3feefbc642e",
+  "sourceSha256": "b91b7bea113be11e76b8f8889356cb2961c0584df7af3c17006d424a2b4c414e",
+  "bodySha256": "2a8c2d78888f3c97379349e3fa8ff42c3747cfd064d471e8b2db2150ae5a946e",
+  "materialAnalysisSha256": "4304c91d880e8ceed52af20551487bf9ab0784e2e8d2892f7718850112f38379",
+  "interactiveDialogueSha256": "e92d058369d5627c19bf00319e5ce71ca302f4afe7deb98236d6fc6406bba487",
+  "licenseSha256": "f13c7b1dffaf2e151e3ee52ec20727782076b49f8644062421fbc00b6b284454"
+}

@@ -3,6 +3,9 @@ import type { SourceWindow } from './desktop-api'
 export type InsightDimensions = { EI: 'E' | 'I' | null; SN: 'S' | 'N' | null; TF: 'T' | 'F' | null; JP: 'J' | 'P' | null }
 export const dimensionKeys = ['EI', 'SN', 'TF', 'JP'] as const
 
+export const MAX_INSIGHT_MESSAGES = 50_000
+export const insightScopeTooLargeMessage = '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。'
+
 export type InsightScope =
   | { kind: 'all' }
   | { kind: 'dates'; startDate: string; endDate: string; timezone: string }
@@ -22,11 +25,13 @@ export type InsightJudgmentSource = InsightSourceRef & { excerpts?: string[] }
 export type InsightFragment = { sources: InsightSourceRef[] }
 export type InsightCitation = { id: string; conversationId: string; fragments: InsightFragment[] }
 export type InsightInline = { text: string; citationId?: string; quoteFragmentIndex?: number; quoteMessageId?: string }
-export type InsightParagraph = { content: InsightInline[] }
+export type InsightParagraph = { heading?: string; content: InsightInline[] }
+export type InsightJudgmentConfidence = 'clear' | 'mild' | 'insufficient'
 
 export type InsightJudgment = {
   [Dimension in keyof InsightDimensions]: { dimension: Dimension; direction: InsightDimensions[Dimension] }
 }[keyof InsightDimensions] & {
+  confidence?: InsightJudgmentConfidence
   text: string
   supportingSources: InsightJudgmentSource[]
   counterexampleSources: InsightJudgmentSource[]
@@ -36,10 +41,13 @@ export type InsightJudgment = {
 
 export type InsightReport = {
   format: 'conversation-insights-v1'
+  safetyNotice?: string
+  /** 旧报告把风险事实保存在 aboutYou 首段。 */
+  safetyLead?: boolean
   aboutYou: InsightParagraph[]
   relationship: InsightParagraph[]
   citations: InsightCitation[]
-  limitations: string[]
+  limitations?: string[]
   judgments?: InsightJudgment[]
 }
 

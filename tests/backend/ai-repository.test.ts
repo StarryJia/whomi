@@ -8,6 +8,7 @@ import type { InsightReport } from '../../src/shared/conversation-insights'
 import { currentOverviewContributions } from '../../src/shared/insight-overview'
 import { createDataService } from '../../electron/data/service'
 import { createDataDispatcher } from '../../electron/data/dispatch'
+import { isDiagnosticCode } from '../../electron/main/app-error-logs'
 import { validateAiCall, validateAiResult } from '../../src/shared/ai-validation'
 import { aiSchema } from '../../electron/data/ai/schema'
 import { purgeConversation } from '../../electron/data/db/purge'
@@ -72,6 +73,34 @@ async function task(repository: Awaited<ReturnType<typeof setup>>['repository'],
   return repository.confirmAnalysis({ token: preparation.token, requestId }, 1001)
 }
 function changeSelf(store: Store) { store.writer.exec("UPDATE self_confirmations SET status='revoked'; INSERT INTO self_confirmations(conversation_id,member_id,status,source) VALUES(1,2,'confirmed','user')") }
+
+test('打开对话时不取方法快照，继续提问只取当前回答和最近已完成回答的快照', async () => {
+  const { repository, store } = await setup()
+  const thread = await repository.openThread('1')
+  const ask = (prompt: string) => repository.createTurn({ threadId: thread.id, requestId: prompt, prompt, referenceIds: ['1'], modelId: 'example' })
+  const first = await ask('第一次')
+  await repository.saveTurn(first.id, { state: 'completed', text: '回答一', checkpoint: 'first' })
+  const latest = await ask('第二次')
+  await repository.saveTurn(latest.id, { state: 'completed', text: '回答二', checkpoint: 'latest' })
+  const failed = await ask('第三次')
+  await repository.saveTurn(failed.id, { state: 'failed' })
+  const current = await ask('第四次')
+
+  // 临时视图记录 SQLite 实际读取的快照，不依赖查询的 SQL 写法或耗时。
+  const reads: string[] = []
+  store.reader.function('read_snapshot', (id, snapshot) => { reads.push(String(id)); return snapshot })
+  const columns = store.reader.prepare('PRAGMA main.table_info(ai_turns)').all() as { name: string }[]
+  const selection = columns.map(({ name }) => name === 'methodology_snapshot' ? 'read_snapshot(id, methodology_snapshot) AS methodology_snapshot' : name)
+  store.reader.exec(`CREATE TEMP VIEW ai_turns AS SELECT ${selection.join(',')} FROM main.ai_turns`)
+
+  expect(repository.getThread(thread.id).turns.map(turn => turn.id)).toEqual([first.id, latest.id, failed.id, current.id])
+  expect(reads).toEqual([])
+  const context = repository.turnContext(current.id)
+  expect(context.history.map(message => message.text)).toEqual(['第一次', '回答一', '第二次', '回答二'])
+  expect(context.history[0].references?.[0].id).toBe('1')
+  expect(context.checkpoint).toBe('latest')
+  expect(reads.sort()).toEqual([current.id, latest.id].sort())
+})
 
 test('关系来源仅采用已确认本人以外的唯一单聊成员', async () => {
   const { repository, store } = await setup()
@@ -237,6 +266,64 @@ test('analysis preparation is local and confirmations are idempotent with a fixe
   await expect(repository.confirmAnalysis({ token: preparation.token, requestId: 'different' }, 1002)).rejects.toHaveProperty('code')
   const another = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example' }, 1002)
   await expect(repository.confirmAnalysis({ token: another.token, requestId: 'second' }, 1003)).rejects.toMatchObject({ code: 'ANALYSIS_BUSY' })
+})
+
+test('超限范围显示实际条数，按日期缩小至 50,000 条可以准备并确认', async () => {
+  const { store, repository } = await setup()
+  const input = { conversationId: '1', modelId: 'example' }
+  store.writer.exec(`UPDATE messages SET sent_at_ms=0 WHERE id=1;
+    WITH RECURSIVE extra(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM extra WHERE n<49999)
+    INSERT INTO messages(conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms)
+    SELECT 1,1,'member','本人','text','示例消息',n+1,0 FROM extra`)
+  expect(repository.previewInsightScope({ conversationId: '1' }).analyzableMessages).toBe(50_001)
+  await expect(repository.prepareAnalysis(input)).rejects.toMatchObject({
+    code: 'INSIGHT_SCOPE_TOO_LARGE', action: '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。',
+  })
+  const scope = { kind: 'dates', startDate: '1970-01-01', endDate: '1970-01-01', timezone: 'UTC' } as const
+  const preparation = await repository.prepareAnalysis({ ...input, scope })
+  expect(preparation.analyzableMessages).toBe(50_000)
+  await expect(repository.confirmAnalysis({ token: preparation.token, requestId: 'at-limit' }))
+    .resolves.toMatchObject({ totalMessages: 50_000, scope, state: 'queued' })
+}, 30_000)
+
+test.each(['准备条数', '快照来源'])('确认时拒绝超限的%s，不创建任务', async field => {
+  const { store, repository } = await setup()
+  const { token } = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example' })
+  if (field === '准备条数') {
+    store.writer.prepare("UPDATE ai_preparations SET data=json_set(data,'$.analyzableMessages',50001,'$.totalMessages',50001) WHERE token=?").run(token)
+  } else {
+    const { source } = store.reader.prepare("SELECT json_extract(insight_snapshot,'$.sources[0]') AS source FROM ai_preparations WHERE token=?").get(token) as { source: string }
+    const sources = Array(50_001).fill(JSON.parse(source))
+    store.writer.prepare("UPDATE ai_preparations SET insight_snapshot=json_set(insight_snapshot,'$.sources',json(?)) WHERE token=?").run(JSON.stringify(sources), token)
+  }
+  await expect(repository.confirmAnalysis({ token, requestId: 'oversized' })).rejects.toMatchObject({
+    code: 'INSIGHT_SCOPE_TOO_LARGE', action: '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。',
+  })
+  expect(repository.listAnalyses()).toEqual([])
+})
+
+test('超限错误可写入诊断日志', () => {
+  expect(isDiagnosticCode('INSIGHT_SCOPE_TOO_LARGE')).toBe(true)
+})
+
+test('超限的存量任务仍可查看、列出、读取报告和继续洞察', async () => {
+  const { store, repository } = await setup()
+  const completed = await task(repository, 'legacy-report')
+  await repository.saveInsightCheckpoint(completed.id, 'reading', ['1', '2'])
+  await repository.completeAnalysis(completed.id, report)
+  const paused = await task(repository, 'legacy-paused')
+  await repository.saveAnalysis(paused.id, { state: 'stopped' })
+
+  const sources = Array.from({ length: 50_001 }, (_, i) => ({ messageId: String(i + 1), revision: 'saved', originalRevision: 'original' }))
+  store.writer.prepare('UPDATE ai_insight_snapshots SET sources=?').run(JSON.stringify(sources))
+  store.writer.exec('UPDATE ai_analysis_tasks SET total_messages=50001')
+  expect(repository.getAnalysis(paused.id)).toMatchObject({ state: 'stopped', totalMessages: 50_001 })
+  expect(repository.listAnalyses()).toEqual(expect.arrayContaining([
+    expect.objectContaining({ id: completed.id, totalMessages: 50_001 }),
+    expect.objectContaining({ id: paused.id, totalMessages: 50_001 }),
+  ]))
+  expect(repository.getReport(completed.id)).toEqual(report)
+  await expect(repository.resumeAnalysis(paused.id)).resolves.toMatchObject({ state: 'queued', totalMessages: 50_001 })
 })
 test('changed identity, configuration and expired confirmations require preparing again', async () => {
   for (const change of ['identity', 'model', 'expiry'] as const) {
@@ -412,4 +499,67 @@ test('confirmations and interrupted analysis cannot mix results from different p
   expect(() => repository.analysisContext(analysis.id)).toThrowError(expect.objectContaining({ code: 'PROMPT_CHANGED' }))
   await expect(repository.resumeAnalysis(analysis.id)).rejects.toMatchObject({ code: 'PROMPT_CHANGED' })
   expect(repository.getAnalysis(analysis.id)).toMatchObject({ state: 'interrupted', analyzedMessages: 1 })
+})
+
+
+test('更换服务商保留断点与进度，并冻结每笔用量所属的模型版本', async () => {
+  const { repository, store } = await setup()
+  const original = await task(repository, 'switch-provider')
+  const checkpoint = JSON.stringify({ version: 'pi-insight-v1', taskId: original.id, checkpoint: 'saved-leaf', coverage: { coveredMessageIds: ['1'], partial: {} } })
+  await repository.saveInsightCheckpoint(original.id, checkpoint, ['1'], 2000)
+  await repository.recordUsage({ ownerKind: 'analysis', ownerId: original.id, requestId: 'old-request', usage: { totalInputTokens: 100, outputTokens: 10 } })
+  await repository.saveAnalysis(original.id, { state: 'failed', error: '额度耗尽' })
+  const replacement = await repository.saveModel({ id: 'other-provider', label: '另一服务商', model: 'example-model', baseUrl: 'http://localhost:9876/v1', contextWindow: 2048, maxTokens: 512, enabled: true }, 'encrypted-other')
+  await repository.resumeAnalysis(original.id, { modelId: replacement.id, version: replacement.version, thinkingLevel: 'low' })
+  expect(repository.getAnalysis(original.id)).toMatchObject({ id: original.id, modelId: replacement.id, thinkingLevel: 'low', analyzedMessages: 1, elapsedMs: 2000, state: 'queued' })
+  expect(repository.analysisContext(original.id)).toMatchObject({ checkpoint, model: replacement, modelSessionKey: JSON.stringify([replacement.id, replacement.version, 'low']) })
+  await repository.recordUsage({ ownerKind: 'analysis', ownerId: original.id, requestId: 'new-request', usage: { totalInputTokens: 50, outputTokens: 5 } })
+  expect(store.reader.prepare('SELECT request_id,model_id,model_version FROM ai_request_usage ORDER BY request_id').all()).toEqual([
+    { request_id: 'new-request', model_id: replacement.id, model_version: 1n }, { request_id: 'old-request', model_id: 'example', model_version: 1n },
+  ])
+  const history = store.reader.prepare('SELECT model_history FROM ai_analysis_tasks WHERE id=?').get(original.id) as { model_history: string }
+  expect(JSON.parse(history.model_history).map((entry: { id: string }) => entry.id)).toEqual(['example', replacement.id])
+})
+
+test('无效或已更新的替换模型不会改变原任务与断点', async () => {
+  const { repository } = await setup()
+  const original = await task(repository, 'invalid-switch')
+  await repository.saveInsightCheckpoint(original.id, 'saved-checkpoint', ['1'], 2000)
+  await repository.saveAnalysis(original.id, { state: 'failed', error: '额度耗尽' })
+  const before = repository.getAnalysis(original.id)
+  await expect(repository.resumeAnalysis(original.id, { modelId: 'missing', version: 1 })).rejects.toMatchObject({ code: 'INVALID_MODEL' })
+  await expect(repository.resumeAnalysis(original.id, { modelId: 'example', version: 999 })).rejects.toMatchObject({ code: 'MODEL_CHANGED' })
+  expect(repository.getAnalysis(original.id)).toEqual(before)
+  expect(repository.analysisContext(original.id).checkpoint).toBe('saved-checkpoint')
+  expect(() => validateAiCall('continueAnalysis', [original.id, { modelId: 'example', version: 2, thinkingLevel: 'low' }])).not.toThrow()
+  for (const version of [undefined, 0, -1, 1.5, '2']) {
+    expect(() => validateAiCall('continueAnalysis', [original.id, { modelId: 'example', version }])).toThrow()
+  }
+})
+
+
+test('相同模型再次切换思考强度产生新的容量标识', async () => {
+  const { repository } = await setup()
+  const original = await task(repository, 'switch-thinking')
+  await repository.saveAnalysis(original.id, { state: 'failed' })
+  await repository.resumeAnalysis(original.id, { modelId: 'example', version: 1, thinkingLevel: 'off' })
+  const first = repository.analysisContext(original.id).modelSessionKey
+  await repository.saveAnalysis(original.id, { state: 'stopped' })
+  await repository.resumeAnalysis(original.id, { modelId: 'example', version: 1, thinkingLevel: 'high' })
+  expect(repository.analysisContext(original.id).modelSessionKey).not.toBe(first)
+})
+
+test('升级旧资料库为已有请求补齐原模型归属，断点和用量保持原值', async () => {
+  const { repository, store, path } = await setup()
+  const analysis = await task(repository, 'migration-model-attribution')
+  await repository.saveInsightCheckpoint(analysis.id, 'saved-v16-checkpoint', ['1'], 1234)
+  await repository.recordUsage({ ownerKind: 'analysis', ownerId: analysis.id, requestId: 'original', usage: { totalInputTokens: 100, outputTokens: 10 } })
+  await repository.saveAnalysis(analysis.id, { state: 'failed' })
+  store.writer.exec('DROP TABLE ai_insight_evidence_cards; ALTER TABLE ai_request_usage DROP COLUMN model_id; ALTER TABLE ai_request_usage DROP COLUMN model_version; ALTER TABLE ai_analysis_tasks DROP COLUMN model_history; PRAGMA user_version=16;')
+  store.close()
+  const reopened = openStore(path); cleanup.push(() => reopened.close())
+  const restored = createAiRepository(reopened, async operation => operation())
+  expect(restored.analysisContext(analysis.id).checkpoint).toBe('saved-v16-checkpoint')
+  expect(restored.getAnalysis(analysis.id)).toMatchObject({ analyzedMessages: 1, elapsedMs: 1234, usage: { totalInputTokens: 100, outputTokens: 10 } })
+  expect(reopened.reader.prepare('SELECT model_id,model_version FROM ai_request_usage').get()).toEqual({ model_id: 'example', model_version: 1n })
 })
