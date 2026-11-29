@@ -5,7 +5,7 @@ import manifest from './manifest.json'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 // Pin the manifest independently so a damaged bundled manifest cannot validate itself.
-const manifestSha256 = 'afe346db8eba6003430d47cc35a4756b853cca0fe905221644d8e23cee011ca2'
+const manifestSha256 = 'ef9dfbf7d52f1b250af5988ac8a671e30371345c7353fcde51169bf7c42e1c17'
 const invalid = () => new BoundaryError('METHODOLOGY_RESOURCE_INVALID', '分析方法资源校验失败，请重新安装应用后重试。')
 
 export function splitPersonalysisBody(body: string) {

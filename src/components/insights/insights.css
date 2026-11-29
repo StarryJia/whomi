@@ -93,6 +93,10 @@ button.insight-report-row:active { background: var(--pressed); }
 .insight-reader-meta dd { margin: 0; }
 .insight-prose { font-size: clamp(16px, 1.4vw, 18px); line-height: 1.85; overflow-wrap: break-word; line-break: strict; }
 .insight-prose p { margin: 0; }
+.insight-safety-notice {
+  margin-bottom: 18px; padding: 8px 14px; border-inline-start: 2px solid var(--text-muted);
+  background: var(--canvas); color: var(--text); font-size: .94em; line-height: 1.6;
+}
 .insight-prediction { text-align: center; padding: clamp(12px, 2vw, 28px) 0 clamp(24px, 3vw, 36px); border-bottom: 1px solid var(--line); }
 .insight-prediction-label { font-size: 14px; color: var(--text-muted); letter-spacing: .06em; }
 .insight-prediction-label abbr { text-decoration: none; }
@@ -100,7 +104,8 @@ button.insight-report-row:active { background: var(--pressed); }
   display: flex; justify-content: center; gap: .1em;
   margin: 6px 0 10px; font: 750 clamp(70px, 10vw, 140px)/1.05 "Segoe UI", Arial, sans-serif;
 }
-.insight-prediction-unknown { color: var(--text-muted); }
+.insight-prediction-unknown { color: color-mix(in srgb, var(--text-muted) 52%, var(--surface)); }
+.insight-prediction-mild { color: color-mix(in srgb, var(--text) 56%, var(--surface)); }
 .insight-prediction-meaning { font-size: clamp(19px, 2vw, 26px); font-weight: 600; line-height: 1.5; }
 .insight-prediction-meaning span { display: inline-block; }
 .insight-prediction + .insight-chapter { padding-top: clamp(24px, 3vw, 34px); }
@@ -110,9 +115,20 @@ button.insight-report-row:active { background: var(--pressed); }
 .insight-chapter > p + p, .insight-personal-observations > p + p { margin-top: 14px; }
 .insight-analysis > h3, .insight-personal-observations > h3 { margin: 0 0 14px; font-size: clamp(21px, 1.9vw, 25px); line-height: 1.4; }
 .insight-personal-observations { margin-top: 28px; }
+.insight-paragraph-heading { margin: 0 0 6px; font-size: 1.13em; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
+p + .insight-paragraph-heading { margin-top: 22px; }
 .insight-dimension + .insight-dimension { margin-top: 22px; }
 .insight-dimension h4 { margin: 0 0 7px; font-size: clamp(18px, 1.6vw, 21px); line-height: 1.5; }
+.insight-confidence-tag {
+  display: inline-block; vertical-align: middle; padding: 1px 7px; border-radius: 4px;
+  font-size: 13px; font-weight: 500; line-height: 1.6;
+}
+.insight-confidence-clear { color: var(--text); background: var(--canvas); }
+.insight-confidence-mild { color: var(--text-muted); background: var(--canvas); }
 .insight-observation + .insight-observation { margin-top: 10px; }
+.insight-observation-details { margin-top: 4px; }
+.insight-observation-details > summary { width: fit-content; color: var(--text-muted); font-size: .88em; cursor: pointer; }
+.insight-observation-details > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 .insight-observation p.insight-observation-context { margin-top: 5px; color: var(--text-muted); font-size: .94em; }
 .insight-citation {
   color: var(--focus); text-decoration: underline; text-underline-offset: .2em; cursor: pointer;

@@ -25,11 +25,13 @@ export type InsightJudgmentSource = InsightSourceRef & { excerpts?: string[] }
 export type InsightFragment = { sources: InsightSourceRef[] }
 export type InsightCitation = { id: string; conversationId: string; fragments: InsightFragment[] }
 export type InsightInline = { text: string; citationId?: string; quoteFragmentIndex?: number; quoteMessageId?: string }
-export type InsightParagraph = { content: InsightInline[] }
+export type InsightParagraph = { heading?: string; content: InsightInline[] }
+export type InsightJudgmentConfidence = 'clear' | 'mild' | 'insufficient'
 
 export type InsightJudgment = {
   [Dimension in keyof InsightDimensions]: { dimension: Dimension; direction: InsightDimensions[Dimension] }
 }[keyof InsightDimensions] & {
+  confidence?: InsightJudgmentConfidence
   text: string
   supportingSources: InsightJudgmentSource[]
   counterexampleSources: InsightJudgmentSource[]
@@ -39,7 +41,8 @@ export type InsightJudgment = {
 
 export type InsightReport = {
   format: 'conversation-insights-v1'
-  /** Recorded risk signals in the first aboutYou paragraph take priority over the prediction. */
+  safetyNotice?: string
+  /** 旧报告把风险事实保存在 aboutYou 首段。 */
   safetyLead?: boolean
   aboutYou: InsightParagraph[]
   relationship: InsightParagraph[]

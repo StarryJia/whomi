@@ -61,10 +61,12 @@ test('单段至少五十条且全部引用都在后 40% 才要求回查', () => 
   expect(analyzeInsightTimeCoverage(snapshot(50), report()).needsCorrection).toBe(false)
 })
 
-test('单段成稿只回查早期一次，合法的晚期集中报告可以保存', async () => {
-  const snap = snapshot(50), last = snap.sources.at(-1)!.messageId
-  const text = JSON.stringify({ aboutYou: [{ content: [{ text: '确认', citationId: 'c' }] }],
-    relationship: [{ content: [{ text: '商定时间。' }] }], citations: [{ id: 'c', fragments: [{ messageIds: [last] }] }], judgments: sampleJudgments() })
+test.each(['both', 'paragraphs'])('一次修复列出缺引段落，同时处理早期覆盖，仍有缺引时保留完整成稿（%s）', async mode => {
+  const snap = snapshot(mode === 'both' ? 50 : 10), last = snap.sources.at(-1)!.messageId
+  const paragraph = { content: [{ text: '商定时间。' }] }
+  const aboutYou = [{ content: [{ text: '确认', citationId: 'c' }] }, paragraph]
+  const citations = [{ id: 'c', fragments: [{ messageIds: [last] }] }]
+  const text = JSON.stringify({ aboutYou, relationship: [paragraph], citations, judgments: sampleJudgments() })
   const prompts: string[] = []
   const result = await generatePiInsight({ snapshot: snap, conversationId: '9', thinkingLevel: undefined, prompts: defaultInsightPrompts,
     model: { id: 'm', model: 'local', label: '模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false,
@@ -78,6 +80,10 @@ test('单段成稿只回查早期一次，合法的晚期集中报告可以保�
       return { text, checkpoint: 'done', usage: {} }
     } })
   expect(prompts).toHaveLength(2)
-  expect(prompts[1]).toContain('前 60%')
-  expect(analyzeInsightTimeCoverage(snap, result).needsCorrection).toBe(true)
+  if (mode === 'both') expect(prompts[1]).toContain('前 60%')
+  else expect(prompts[1]).not.toContain('前 60%')
+  expect(prompts[1]).toContain('aboutYou 第 2 段')
+  expect(prompts[1]).toContain('relationship 第 1 段')
+  expect(prompts[1]).toContain('连续原话或具体事件短语')
+  expect(result).toMatchObject({ aboutYou, relationship: [paragraph] })
 })

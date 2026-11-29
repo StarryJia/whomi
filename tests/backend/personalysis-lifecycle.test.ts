@@ -42,7 +42,7 @@ async function setup(contextWindow = 8000) {
     await insight.record({ type: 'requestStart', requestId: 'read', kind: 'inference' })
     const page = await insight.read({}, 4000)
     await insight.record({ type: 'request', requestId: 'read', kind: 'inference', success: true, spans: page.spans, usage: {}, checkpoint: 'insight-checkpoint' })
-    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }], relationship: [{ content: [{ text: '提出散步邀请，尚未看到回应。' }] }],
+    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }], relationship: [{ content: [{ text: '你向 ta 发出散步邀请。', citationId: 'walk' }] }],
       citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }], judgments: sampleJudgments() }), checkpoint: 'insight-checkpoint', usage: {} }
   } }
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args), runtime, secrets: { encrypt: String, decrypt: String }, logError: entry => errors.push(entry.error) })
@@ -67,7 +67,7 @@ test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修�
     await insight.record({ type: 'request', requestId, kind: 'inference', success: true, spans: page.spans, usage: {}, checkpoint: requestId })
     return { text: JSON.stringify({
       aboutYou: [{ content: [{ text: '你提出「' }, { text: '周末一起散步', citationId: 'walk' }, { text: '」，这次选择主动发出邀请。' }] }],
-      relationship: [{ content: [{ text: '尚未看到 ta 的回应，不能确定邀请之后的互动。' }] }],
+      relationship: [{ content: [{ text: '你约 ta 在周末散步。', citationId: 'walk' }] }],
       citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }],
       judgments: sampleJudgments({ EI: { direction: null, text: '你说「周末一起散步」，尚不足以判断相处后的精力变化。',
         supportingIds: requests.length === 1 ? [] : ['1'], counterexampleIds: [], excerpts: [{ messageId: '1', text: '周末一起散步' }] } }),
@@ -94,7 +94,7 @@ test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修�
   expect(await ai.readInsightCitation({ taskId: task.id, citationId: 'walk', fragmentIndex: 0 })).toMatchObject({ status: 'available', highlightIds: ['1'] })
 })
 
-test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任务按入口使用 0.3.1 切片', async () => {
+test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任务按入口使用 0.4.0 切片', async () => {
   const { ai, task, turn, raw, service, requests, store } = await setup()
   const first = await task('old-analysis'), answer = await turn('old-turn')
   const frozenTask = legacySnapshot('insight'), frozenTurn = legacySnapshot('dialogue')
@@ -105,7 +105,7 @@ test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任�
   await ai.saveAnalysis(first.id, { state: 'stopped' })
   await ai.saveTurn(answer.id, { state: 'failed' })
   const next = await task('new-analysis')
-  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.3.1' }, hostAdapter: { version: '6' } })
+  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.4.0' }, hostAdapter: { version: '7' } })
   await ai.saveAnalysis(next.id, { state: 'stopped' })
   await service.continueAnalysis(first.id)
   await service.idle()
@@ -124,7 +124,7 @@ test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任�
   expect(requests[1].systemPrompt).toContain(legacySnapshots.dialogue.hostAdapter.instructions)
   const second = await turn('new-turn')
   const context = ai.turnContext(second.id)
-  expect(context.methodology).toMatchObject({ methodology: { version: '0.3.1' }, hostAdapter: { version: '2' } })
+  expect(context.methodology).toMatchObject({ methodology: { version: '0.4.0' }, hostAdapter: { version: '2' } })
   expect(context.checkpoint).toBeNull()
   expect(context.history.map(item => item.text)).toEqual(['示例问题', '示例回答'])
   await ai.saveTurn(second.id, { state: 'failed' })
@@ -185,7 +185,7 @@ test('首次断点保存前暂停的 0.2.0 长任务恢复时仍能分页通读'
     } while (cursor)
     await insight!.record({ type: 'request', requestId: 'legacy', kind: 'inference', success: true, spans, usage: {}, checkpoint: 'saved' })
     return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }],
-      relationship: [{ content: [{ text: '收到邀请。' }] }], citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }],
+      relationship: [{ content: [{ text: '你提议周末一起散步。', citationId: 'walk' }] }], citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }],
       judgments: sampleJudgments() }), checkpoint: 'saved', usage: {} }
   }
   await service.continueAnalysis(first.id)
@@ -332,8 +332,8 @@ test('八千窗口在已有中文报告时保留两节观察、四维与限制�
   const report = ai.getReport(task.id)
   const observation = '你愿意参加书店活动，也为自己的休息提出了晚些出门的安排。'
   const response = '对方同意晚一些见面，你们保留了各自的安排。'
-  report.aboutYou[0].content.push({ text: observation.repeat(17) })
-  report.relationship[0].content.push({ text: response.repeat(13) })
+  report.aboutYou[0].content.push({ text: observation.repeat(6) })
+  report.relationship[0].content.push({ text: response.repeat(5) })
   report.limitations = ['这次活动结束后的感受没有记录。']
   store.writer.prepare('UPDATE ai_reports SET data=? WHERE task_id=?').run(JSON.stringify(report), task.id)
   await service.sendTurn({ threadId: thread.id, requestId: 'discuss', referenceIds: [], prompt: '我答应之后其实挺焦虑的。', modelId: 'm' })

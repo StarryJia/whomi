@@ -24,6 +24,10 @@ function list<T>(value: unknown, parse: (item: unknown) => T): T[] {
   if (!Array.isArray(value)) invalidOutput()
   return value.map(parse)
 }
+function excerpt(item: unknown) {
+  const quote = fields(item, ['messageId', 'text'])
+  return { messageId: string(quote.messageId), text: string(quote.text) }
+}
 
 export function parseInsightEvidenceCard(
   rawText: string, segmentIndex: number, currentSources: readonly InsightSourceMessage[], earlierIds: ReadonlySet<string>,
@@ -42,30 +46,31 @@ export function parseInsightEvidenceCard(
   const card: InsightEvidenceCard = {
     period: string(body.period),
     events: list(body.events, item => {
-      const event = fields(item, ['summary', 'options', 'selfChoice', 'counterpartResponse', 'messageIds'])
+      const event = fields(item, ['summary', 'options', 'selfChoice', 'counterpartResponse', 'messageIds', 'excerpts'])
       return { summary: string(event.summary), options: string(event.options, true), selfChoice: string(event.selfChoice, true),
-        counterpartResponse: string(event.counterpartResponse, true), messageIds: ids(event.messageIds) }
+        counterpartResponse: string(event.counterpartResponse, true), messageIds: ids(event.messageIds),
+        ...(event.excerpts !== undefined && { excerpts: list(event.excerpts, excerpt) }) }
     }),
     selfSignals: list(body.selfSignals, item => {
-      const signal = fields(item, ['dimension', 'observation', 'directionHint', 'supportingIds', 'counterexampleIds', 'excerpts'])
+      const signal = fields(item, ['dimension', 'observation', 'directionHint', 'confidenceHint', 'supportingIds', 'counterexampleIds', 'excerpts'])
       const dimension = dimensionKeys.find(key => key === signal.dimension)
       if (!dimension) invalidOutput()
       const directionHint = signal.directionHint === null ? null : [...dimension].find(char => char === signal.directionHint)
       if (directionHint === undefined) invalidOutput()
+      const { confidenceHint } = signal
+      if (confidenceHint !== undefined && confidenceHint !== null &&
+          (directionHint === null || (confidenceHint !== 'clear' && confidenceHint !== 'mild'))) invalidOutput()
       const supportingIds = ids(signal.supportingIds, { allowEmpty: true }), counterexampleIds = ids(signal.counterexampleIds, { allowEmpty: true })
       if ((directionHint !== null || supportingIds.length > 0) && !supportingIds.some(id => sources.get(id)!.isSelf)) {
         throw new BoundaryError('INVALID_EVIDENCE', '请为有方向的倾向或支持依据补充本段本人发言；没有本人依据时请将方向留空并清空支持编号。')
       }
       if (supportingIds.some(id => counterexampleIds.includes(id))) invalidEvidence()
       const allowed = new Set([...supportingIds, ...counterexampleIds])
-      const excerpts = list(signal.excerpts, part => {
-        const quote = fields(part, ['messageId', 'text'])
-        const messageId = string(quote.messageId)
-        if (!allowed.has(messageId)) invalidEvidence()
-        return { messageId, text: string(quote.text) }
-      })
+      const excerpts = list(signal.excerpts, excerpt)
+      if (excerpts.some(quote => !allowed.has(quote.messageId))) invalidEvidence()
       return { dimension, observation: string(signal.observation),
-        directionHint: directionHint as InsightEvidenceCard['selfSignals'][number]['directionHint'], supportingIds, counterexampleIds, excerpts }
+        directionHint: directionHint as InsightEvidenceCard['selfSignals'][number]['directionHint'],
+        ...(confidenceHint !== undefined && { confidenceHint }), supportingIds, counterexampleIds, excerpts }
     }),
     riskSignals: list(optional('riskSignals'), item => {
       const risk = fields(item, ['fact', 'messageIds'])
@@ -89,10 +94,21 @@ export function parseInsightEvidenceCard(
     }),
   }
   function verify(card: InsightEvidenceCard) {
-    const excerpts = card.selfSignals.flatMap(signal => signal.excerpts.map(({ messageId, text }) => ({
-      messageId, revision: sources.get(messageId)!.revision, excerpts: [text],
-    })))
-    verifyInsightExcerpts(currentSources, excerpts)
+    const excerpts = card.selfSignals.flatMap(signal => signal.excerpts)
+    for (const event of card.events) {
+      const seen = new Set<string>()
+      for (const quote of event.excerpts ?? []) {
+        const key = JSON.stringify([quote.messageId, quote.text])
+        if (!event.messageIds.includes(quote.messageId) || !quote.text.trim() || seen.has(key)) invalidEvidence()
+        seen.add(key)
+        excerpts.push(quote)
+      }
+    }
+    verifyInsightExcerpts(currentSources, excerpts.map(({ messageId, text }) => {
+      const source = sources.get(messageId)
+      if (!source) invalidEvidence()
+      return { messageId, revision: source.revision, excerpts: [text] }
+    }))
   }
   verify(card)
   if (!prepare) return card

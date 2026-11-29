@@ -2,11 +2,19 @@ import type { InsightDimensions } from '../../../src/shared/conversation-insight
 
 export type InsightEvidenceCard = {
   period: string
-  events: { summary: string; options: string; selfChoice: string; counterpartResponse: string; messageIds: string[] }[]
+  events: {
+    summary: string
+    options: string
+    selfChoice: string
+    counterpartResponse: string
+    messageIds: string[]
+    excerpts?: { messageId: string; text: string }[]
+  }[]
   selfSignals: {
     dimension: keyof InsightDimensions
     observation: string
     directionHint: InsightDimensions[keyof InsightDimensions]
+    confidenceHint?: 'clear' | 'mild' | null
     supportingIds: string[]
     counterexampleIds: string[]
     excerpts: { messageId: string; text: string }[]

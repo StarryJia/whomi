@@ -37,7 +37,7 @@ export const fieldLabels: Readonly<Record<string, string>> = {
   ordinals: '记录序号', result: '结果', attempt: '尝试次数', batch: '当前批次', totalBatches: '总批次',
   messageCount: '输入消息数', readCount: '累计已读', inputTokens: '输入用量', outputTokens: '输出用量',
   buckets: '五个时段的引用数', segmentCitationCounts: '各段引用数', totalCitations: '引用消息总数',
-  uncoveredEarlierSegments: '缺少引用的前期分段序号', needsCorrection: '引用集中于后期', correctionTriggered: '已触发时段复核',
+  uncoveredEarlierSegments: '缺少引用的前期分段序号', needsCorrection: '引用集中于后期', correctionTriggered: '已触发引用复核',
   cacheReadTokens: '缓存读取用量', cacheWriteTokens: '缓存写入用量', durationMs: '耗时毫秒',
   firstTokenMs: '首段等待毫秒', limit: '限额', customService: '自定义服务', provider: '服务商', budget: '预算项',
   phase: '任务阶段', merged: '合并进度次数', fromCount: '起始计数', fromAt: '起始时间',

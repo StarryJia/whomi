@@ -13,19 +13,19 @@ const invalidResource = expect.objectContaining({
   code: 'METHODOLOGY_RESOURCE_INVALID', action: '分析方法资源校验失败，请重新安装应用后重试。',
 })
 
-test('0.3.1 原文、正文、两种任务切片及许可证符合上游校验值，也支持 Windows 换行', async () => {
+test('0.4.0 原文、正文、两种任务切片及许可证符合上游校验值，也支持 Windows 换行', async () => {
   const { loadPersonalysis, loadPersonalysisBundle } = await import('../../electron/vendor/personalysis')
   const raw = readFileSync(new URL('SKILL.md', vendor), 'utf8').replace(/\r\n/g, '\n')
   const license = readFileSync(new URL('LICENSE', vendor), 'utf8').replace(/\r\n/g, '\n')
   const bundle = loadPersonalysisBundle()
   const { manifest, body, core, materialAnalysis, interactiveDialogue, materialAnalysisSlice, interactiveDialogueSlice } = bundle
   expect(manifest).toEqual({
-    id: 'personalysis', version: '0.3.1', sourceRepo: 'https://github.com/StarryJia/personalysis-skill',
-    sourceCommit: 'f52abd7b49aecab92dba4ab4cb985c2a11ab5d5e', sourceBlobSha: '20ae427ca0c280945918a0e9bf40a25aadf19602',
-    sourceSha256: '4fbec1ceb6eaf5c30ca7e3e283ca41517dcf7d52d60770cc8bbfc4f3e37a2d11',
-    bodySha256: '69a9871404372c408c1d975b79e3e8ff5112026a0a45a046ac5a2b6107cc06fa',
-    materialAnalysisSha256: 'd8b6a555eea788a2ec0ebc2f737fffd03833fe2d3fcb348ba3fb95ff9fef9bd4',
-    interactiveDialogueSha256: '3ea201431221acc679416d2de9b014c3b83c46a90f9358cd5f418a988c9986b7',
+    id: 'personalysis', version: '0.4.0', sourceRepo: 'https://github.com/StarryJia/personalysis-skill',
+    sourceCommit: '448dd8c695332f9464cdd2ba66ee6b4cd19170f8', sourceBlobSha: '4252f64cdd0c58ff6de2881006f6d3feefbc642e',
+    sourceSha256: 'b91b7bea113be11e76b8f8889356cb2961c0584df7af3c17006d424a2b4c414e',
+    bodySha256: '2a8c2d78888f3c97379349e3fa8ff42c3747cfd064d471e8b2db2150ae5a946e',
+    materialAnalysisSha256: '4304c91d880e8ceed52af20551487bf9ab0784e2e8d2892f7718850112f38379',
+    interactiveDialogueSha256: 'e92d058369d5627c19bf00319e5ce71ca302f4afe7deb98236d6fc6406bba487',
     licenseSha256: 'f13c7b1dffaf2e151e3ee52ec20727782076b49f8644062421fbc00b6b284454',
   })
   expect(body).toBe(raw.replace(/^---\n[\s\S]*?\n---\n+/, '').trim())
@@ -89,7 +89,7 @@ test('实际内置清单损坏也拒绝加载，不能自我校验通过', async
 test('方法快照完整往返，字段顺序不影响身份，所有字段损坏均不能降级', async () => {
   const { createMethodologySnapshot, parseMethodologySnapshot } = await import('../../electron/data/ai/methodology')
   const snapshot = createMethodologySnapshot('insight')
-  expect(snapshot).toMatchObject({ schemaVersion: 1, methodology: { id: 'personalysis', version: '0.3.1' }, hostAdapter: { mode: 'insight' } })
+  expect(snapshot).toMatchObject({ schemaVersion: 1, methodology: { id: 'personalysis', version: '0.4.0' }, hostAdapter: { mode: 'insight' } })
   expect(parseMethodologySnapshot(JSON.stringify(snapshot), 'insight')).toEqual(snapshot)
   expect(parseMethodologySnapshot(JSON.stringify(Object.fromEntries(Object.entries(snapshot).reverse())))).toEqual(snapshot)
   const variants: unknown[] = [null, [], {}, { ...snapshot, schemaVersion: 2 }, { ...snapshot, unexpected: true }, { ...snapshot, fingerprint: '0'.repeat(64) }]
@@ -131,7 +131,7 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   expect(prompt).toContain(mode === 'insight' ? materialHeading : dialogueHeading)
   expect(prompt).not.toContain(mode === 'insight' ? dialogueHeading : materialHeading)
   if (mode === 'insight') {
-    expect(snapshot.hostAdapter.version).toBe('6')
+    expect(snapshot.hostAdapter.version).toBe('7')
     expect(host).toContain('未提供阶段证据卡时，用 read_messages 通读全部所选记录')
     expect(host).toContain('已提供全部阶段证据卡时，基于全部证据卡成稿，仅在核实具体原话或上下文时按 messageId 局部回查')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
@@ -157,9 +157,13 @@ test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版�
   expect(() => parseMethodologySnapshot(JSON.stringify({ ...frozen, fingerprint: snapshot.fingerprint }))).toThrow(
     expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
   const { mode, instructions } = adapter
-  const incomplete = { ...snapshot, hostAdapter: { mode, instructions, version: '6' } }
-  incomplete.fingerprint = methodologyFingerprint(incomplete)
-  expect(() => parseMethodologySnapshot(JSON.stringify(incomplete))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
+  for (const version of ['6', '7']) {
+    const incomplete = { ...snapshot, hostAdapter: { mode, instructions, version } }
+    incomplete.fingerprint = methodologyFingerprint(incomplete)
+    expect(() => parseMethodologySnapshot(JSON.stringify(incomplete))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
+  }
+  const previous = { ...snapshot, hostAdapter: { mode, instructions, version: '6' } }
+  expect(sha256(frozenSegmentInstructions(previous))).toBe('5c9b4965338784ef9cea0a457509522d1c767d7dac1301fe04de0f087ee4408f')
   // 来自 7c87552 和 343217e，覆盖含边界说明的完整第一层。
   for (const [version, hash] of [
     ['4', '9f5a8c2de79b2c9f49d72d100b37b274332af7fb36f0cee44f7fd6dfac93e36f'],
@@ -171,34 +175,30 @@ test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版�
   }
 })
 
-test('洞察在完整时间范围内还原具体选择，风险首段仅陈述和分析记录中的事实', async () => {
+test('风险提示限定对象、时效和严重性，只陈述记录中的风险事实', async () => {
   const { createMethodologySnapshot } = await import('../../electron/data/ai/methodology')
-  const host = createMethodologySnapshot('insight').hostAdapter.instructions
-  for (const rule of [
-    'read_messages', 'nextCursor', 'isSelf 标记用户本人', '压缩时只写阅读笔记', '游标、消息编号、反例和未决事项',
-    '禁止输出报告 JSON', '最终交付或修正报告时只返回一个合法的 JSON 对象，不向读者追问',
-    '自伤、自杀、暴力、虐待、威胁或强制控制的具体信号', 'safetyLead 为 true', 'aboutYou 第一段仅客观指出并分析记录中的风险事实',
-    '显示在人格预测之前', '不得把威胁、暴力或控制淡化为沟通分歧', '不推测风险是否持续', '不虚构「若现在遭遇……」',
-    '不提供安全措施、脱身步骤、危机热线、紧急服务或行动及关系建议', '其余报告省略 safetyLead',
-    '早期、中期和晚期', '有哪些选项、你怎样选、给了什么理由、ta 怎样回应', '可得的推论和记录仍缺什么',
-    '不同时期的可比经历', '只写单次表现', '变化时指出转折点', '后文仅补充背景', '整份报告禁止给出建议或「可尝试行动」',
-  ]) expect(host).toContain(rule)
+  const { instructions, segmentInstructions } = createMethodologySnapshot('insight').hostAdapter
+  for (const prompt of [instructions, segmentInstructions]) {
+    for (const rule of ['发生在用户与 ta 之间', '自伤、自杀、身体暴力、虐待、可信威胁或强制控制',
+      '网络俚语', '第三方传闻', 'ta 与第三方无关本人的私下冲突', '感冒药头晕', '轻微磕碰', '稳定恢复']) expect(prompt).toContain(rule)
+  }
+  for (const rule of ['近期出现或跨时段反复出现', '点明记录中的风险事实', '不推测未记录的安全状况',
+    '不写建议、安全措施、脱身步骤、热线、紧急服务、求助入口或链接', '省略 safetyNotice']) expect(instructions).toContain(rule)
+  expect(instructions).not.toContain('safetyLead')
 })
 
-test('报告约定只在四维判断中保留限制，并把逐字引文关联到本项依据', async () => {
+test('成稿约定依材料展开叙事，每段绑定原话或具体事件，并按三档把握度写四维倾向', async () => {
   const { createMethodologySnapshot } = await import('../../electron/data/ai/methodology')
   const host = createMethodologySnapshot('insight').hostAdapter.instructions
   for (const rule of [
-    '{safetyLead?:boolean,aboutYou:[{content:[{text,citationId?}]}],relationship:[{content:[{text,citationId?}]}],citations:[{id,fragments:[{messageIds:[]}]}],judgments:[]}',
-    '只写「关于你」和「你们的相处」', '省略顶层 limitations', '正文至少引用一处原话',
-    '{"content":[{"text":"你说「"},{"text":"逐字短句","citationId":"c1"},{"text":"」，随后……"}]}',
-    '{dimension,direction,text,supportingIds:[],counterexampleIds:[],excerpts:[{messageId,text}],alternativeExplanations:[],limitations:[]}',
-    'EI 精力来源、SN 理解信息、TF 做决定、JP 安排方式各写一项', 'judgments 在「关于你」顶部显示为「MBTI 人格倾向」',
+    '早期、中期和晚期', '关键阶段、转折点与具体故事', '段落可写一级小标题 heading', '短对话可省略',
+    'aboutYou 和 relationship 每段至少绑定一个 citationId', '可以绑定逐字短引，也可以绑定具体事件短语',
+    'events[].excerpts', '该事件的 messageIds', '避开脱敏标记', '静默核对反例与情境解释', '具体角度或实际想法',
+    '在这段关系里你呈现出的 MBTI 倾向', 'EI 精力来源、SN 理解信息、TF 做决定、JP 安排方式各写一项',
+    'clear 表示多个场景反复出现一致线索', 'mild 表示较温和、混合或局限于特定情境的方向线索，仍给出字母',
+    'insufficient 仅用于几乎没有相关线索的维度，此时 direction 为 null', 'alternativeExplanations 和 limitations 可省略或填 []',
     'supportingIds 非空或 direction 非 null 时，supportingIds 至少含一条 isSelf 为 true 的本人消息',
-    'supportingIds 与 counterexampleIds 不得重叠', '即使 direction 为 null，两组编号也可支持具体观察',
-    'messageId 必须属于本项两组编号之一', '本项 text、alternativeExplanations 或 limitations 中的引文逐字一致',
-    '两组编号均为空时 excerpts 为 []', '其余 aboutYou 段落显示为「个人观察」', '1–3 段', '不重复四维分析', '共用的经历只叙述一次',
-    '面向读者的中文', '不提及读完材料、回查、脱敏、压缩等内部步骤或 JSON 字段名', '不作临床诊断，不臆测隐藏动机',
+    'supportingIds 与 counterexampleIds 不得重叠', '与本项 text 中的原话完全一致', '两组编号均为空时 excerpts 为 []',
   ]) expect(host).toContain(rule)
 })
 

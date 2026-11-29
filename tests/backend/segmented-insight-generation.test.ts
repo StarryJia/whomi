@@ -5,6 +5,7 @@ import { defaultProcessing } from '../../src/shared/settings-contract'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import type { InsightEvidenceCard, InsightEvidenceCardRecord } from '../../electron/data/ai/insight-evidence-card'
 import { assembleMethodologyPrompt, createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
+import { legacySegmentInstructions } from '../../electron/data/ai/segment-instructions'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
@@ -39,7 +40,7 @@ function evidence(index: number): InsightEvidenceCard {
 function draft(early: boolean) {
   const ids = early ? ['1', '5'] : ['5']
   const cited = ids.map(id => ({ text: originals[Number(id) - 1], citationId: 'c' + id }))
-  return { aboutYou: [{ content: cited }], relationship: [{ content: [{ text: '两人轮流联系。' }] }],
+  return { aboutYou: [{ content: cited }], relationship: [{ content: [{ text: '这次你把联系的事交给了 ta。', citationId: 'c5' }] }],
     citations: ids.map(id => ({ id: 'c' + id, fragments: [{ messageIds: [id] }] })), judgments: sampleJudgments() }
 }
 
@@ -103,6 +104,10 @@ async function setup(messageTexts = originals, { replacementWindow = 16_000, seg
 test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补足早期依据', async () => {
   const f = await setup()
   const options = f.options()
+  const cards = [0, 1, 2].map(evidence)
+  cards[0].events[0].excerpts = [{ messageId: '1', text: originals[0] }]
+  cards[0].selfSignals[0].directionHint = 'J'
+  cards[0].selfSignals[0].confidenceHint = 'mild'
   const requests: number[] = []
   const prompts: string[] = []
   let drafts = 0
@@ -120,7 +125,7 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
       expect(input.systemPrompt).toContain(options.methodology.methodology.body)
       expect(input.systemPrompt).toContain(preference)
       expect(input.prompt.split('transcript:\n')[1]).toContain(originals[index * 2])
-      const card = evidence(index)
+      const card = structuredClone(cards[index])
       if (index === 1 && requests.filter(n => n === 1).length === 1) card.selfSignals[0].excerpts[0].text = '不存在的原话。'
       if (index === 2 && requests.filter(n => n === 2).length === 1) card.riskSignals.push({ fact: '其他会话', messageIds: ['3000'] })
       return reply(io, 'extract-' + requests.length, card)
@@ -129,6 +134,9 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
     expect(input.systemPrompt).toBe(assembleMethodologyPrompt(options.methodology, preference))
     if (drafts === 1) {
       expect(input.prompt).toContain('按 messageId 局部回查')
+      expect(input.prompt).toContain('events[].excerpts')
+      expect(input.prompt).toContain(JSON.stringify(f.commits.map(({ card }) => card)))
+      expect(input.prompt).toContain('会话跨度与事件密度')
       expect((await io.read({}, 4000)).page.status).toBe('invalid_request')
       for (const item of [...sections, 'added_context', 'behavior_change', 'ta 表示会公开私聊。']) expect(input.prompt).toContain(item)
     } else {
@@ -150,25 +158,26 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
   expect(drafts).toBe(2)
   expect(f.commits.map(c => [c.coverage, c.card.segmentIndex, c.receiptId])).toEqual([[2, 0, 'extract-1'], [4, 1, 'extract-3'], [6, 2, 'extract-5']])
   expect(f.events.mock.calls.filter(([stage]) => stage === 'segment')).toHaveLength(3)
-  expect(f.db().listInsightEvidenceCards(f.taskId).map(c => c.data)).toEqual([0, 1, 2].map(evidence))
+  expect(f.db().listInsightEvidenceCards(f.taskId).map(c => c.data)).toEqual(cards)
   expect(await f.db().completeAnalysis(f.taskId, report)).toMatchObject({ state: 'completed', analyzedMessages: 6,
     usage: { inputTokens: 420, outputTokens: 70 } })
   expect(await f.trace()).toMatchObject({ pipeline: 'segmented-insight-v1', totalMessages: 6,
-    evidenceCards: [0, 1, 2].map(index => ({ segmentIndex: index, data: evidence(index) })),
+    evidenceCards: cards.map((data, segmentIndex) => ({ segmentIndex, data })),
     timeCoverage: { initial: { segmentCitationCounts: [0, 0, 1] }, correctionTriggered: true,
       final: { segmentCitationCounts: [1, 0, 1] } } })
 })
 
-test.each(['0.2.0', '4', '5', '6'])('分段断点 %s 首段提交后重开资料库并换模型，复用旧卡、提取指令和授权阅读工具', async version => {
+test.each(['0.2.0', '4', '5', '6', '7'])('分段断点 %s 首段提交后重开资料库并换模型，复用旧卡、提取指令和授权阅读工具', async version => {
   const f = await setup()
   if (version === '0.2.0') {
     const { schemaVersion, methodology, insight } = legacySnapshots
     f.store().writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?')
       .run(JSON.stringify({ schemaVersion, methodology, ...insight }), f.taskId)
-  } else if (version !== '6') {
+  } else if (version !== '7') {
     const frozen = f.options().methodology
     const { mode, instructions } = frozen.hostAdapter
-    frozen.hostAdapter = { mode, instructions, version }
+    frozen.hostAdapter = { mode, instructions, version,
+      ...(version === '6' && { segmentInstructions: legacySegmentInstructions['6'] }) }
     frozen.fingerprint = methodologyFingerprint(frozen)
     f.store().writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(JSON.stringify(frozen), f.taskId)
   }
@@ -323,7 +332,8 @@ test('重复虚构编号只纠正一次，失败回执落盘且没有任何已�
 })
 
 test('新模型放不下原计划时只拆后续时段，保留早期证据编号与完整原话', async () => {
-  const texts = originals.map(line => line + 'x'.repeat(6000))
+  // 给新版方法和累积旧卡留足空间，使单条能完整送阅、两条需要拆段。
+  const texts = originals.map(line => line + 'x'.repeat(2600))
   const f = await setup(texts, { replacementWindow: 8000 })
   const first = f.options()
   const controller = new AbortController()

@@ -326,7 +326,8 @@ export function parseReport(
   const usedCitations = new Set<string>()
   if (citationIds.size !== citations.length) return invalidOutput()
   const parseSection = (value: unknown): InsightParagraph[] => array(value, 100, item => {
-    const content = array(object(item).content, 100, (inline): InsightInline => {
+    const paragraph = object(item)
+    const content = array(paragraph.content, 100, (inline): InsightInline => {
       const part = object(inline)
       const text = string(part.text, 12000)
       if (part.citationId === undefined) return { text }
@@ -336,12 +337,13 @@ export function parseReport(
       return { text, citationId }
     })
     if (!content.length) return invalidOutput()
-    return { content }
+    return { ...(paragraph.heading !== undefined && { heading: string(paragraph.heading, 200) }), content }
   })
   const aboutYou = parseSection(body.aboutYou)
   const relationship = parseSection(body.relationship)
   if (body.safetyLead !== undefined && typeof body.safetyLead !== 'boolean') return invalidOutput()
-  if (body.safetyLead && !aboutYou.length) return invalidOutput()
+  if (body.safetyLead && (!aboutYou.length || body.safetyNotice !== undefined)) return invalidOutput()
+  const safetyNotice = body.safetyNotice === undefined ? undefined : string(body.safetyNotice, 1000)
   if (usedCitations.size !== citationIds.size) return invalidOutput()
   if (checks === null && (!aboutYou.length || !relationship.length || !usedCitations.size)) return invalidOutput()
   const findings = (checks ?? []).flatMap(check => check.finding ? [check.finding] : [])
@@ -353,6 +355,9 @@ export function parseReport(
     const dimension = dimensionKeys.find(key => key === judgment.dimension)
     const direction = judgment.direction
     if (!dimension || (direction !== null && (typeof direction !== 'string' || ![...dimension].includes(direction)))) return invalidOutput()
+    const confidence = judgment.confidence
+    if (confidence !== undefined && (confidence !== 'clear' && confidence !== 'mild' && confidence !== 'insufficient' ||
+        (confidence === 'insufficient') !== (direction === null))) return invalidOutput()
     const supportingIds = sourceIds(judgment.supportingIds, supports, checks !== null || direction !== null)
     const counterexampleIds = sourceIds(judgment.counterexampleIds, counterexamples)
     if ((supportingIds.length > 0 && !supportingIds.some(id => selfIds.has(id))) ||
@@ -375,7 +380,7 @@ export function parseReport(
       return phrases ? { ...ref, excerpts: phrases } : ref
     }
     return {
-      dimension, direction, text: string(judgment.text, 3000),
+      dimension, direction, ...(confidence !== undefined && { confidence }), text: string(judgment.text, 3000),
       supportingSources: supportingIds.map(source),
       counterexampleSources: counterexampleIds.map(source),
       alternativeExplanations: explanations(judgment.alternativeExplanations), limitations: explanations(judgment.limitations),
@@ -387,7 +392,8 @@ export function parseReport(
   }
   const limitations = body.limitations === undefined ? [] : explanations(body.limitations)
   if (checks?.some(check => check.state === 'inconclusive')) limitations.push('部分观察缺少新增依据，仍无法确认。')
-  return { format: INSIGHT_PROMPT_VERSION, ...(body.safetyLead && { safetyLead: true }), aboutYou, relationship, citations, limitations, judgments }
+  return { format: INSIGHT_PROMPT_VERSION, ...(safetyNotice !== undefined && { safetyNotice }), ...(body.safetyLead && { safetyLead: true }),
+    aboutYou, relationship, citations, limitations, judgments }
 }
 
 function appendNotes(existing: InsightNote[], added: InsightNote[]): InsightNote[] {

@@ -16,6 +16,25 @@ const card: InsightEvidenceCard = {
     revisedObservation: '本次由本人订位', messageIds: ['1', '11'] }], openThreads: [],
 }
 const parse = (data: unknown) => parseInsightEvidenceCard(JSON.stringify(data), 1, messages, new Set(['1']))
+const eventQuote = { messageId: '11', text: '我来订位' }
+
+test('逐字事件引文可跨事件复用，方向线索保留明确或温和的把握度', () => {
+  const event = { ...card.events[0], excerpts: [eventQuote, { messageId: '12', text: '时间发你' }] }
+  const signals = [
+    { ...card.selfSignals[0], confidenceHint: 'clear' }, { ...card.selfSignals[0], confidenceHint: 'mild' },
+    { ...card.selfSignals[0], directionHint: null, confidenceHint: null },
+  ]
+  expect(parse({ ...card, events: [event, event], selfSignals: signals })).toMatchObject({ events: [event, event], selfSignals: signals })
+})
+
+test('事件引文在内容处理前、后均须与来源逐字一致', () => {
+  const withQuote = (text: string) => ({ ...card, events: [{ ...card.events[0], excerpts: [{ ...eventQuote, text }] }] })
+  const parsePrepared = (input: string, output: string) => parseInsightEvidenceCard(JSON.stringify(withQuote(input)), 1,
+    messages, new Set(['1']), () => withQuote(output))
+  for (const [input, output] of [['这次订位', '我来订位'], ['我来订位', '这次订位']]) {
+    expect(() => parsePrepared(input, output)).toThrowError(expect.objectContaining({ code: 'INVALID_EVIDENCE' }))
+  }
+})
 
 test('证据卡保留逐字引文和有来源的跨期修正，空的可选列表可省略', () => {
   expect(parse(card)).toEqual(card)
@@ -36,6 +55,8 @@ test('无信号时段可交空卡，旧卡的占位说明、摘录和未决问�
 
 test.each([
   ['事件引用旧段', { events: [{ ...card.events[0], messageIds: ['1'] }] }],
+  ['事件引文属于其他消息', { events: [{ ...card.events[0], messageIds: ['12'], excerpts: [eventQuote] }] }],
+  ['同一事件重复引用同一消息的相同原话', { events: [{ ...card.events[0], excerpts: [eventQuote, eventQuote] }] }],
   ['观察引用范围外原话', { selfSignals: [{ ...card.selfSignals[0], counterexampleIds: ['22'] }] }],
   ['风险事实没有引用', { riskSignals: [{ fact: '威胁', messageIds: [] }] }],
   ['待核实问题引用旧段', { openThreads: [{ text: '待核实', messageIds: ['1'] }] }],
@@ -53,6 +74,9 @@ test.each([
 
 test.each([
   { advice: '建议' }, { events: null }, { selfSignals: [{ ...card.selfSignals[0], directionHint: 'I' }] },
+  { events: [{ ...card.events[0], excerpts: [{ ...eventQuote, text: ' ' }] }] },
+  { selfSignals: [{ ...card.selfSignals[0], confidenceHint: 'other' }] },
+  { selfSignals: [{ ...card.selfSignals[0], directionHint: null, confidenceHint: 'mild' }] },
   { revisions: [{ ...card.revisions[0], kind: 'guess' }] }, { riskSignals: null }, { openThreads: [{}] },
 ])('退回含无效字段或格式错误的证据卡 %#', changes => {
   expect(() => parse({ ...card, ...changes })).toThrowError(expect.objectContaining({ code: 'INVALID_INSIGHT_OUTPUT' }))

@@ -27,7 +27,7 @@ export function currentOverviewContributions(tasks: readonly AnalysisTask[]): Ov
   }
   const valid = [...unique.values()].filter(task => task.valid && task.state === 'completed' && task.report)
   const relations = new Map<string, OverviewContribution & {
-    directions: Record<keyof InsightDimensions, Set<string | null>>
+    directions: Record<keyof InsightDimensions, Set<string>>
   }>()
   function relation(conversationId: string, taskId: string) {
     let entry = relations.get(conversationId)
@@ -44,7 +44,7 @@ export function currentOverviewContributions(tasks: readonly AnalysisTask[]): Ov
     for (const judgment of task.report?.judgments ?? []) {
       if (!judgment.supportingSources.length && (judgment.direction !== null || !judgment.counterexampleSources.length)) continue
       const entry = relation(task.conversationId, task.id), axis = judgment.dimension
-      entry.directions[axis].add(judgment.direction)
+      if (judgment.direction !== null) entry.directions[axis].add(judgment.direction)
       for (const source of [...judgment.supportingSources, ...judgment.counterexampleSources]) {
         if (!entry.evidence[axis].some(existing => existing.messageId === source.messageId && existing.revision === source.revision)) {
           entry.evidence[axis].push({ ...source, conversationId: task.conversationId })
@@ -54,9 +54,9 @@ export function currentOverviewContributions(tasks: readonly AnalysisTask[]): Ov
   }
   return [...relations.values()].map(({ directions, ...entry }) => {
     for (const axis of dimensionKeys) {
-      // 互相矛盾或明确不确定的判断不能被重复分析的次数覆盖。
-      const direction = directions[axis].size === 1 ? [...directions[axis]][0] : null
-      Object.assign(entry.dimensions, { [axis]: direction ?? null })
+      // 同一会话的相反倾向不能按报告数量表决。
+      const letters = directions[axis]
+      if (letters.size === 1) Object.assign(entry.dimensions, { [axis]: [...letters][0] })
     }
     entry.sourceTaskIds.sort((left, right) => BigInt(left) < BigInt(right) ? -1 : BigInt(left) > BigInt(right) ? 1 : 0)
     entry.taskId = entry.sourceTaskIds[0]
