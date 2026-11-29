@@ -9,6 +9,7 @@ function readerObservations(report: InsightReport) {
     relationship: paragraphs(report.relationship),
     ...(report.limitations?.length && { limitations: report.limitations }),
     ...(report.safetyLead && { safetyLead: true }),
+    ...(report.safetyNotice && { safetyNotice: report.safetyNotice }),
   }
 }
 
@@ -26,8 +27,8 @@ export function fitDialogueInstructions(snapshot: MethodologySnapshot, editable:
   if (!profile || full.tokens <= budget) return full
   // 阅读页定位引文用的修订标识无需参与对话，仍一并保留报告的解释和局限。
   const sections = readerObservations(profile)
-  const judgments = profile.judgments?.map(({ dimension, direction, text, alternativeExplanations, limitations }) =>
-    ({ dimension, direction, text, alternativeExplanations, limitations }))
+  const judgments = profile.judgments?.map(({ dimension, direction, confidence, text, alternativeExplanations, limitations }) =>
+    ({ dimension, direction, confidence, text, alternativeExplanations, limitations }))
   const observations = withReport({ ...sections, judgments })
   if (observations.tokens <= budget) return observations
   const narrative = withReport({ ...sections, partial: true })

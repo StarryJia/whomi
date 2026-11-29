@@ -31,7 +31,7 @@ function excerpt(item: unknown) {
 
 export function parseInsightEvidenceCard(
   rawText: string, segmentIndex: number, currentSources: readonly InsightSourceMessage[], earlierIds: ReadonlySet<string>,
-  prepare?: (card: InsightEvidenceCard) => InsightEvidenceCard,
+  prepare?: (card: InsightEvidenceCard) => InsightEvidenceCard, originals = currentSources,
 ): InsightEvidenceCard {
   let value: unknown
   try { value = JSON.parse(rawText) } catch { return invalidOutput() }
@@ -104,11 +104,13 @@ export function parseInsightEvidenceCard(
         excerpts.push(quote)
       }
     }
-    verifyInsightExcerpts(currentSources, excerpts.map(({ messageId, text }) => {
+    const references = excerpts.map(({ messageId, text }) => {
       const source = sources.get(messageId)
       if (!source) invalidEvidence()
       return { messageId, revision: source.revision, excerpts: [text] }
-    }))
+    })
+    verifyInsightExcerpts(currentSources, references)
+    if (originals !== currentSources) verifyInsightExcerpts(originals, references)
   }
   verify(card)
   if (!prepare) return card

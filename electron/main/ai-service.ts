@@ -318,15 +318,20 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       elapsedSamples.set(id, elapsedSample)
       publish({ kind: 'analysis', snapshot: running })
       const scopedIds = new Set(initial.snapshot.sources.map(source => source.messageId))
-      const read = async (messageIds: readonly string[], excerpts?: readonly InsightJudgmentSource[]) => {
-        const sources = await storage<InsightSourceMessage[]>('readInsightSources', { taskId: id, messageIds })
-        if (excerpts?.length) verifyInsightExcerpts(sources, excerpts)
-        return sources.map(({ memberId, ...source }) => {
+      const readSegment = async (messageIds: readonly string[]) => {
+        const originals = await storage<InsightSourceMessage[]>('readInsightSources', { taskId: id, messageIds })
+        const sources = originals.map(({ memberId, ...source }) => {
           const protectedSource = processor.prepare([{ ...source, memberId, kind: 'text' }])[0]
           const reply = source.replyToMessageId
           return { ...source, text: protectedSource?.text ?? '', senderName: protectedSource?.senderName ?? '',
             replyToMessageId: reply !== null && scopedIds.has(reply) ? reply : null }
         })
+        return { originals, sources }
+      }
+      const read = async (messageIds: readonly string[], excerpts?: readonly InsightJudgmentSource[]) => {
+        const { originals, sources } = await readSegment(messageIds)
+        if (excerpts?.length) verifyInsightExcerpts(originals, excerpts)
+        return sources
       }
       async function saveElapsed(elapsedMs: number, sampledAtMs: number) {
         const snapshot = await storage<AnalysisTask>('saveInsightElapsed', id, elapsedMs)
@@ -363,7 +368,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         }
         if (checkpoint?.version === 'segmented-insight-v1' || (segments && segments.length > 1)) {
           if (!initial.methodology || !segments) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
-          return generateSegmentedInsight({ ...common, methodology: initial.methodology, editablePrompt, segments,
+          return generateSegmentedInsight({ ...common, methodology: initial.methodology, editablePrompt, segments, readSegment,
             checkpoint: checkpoint?.version === 'segmented-insight-v1' ? checkpoint : null,
             listCards: () => storage<InsightEvidenceCardRecord[]>('listInsightEvidenceCards', id) })
         }

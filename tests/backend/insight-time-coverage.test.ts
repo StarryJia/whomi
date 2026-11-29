@@ -2,7 +2,8 @@ import { expect, test } from 'vitest'
 import type { InsightReport, InsightSnapshot } from '../../src/shared/conversation-insights'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import type { InsightEvidenceCard } from '../../electron/data/ai/insight-evidence-card'
-import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
+import { createMethodologySnapshot, parseMethodologySnapshot } from '../../electron/data/ai/methodology'
+import legacySnapshots from './fixtures/personalysis-0.2.0.json'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import type { InsightSegmentPlan } from '../../electron/main/insight-segmentation'
 import { analyzeInsightTimeCoverage } from '../../electron/main/insight-time-coverage'
@@ -61,14 +62,21 @@ test('单段至少五十条且全部引用都在后 40% 才要求回查', () => 
   expect(analyzeInsightTimeCoverage(snapshot(50), report()).needsCorrection).toBe(false)
 })
 
-test.each(['both', 'paragraphs'])('一次修复列出缺引段落，同时处理早期覆盖，仍有缺引时保留完整成稿（%s）', async mode => {
-  const snap = snapshot(mode === 'both' ? 50 : 10), last = snap.sources.at(-1)!.messageId
+test.each([
+  { legacy: false, lateOnly: false }, { legacy: false, lateOnly: true },
+  { legacy: true, lateOnly: false }, { legacy: true, lateOnly: true },
+])('按冻结版本处理段落缺引，保留早期覆盖检查（旧版=$legacy，只引末段=$lateOnly）', async ({ legacy, lateOnly }) => {
+  const snap = snapshot(lateOnly ? 50 : 10), last = snap.sources.at(-1)!.messageId
   const paragraph = { content: [{ text: '商定时间。' }] }
   const aboutYou = [{ content: [{ text: '确认', citationId: 'c' }] }, paragraph]
   const citations = [{ id: 'c', fragments: [{ messageIds: [last] }] }]
-  const text = JSON.stringify({ aboutYou, relationship: [paragraph], citations, judgments: sampleJudgments() })
+  const judgments = sampleJudgments()
+  const text = JSON.stringify({ aboutYou, relationship: [paragraph], citations,
+    judgments: legacy ? judgments.map(({ confidence, ...row }) => row) : judgments })
+  const methodology = legacy ? parseMethodologySnapshot(JSON.stringify({ schemaVersion: legacySnapshots.schemaVersion,
+    methodology: legacySnapshots.methodology, ...legacySnapshots.insight }), 'insight') : createMethodologySnapshot('insight')
   const prompts: string[] = []
-  const result = await generatePiInsight({ snapshot: snap, conversationId: '9', thinkingLevel: undefined, prompts: defaultInsightPrompts,
+  const result = await generatePiInsight({ snapshot: snap, conversationId: '9', thinkingLevel: undefined, methodology, editablePrompt: '',
     model: { id: 'm', model: 'local', label: '模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false,
       version: 1, contextWindow: 16000, maxTokens: 800 },
     processing: defaultProcessing, signal: new AbortController().signal, operation: aiOperation(undefined, 'insight', 'generate'),
@@ -79,11 +87,11 @@ test.each(['both', 'paragraphs'])('一次修复列出缺引段落，同时处理
       expect(prompts.length).toBeLessThanOrEqual(2)
       return { text, checkpoint: 'done', usage: {} }
     } })
-  expect(prompts).toHaveLength(2)
-  if (mode === 'both') expect(prompts[1]).toContain('前 60%')
-  else expect(prompts[1]).not.toContain('前 60%')
-  expect(prompts[1]).toContain('aboutYou 第 2 段')
-  expect(prompts[1]).toContain('relationship 第 1 段')
-  expect(prompts[1]).toContain('连续原话或具体事件短语')
+  expect(prompts).toHaveLength(legacy && !lateOnly ? 1 : 2)
+  const correction = prompts[1] ?? ''
+  expect(correction.includes('前 60%')).toBe(lateOnly)
+  for (const term of ['aboutYou 第 2 段', 'relationship 第 1 段', '连续原话或具体事件短语']) {
+    expect(correction.includes(term)).toBe(!legacy)
+  }
   expect(result).toMatchObject({ aboutYou, relationship: [paragraph] })
 })

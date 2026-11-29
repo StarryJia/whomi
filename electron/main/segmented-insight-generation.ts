@@ -18,6 +18,7 @@ export type SegmentedInsightCheckpoint = Omit<PiInsightCheckpoint, 'version'> & 
   version: 'segmented-insight-v1'
   segments: readonly InsightSegmentPlan[]
   fragment?: { messageId: string; offset: number; length: number; data: InsightEvidenceCard }
+  legacyExcerptSegments?: number[]
 }
 
 type Options = Omit<PiInsightOptions, 'checkpoint' | 'save' | 'synthesis' | 'segments' | 'prompts'> & {
@@ -25,6 +26,7 @@ type Options = Omit<PiInsightOptions, 'checkpoint' | 'save' | 'synthesis' | 'seg
   editablePrompt: string
   segments: readonly InsightSegmentPlan[]
   checkpoint: SegmentedInsightCheckpoint | null
+  readSegment(ids: readonly string[]): Promise<{ originals: InsightSourceMessage[]; sources: InsightSourceMessage[] }>
   listCards(): Promise<InsightEvidenceCardRecord[]>
   save(state: SegmentedInsightCheckpoint, receipt?: InsightReceipt, card?: InsightEvidenceCardRecord): Promise<void>
 }
@@ -45,18 +47,49 @@ function segmentInstructionTokens(methodology: MethodologySnapshot, editableProm
 export function methodologySegmentBudget(maxInputTokens: number, methodology: MethodologySnapshot, editablePrompt: string, promptHeader = '', estimatedTotalTokens?: number) {
   const instructionTokens = segmentInstructionTokens(methodology, editablePrompt)
   const planned = insightSegmentTokenBudget(maxInputTokens, instructionTokens, estimatedTotalTokens)
-  return promptHeader ? Math.min(planned, remainingTranscriptTokens(maxInputTokens, instructionTokens, promptHeader)) : planned
+  return promptHeader ? Math.min(planned, maxInputTokens - segmentPromptTokens(instructionTokens, promptHeader)) : planned
 }
 
-function remainingTranscriptTokens(maxInputTokens: number, instructionTokens: number, header: string) {
+function segmentPromptTokens(instructionTokens: number, header: string) {
   // 保留请求封装和一次格式修正所需的空间。
-  return maxInputTokens - instructionTokens - estimateTranscriptTokens(JSON.stringify(header)) - 128
+  return instructionTokens + estimateTranscriptTokens(JSON.stringify(header)) + 128
 }
 
 const invalidCheckpoint = () => new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
 
 function evidenceCardLine({ segmentIndex, data }: InsightEvidenceCardRecord) {
   return JSON.stringify({ segmentIndex, ...data }) + '\n'
+}
+
+function retainVerbatimExcerpts(card: InsightEvidenceCard, sources: InsightSourceMessage[], originals: InsightSourceMessage[]) {
+  const visible = new Map(sources.map(source => [source.id, source.text]))
+  const original = new Map(originals.map(source => [source.id, source.text]))
+  let changed = false
+  for (const item of [...card.events, ...card.selfSignals]) {
+    if (!item.excerpts?.length) continue
+    const kept = item.excerpts.filter(({ messageId, text }) => visible.get(messageId)?.includes(text) && original.get(messageId)?.includes(text))
+    if (kept.length !== item.excerpts.length) {
+      item.excerpts = kept
+      changed = true
+    }
+  }
+  return changed
+}
+
+async function restoreCardExcerpts(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
+  // 旧卡不可变，续跑只需重查曾含失真摘录的卡片。
+  const previous = state.legacyExcerptSegments && new Set(state.legacyExcerptSegments)
+  const changed = []
+  for (const { segmentIndex, data } of cards) {
+    if (previous && !previous.has(segmentIndex)) continue
+    const ids = [...new Set([...data.events, ...data.selfSignals].flatMap(item => item.excerpts?.map(quote => quote.messageId) ?? []))]
+    if (!ids.length) continue
+    options.signal.throwIfAborted()
+    const { sources, originals } = await options.readSegment(ids)
+    if (retainVerbatimExcerpts(data, sources, originals)) changed.push(segmentIndex)
+  }
+  if (!previous && changed.length) state.checkpoint = null
+  state.legacyExcerptSegments = changed
 }
 
 function checkProgress(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
@@ -86,7 +119,7 @@ function checkProgress(options: Options, state: SegmentedInsightCheckpoint, card
 }
 
 async function extractCard(options: Options, state: SegmentedInsightCheckpoint, segment: InsightSegmentPlan,
-  sources: InsightSourceMessage[], earlierIds: ReadonlySet<string>, header: string) {
+  sources: InsightSourceMessage[], originals: InsightSourceMessage[], earlierIds: ReadonlySet<string>, header: string) {
   const { signal, operation } = options
   const { capacity, protection } = state.workload!
   const model = { ...options.model, maxInputTokens: capacity.maxInputTokens, contextWindow: capacity.contextWindow, maxTokens: capacity.maxTokens }
@@ -149,7 +182,7 @@ async function extractCard(options: Options, state: SegmentedInsightCheckpoint, 
       signal.throwIfAborted()
       if (!receipt) throw invalidCheckpoint()
       if (result.stopReason === 'length') throw insightRequestError('MODEL_OUTPUT_LIMIT')
-      const data = parseInsightEvidenceCard(result.text, segment.index, sources, earlierIds, protect)
+      const data = parseInsightEvidenceCard(result.text, segment.index, sources, earlierIds, protect, originals)
       return { data, receipt }
     } catch (error) {
       // 无效回稿和暂停仍可能产生费用，但不能推进这段原文的覆盖。
@@ -171,7 +204,7 @@ async function extractCard(options: Options, state: SegmentedInsightCheckpoint, 
 }
 
 async function extractMessageFragments(options: Options, state: SegmentedInsightCheckpoint, segment: InsightSegmentPlan,
-  source: InsightSourceMessage, earlierIds: ReadonlySet<string>, header: string, budget: number) {
+  source: InsightSourceMessage, original: InsightSourceMessage, earlierIds: ReadonlySet<string>, header: string, budget: number) {
   const length = source.text.length
   let start = state.fragment?.offset ?? 0
   let data = state.fragment?.data
@@ -179,7 +212,9 @@ async function extractMessageFragments(options: Options, state: SegmentedInsight
     if (state.fragment.length !== length || (/^[\uDC00-\uDFFF]/.test(source.text.slice(start, start + 1)) &&
         /[\uD800-\uDBFF]$/.test(source.text.slice(start - 1, start)))) throw invalidCheckpoint()
     try {
-      parseInsightEvidenceCard(JSON.stringify(data), segment.index, [{ ...source, text: source.text.slice(0, start) }], earlierIds)
+      const prefix = [{ ...source, text: source.text.slice(0, start) }]
+      data = parseInsightEvidenceCard(JSON.stringify(data), segment.index, prefix, earlierIds)
+      retainVerbatimExcerpts(data, prefix, [original])
     } catch (error) {
       if (error instanceof BoundaryError) throw invalidCheckpoint()
       throw error
@@ -195,7 +230,7 @@ async function extractMessageFragments(options: Options, state: SegmentedInsight
       return estimateTranscriptTokens(measuredTranscriptBytes([measured], options.snapshot.timezone, true)) <= budget
     })
     if (end <= start) throw new BoundaryError('MODEL_CONTEXT_LIMIT', '当前模型放不下一段原文，请选择输入容量更大的模型后继续。')
-    const part = await extractCard(options, state, segment, [fragment(end)], earlierIds, header)
+    const part = await extractCard(options, state, segment, [fragment(end)], [original], earlierIds, header)
     // 单条消息的各片段引用同一编号和时段，保留每片独立核实过的证据。
     data = data ? {
       period: data.period,
@@ -222,6 +257,7 @@ export async function generateSegmentedInsight(options: Options) {
     requests: 0, input: 0, output: 0, stalled: 0 }
   const cards = await options.listCards()
   checkProgress(options, state, cards)
+  if (!state.report) await restoreCardExcerpts(options, state, cards)
   const refreshTrace = () => options.trace?.({ pipeline: state.version, taskId: state.taskId, timezone: snapshot.timezone,
     segments: state.segments, evidenceCards: cards, totalMessages: snapshot.sources.length,
     timeCoverage: state.timeCoverage ?? { initial: null, correctionTriggered: false, final: null } })
@@ -239,7 +275,9 @@ export async function generateSegmentedInsight(options: Options) {
   await options.save(state)
   await refreshTrace()
   const earlierIds = new Set(state.coverage.coveredMessageIds)
+  const { estimateTextTokens } = await import('@earendil-works/pi-ai/utils/estimate')
   const instructionTokens = segmentInstructionTokens(options.methodology, options.editablePrompt)
+  const piInstructionTokens = estimateTextTokens(segmentEvidenceSystemPrompt(options.methodology, options.editablePrompt))
   let cardPrefix = '阶段证据卡\npriorEvidenceCards (JSONL):\n' + cards.map(evidenceCardLine).join('')
   while (cards.length < state.segments.length) {
     signal.throwIfAborted()
@@ -248,12 +286,19 @@ export async function generateSegmentedInsight(options: Options) {
     const planTotal = state.segments.reduce((sum, item) => sum + item.estimatedTokens, 0)
     // 分段内的发言人简称可能缩小合计词元，保留原计划段大小作为自适应目标的下限。
     const estimatedTotalTokens = Math.max(planTotal, segment.estimatedTokens * adaptiveSegmentThreshold)
-    const maxInputTokens = state.workload.capacity.maxInputTokens
-    const available = remainingTranscriptTokens(maxInputTokens, instructionTokens, header)
+    const { maxInputTokens, contextWindow, maxTokens } = state.workload.capacity
+    const occupied = segmentPromptTokens(instructionTokens, header)
+    // Pi 的 clampMaxTokensToContext 在发送前另留 4096 词元；两种估算都需容纳原文与证据卡。
+    const piRemaining = contextWindow - 4096 - piInstructionTokens - estimateTextTokens(header)
+    // 固定提示已触及 Pi 的软预留时，缩减原文也腾不出这部分额度，仍按实际模型窗口判断。
+    const remaining = Math.max(0, Math.min(contextWindow - occupied, piRemaining > 0 ? piRemaining : Infinity))
+    const outputReserve = Math.min(maxTokens, Math.ceil(remaining / 2))
+    const available = Math.min(maxInputTokens - occupied, remaining - outputReserve)
     const budget = Math.min(insightSegmentTokenBudget(maxInputTokens, instructionTokens, estimatedTotalTokens), available)
     if (budget <= 0) throw new BoundaryError('MODEL_CONTEXT_LIMIT', '当前模型放不下方法和已存证据卡，请选择输入容量更大的模型后继续。')
     let ids = snapshot.sources.slice(segment.startIndex, segment.endIndex + 1).map(source => source.messageId)
-    let sources = await options.read(ids)
+    const batch = await options.readSegment(ids)
+    let sources = batch.sources
     if (sources.length !== ids.length || sources.some((source, index) => source.id !== ids[index] ||
         source.revision !== snapshot.sources[segment.startIndex + index].revision)) {
       throw new BoundaryError('INVALID_EVIDENCE', '原文已变化，请重新选择范围开始洞察。')
@@ -274,8 +319,8 @@ export async function generateSegmentedInsight(options: Options) {
     // 单条消息及其片段已有完整卡片前缀，按实际剩余容量取原文，避免过小片段产生过多证据。
     const needsFragment = segment.messageCount === 1 && (state.fragment || requestTokens > available)
     const { data, receipt } = needsFragment
-      ? await extractMessageFragments(options, state, segment, sources[0], earlierIds, header, Math.min(available, segmentTokenCap(estimatedTotalTokens)))
-      : await extractCard(options, state, segment, sources, earlierIds, header)
+      ? await extractMessageFragments(options, state, segment, sources[0], batch.originals[0], earlierIds, header, Math.min(available, segmentTokenCap(estimatedTotalTokens)))
+      : await extractCard(options, state, segment, sources, batch.originals, earlierIds, header)
     const { index: segmentIndex, startMessageId, endMessageId, startTimeMs, endTimeMs } = segment
     const card = { segmentIndex, startMessageId, endMessageId, startTimeMs, endTimeMs, data }
     state.coverage = { coveredMessageIds: [...state.coverage.coveredMessageIds, ...ids], partial: {} }
