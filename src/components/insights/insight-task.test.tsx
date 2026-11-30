@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { AnalysisTask } from '../../shared/ai-contract'
@@ -48,17 +48,39 @@ it('长错误默认三行，展开收起保留换行，复制完整正文并可�
   } finally { copy.mockRestore(); vi.unstubAllGlobals() }
 })
 
-it('窄窗口中短句换成四行时可展开，变宽后移除展开操作', () => {
+it('长错误在三行内显示完整时只需复制，无需展开', async () => {
+  const text = '模型服务拒绝了本次参数。'.repeat(18)
+  const user = userEvent.setup()
+  render(<ExceptionNoticeProvider><InsightFailureNotice task={{ ...failedTask, error: text }} /></ExceptionNoticeProvider>)
+  const body = screen.getByText(text)
+  Object.defineProperties(body, { clientHeight: { value: 63 }, scrollHeight: { value: 63 } })
+  fireEvent.resize(window)
+  expect(screen.queryByRole('button', { name: '展开全文' })).toBeNull()
+  await user.click(screen.getByRole('button', { name: '复制错误' }))
+  expect(await navigator.clipboard.readText()).toBe(text)
+})
+
+it.each(['21px', 'normal'])('短句在窄窗口换成四行时可展开，变宽后恢复折叠（行高 %s）', lineHeight => {
   const text = 'Request could not be validated for the configured reasoning level.'
   render(<ExceptionNoticeProvider><InsightFailureNotice task={{ ...failedTask, error: text }} /></ExceptionNoticeProvider>)
   const body = screen.getByText(text)
-  Object.defineProperty(body, 'clientHeight', { configurable: true, value: 63 })
-  Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 84 })
-  act(() => { window.dispatchEvent(new Event('resize')) })
-  expect(screen.getByRole('button', { name: '展开全文' })).toHaveAttribute('aria-expanded', 'false')
-  Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 42 })
-  act(() => { window.dispatchEvent(new Event('resize')) })
+  body.style.lineHeight = lineHeight
+  let fullHeight = 63
+  Object.defineProperties(body, {
+    clientHeight: { get: () => body.dataset.expanded === 'true' ? fullHeight : Math.min(fullHeight, 63) },
+    scrollHeight: { get: () => fullHeight },
+  })
+  fireEvent.resize(window)
   expect(screen.queryByRole('button', { name: '展开全文' })).toBeNull()
+  fullHeight = 84
+  fireEvent.resize(window)
+  expect(screen.getByRole('button', { name: '展开全文' })).toHaveAttribute('aria-expanded', 'false')
+  fireEvent.click(screen.getByRole('button', { name: '展开全文' }))
+  expect(screen.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true')
+  fullHeight = 63
+  fireEvent.resize(window)
+  expect(screen.queryByRole('button', { name: /展开全文|收起/ })).toBeNull()
+  expect(body).toHaveAttribute('data-expanded', 'false')
 })
 
 it('保留服务商正文中的标记文字和换行，四行短文也可展开', () => {
