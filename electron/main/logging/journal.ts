@@ -8,8 +8,8 @@ import {
 import { sanitizeDiagnosticError, sanitizeLogData, serializeBoundedJsonlLine } from '../../../src/shared/log-sanitization'
 import { createLogExporter, pruneExports } from './exporter'
 import { JournalIndex } from './journal-index'
-import { checkedLogFile, ensureLogDirectory, JOURNAL_MAX_BYTES, listSegments, logPaths, openLogFile, PENDING_MAX_BYTES } from './paths'
-import { prunePending, replayPendingFiles, writePendingSync } from './pending'
+import { checkedLogFile, ensureLogDirectory, JOURNAL_MAX_BYTES, listSegments, logPaths, openLogFile } from './paths'
+import { prunePending, replayPendingBatches, writePendingSync } from './pending'
 import { readJournalLines } from './reader'
 import { createStackResolver } from './source-map'
 
@@ -28,9 +28,10 @@ type StartOperation = { sub: LogSubsystem; action: string; opId?: string; prevOp
 type Damage = { path: string; offset: number; bytes: number; lines: number; tail: boolean; missingBytes: number | null }
 
 export function createLogJournal(options: Options) {
-  const { installDirectory, appVersion, buildId } = options
+  const { appVersion, buildId } = options
   const bootId = options.bootId ?? randomUUID(), procInst = options.procInst ?? randomUUID()
-  const now = options.now ?? Date.now, paths = logPaths(installDirectory)
+  const now = options.now ?? Date.now, paths = logPaths(options.installDirectory)
+  const { installDirectory } = paths
   const maximum = options.maxTotalBytes ?? JOURNAL_MAX_BYTES
   const maxSegment = Math.min(options.maxSegmentBytes ?? 8 * mib, maximum)
   const target = options.targetTotalBytes ?? Math.floor(maximum * 7 / 8)
@@ -44,6 +45,7 @@ export function createLogJournal(options: Options) {
   const stackResolver = createStackResolver(options.appRoot)
   const bootBuilds = new Map<string, string>()
   const exporting = new Set<Promise<string>>()
+  const flushListeners = new Set<() => void>()
   const index = new JournalIndex()
   const started = new Map<string, number>(), stopped = new Set<string>(), reported = new Set<string>()
   let seq = 0, srcSeq = 0, activeBytes = 0, activeDay = '', headroom = 0
@@ -112,10 +114,15 @@ export function createLogJournal(options: Options) {
   function seal() {
     const activeStat = checkedLogFile(paths.active)
     let second = now()
-    const endOfDay = Date.parse(activeDay + 'T23:59:59.999Z')
-    // A long offline interval must not give an expired active journal another 30 days on disk.
-    if (endOfDay <= second - retention) second = Math.min(activeStat.mtimeMs, endOfDay)
+    const startOfDay = Date.parse(activeDay + 'T00:00:00.000Z'), endOfDay = startOfDay + day - 1
+    const delayed = endOfDay < second
+    // Retention follows the segment's UTC day even if the app reopens weeks later.
+    if (delayed) {
+      const mtime = activeStat.mtimeMs
+      second = mtime >= startOfDay && mtime <= endOfDay ? mtime : endOfDay
+    }
     const existing = listSegments(paths).map(path => basename(path))
+    let step = 1000
     while (true) {
       const stamp = new Date(second).toISOString().slice(0, 19).replaceAll(':', '') + 'Z'
       const prefix = 'whomi.' + stamp + '.'
@@ -123,7 +130,12 @@ export function createLogJournal(options: Options) {
       // Retention may have removed low ordinals while newer files from this same second survive.
       for (const name of existing) if (name.startsWith(prefix)) previous = Math.max(previous, Number(name.split('.')[2]))
       const ordinal = previous + 1
-      if (ordinal > 999) { second += 1000; continue }
+      if (ordinal > 999) {
+        if (delayed && second + step > endOfDay) step = -1000
+        second += step
+        if (delayed && second < startOfDay) throw Error('No available archive name on segment day')
+        continue
+      }
       const path = join(paths.root, prefix + String(ordinal).padStart(3, '0') + '.jsonl')
       const fd = openLogFile(paths.active, 'a')
       try {
@@ -162,8 +174,7 @@ export function createLogJournal(options: Options) {
     if (reachedCapacity && total > target && exportBytes) {
       total += pruneExports(paths, time, exportTtl, Math.max(0, target - (total - exportBytes)), preserveExport) - exportBytes
     }
-    // Independent emergency writers can fill the remaining spool allowance between appends.
-    headroom = maximum - total - Math.max(0, PENDING_MAX_BYTES - pendingBytes)
+    headroom = maximum - total
   }
 
   function prepare(input: Omit<LogInputRecord, 'err'> & { err?: unknown }, secrets?: readonly string[], version?: { appVersion: string; buildId: string }, alreadyMapped = false) {
@@ -287,9 +298,11 @@ export function createLogJournal(options: Options) {
           data: { file, offset: item.offset, damagedBytes: item.bytes, damagedLines: item.lines, missingBytes: item.missingBytes } })
       }
     }
-    replayPendingFiles(installDirectory, input => {
+    yield* replayPendingBatches(paths, input => {
       if (!sourcePersisted(input, true)) append(prepare(input), false, true)
       return true
+    }, (count, reasons) => {
+      internal({ sub: 'journal', event: 'journal.pending_corrupt', lvl: 'WARN', data: { count, reasons } })
     })
     const prior = [...started].filter(([id]) => id !== bootId).sort((a, b) => b[1] - a[1])[0]?.[0]
     if (prior && !stopped.has(prior) && !reported.has(prior)) {
@@ -402,7 +415,9 @@ export function createLogJournal(options: Options) {
     initialize()
     return index.recentErrors(limit)
   })
+  function flushLogSummaries() { for (const listener of flushListeners) listener() }
   function exportSlice(scope: 'boot' | 'operation', id: string) {
+    flushLogSummaries()
     const result = enqueue(() => {
       initialize()
       return scope === 'boot' ? exporter.exportBoot(id) : exporter.exportOperation(id)
@@ -417,6 +432,7 @@ export function createLogJournal(options: Options) {
   function shutdownSync() {
     if (closed) return
     clearInterval(cleanupTimer)
+    flushLogSummaries()
     drain(true)
     write(() => { reportRecovery(); internal({ sub: 'app', event: 'app.shutdown' }) })
     closed = true
@@ -443,7 +459,8 @@ export function createLogJournal(options: Options) {
       if (await openPath(path)) throw Error('无法打开日志目录。请检查目录是否可访问。')
       return path
     }),
-    flush: () => enqueue(() => { if (!closed) initialize() }),
+    onFlush(listener: () => void) { flushListeners.add(listener); return () => { flushListeners.delete(listener) } },
+    flush() { flushLogSummaries(); return enqueue(() => { if (!closed) initialize() }) },
     shutdownSync, async close() { shutdownSync(); await Promise.allSettled(exporting) },
   }
 }

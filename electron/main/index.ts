@@ -32,6 +32,7 @@ import type { ProcessingMember } from './message-processing'
 import { loadWindowState, rememberWindowState } from './window-state'
 import { createJournalImportDiagnostics } from './logging/import-diagnostics'
 import { createLogJournal } from './logging/journal'
+import { canonicalInstallDirectory } from './logging/paths'
 import { installMainFatalMonitor } from './logging/fatal-monitor'
 import { createJournalOperations, operationContext } from './logging/operations'
 import { captureFailure, type LogSink } from '../../src/shared/log-emitter'
@@ -64,7 +65,7 @@ let quitting = false
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
   const appVersion = app.getVersion().trim() || '0.0.0'
-  const installDirectory = app.isPackaged ? dirname(process.execPath) : testDirectory ?? app.getAppPath()
+  const installDirectory = canonicalInstallDirectory(app.isPackaged ? dirname(process.execPath) : testDirectory ?? app.getAppPath())
   let notifyWriteFailure: (() => void) | undefined
   let undeliveredWriteFailure = false
   const journal = createLogJournal({ installDirectory, appRoot: join(__dirname, '../..'), appVersion, buildId: __WHOMI_BUILD_ID__,

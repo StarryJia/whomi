@@ -56,6 +56,7 @@ export type LogInputRecord = {
 export type LogRecord = LogInputRecord & { v: typeof LOG_FORMAT_VERSION; seq: number; appVersion?: string; buildId?: string }
 const outcomes = ['running', 'success', 'failed', 'cancelled', 'interrupted', 'unknown'] as const
 export type LogOutcome = typeof outcomes[number]
+export type ExportBootInfo = { bootId: string; appVersion?: string; buildId?: string; firstTs: string; lastTs: string }
 export type ExportManifest = {
   v: typeof LOG_FORMAT_VERSION
   event: 'export.manifest'
@@ -63,9 +64,13 @@ export type ExportManifest = {
   opId?: string
   bootId?: string
   boots: string[]
+  bootInfo: ExportBootInfo[]
+  firstTs?: string
+  lastTs?: string
   outcome: LogOutcome
   complete: boolean
   missing: string[]
+  omitted?: { boots: number; bootInfo: number; missing: number }
   exportedAt: string
 }
 export type OperationRecordSummary = {
@@ -112,8 +117,8 @@ const inputFields = ['ts', 'monoMs', 'bootId', 'proc', 'procInst', 'pid', 'srcSe
 const recordFields = [...inputFields, 'v', 'seq', 'appVersion', 'buildId']
 
 // Bound work before JSON serialization, including cyclic structured-clone messages.
-function boundedTree(root: unknown) {
-  let remaining = 64 * 1024, nodes = 2048
+function boundedTree(root: unknown, maxBytes = 64 * 1024) {
+  let remaining = maxBytes, nodes = 2048
   function visit(value: unknown, depth: number, inData: boolean): boolean {
     if (--nodes < 0 || depth > 12 || remaining < 0) return false
     if (typeof value === 'string') {
@@ -141,7 +146,7 @@ function boundedTree(root: unknown) {
     }
     return true
   }
-  return visit(root, 0, false) && new TextEncoder().encode(JSON.stringify(root)).length <= 64 * 1024
+  return visit(root, 0, false) && new TextEncoder().encode(JSON.stringify(root)).length <= maxBytes
 }
 
 function validError(value: unknown, depth = 0): boolean {
@@ -175,8 +180,8 @@ function validEnvelope(value: Record<string, unknown>) {
     && (value.data === undefined || plain(value.data))
 }
 
-export function validateLogInput(value: unknown): value is LogInputRecord {
-  return plain(value) && boundedTree(value) && hasOnly(value, inputFields) && validEnvelope(value)
+export function validateLogInput(value: unknown, maxBytes = 64 * 1024): value is LogInputRecord {
+  return plain(value) && boundedTree(value, maxBytes) && hasOnly(value, inputFields) && validEnvelope(value)
 }
 
 export function validateDiagnosticError(value: unknown): value is DiagnosticError {

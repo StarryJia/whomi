@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, fsyncSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, fsyncSync, linkSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, rmdirSync, statSync, symlinkSync, unlinkSync, truncateSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, test, vi } from 'vitest'
@@ -11,13 +11,13 @@ import { sanitizeDiagnosticError } from '../../src/shared/log-sanitization'
 
 vi.mock('node:fs', async importOriginal => {
   const fs = await importOriginal<typeof import('node:fs')>()
-  return { ...fs, fsyncSync: vi.fn(fs.fsyncSync) }
+  return { ...fs, fsyncSync: vi.fn(fs.fsyncSync), readdirSync: vi.fn(fs.readdirSync) }
 })
 
 const fixtureRoots: string[] = []
 const epoch = Date.parse('2026-01-01T00:00:00.000Z')
 function journalFixture() {
-  const root = mkdtempSync(join(tmpdir(), 'whomi-journal-'))
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'whomi-journal-')))
   fixtureRoots.push(root)
   return root
 }
@@ -65,6 +65,50 @@ test('the 8 MiB pending sub-cap rejects excess crash writes and prunes oversized
   expect(prunePending(paths)).toBe(0)
 })
 
+test('a crash write stays unpublished until sync succeeds and cleans up a failed staging file', () => {
+  const root = journalFixture(), paths = logPaths(root)
+  let duringSync: string[] = []
+  vi.mocked(fsyncSync).mockImplementationOnce(() => {
+    duringSync = readdirSync(paths.pending)
+    throw Error('sync failed')
+  })
+  expect(writePendingSync(root, input(1, 'app.error'))).toBe(false)
+  expect(duringSync).toEqual([expect.stringMatching(/^\.pending-.*\.tmp$/)])
+  expect(readdirSync(paths.pending)).toEqual([])
+})
+
+test('pending replay removes confirmed damage, reports only counts and preserves fresh staging files', async () => {
+  const root = journalFixture(), paths = logPaths(root)
+  const original = input(1, 'process.exit', { proc: 'agent', sub: 'process' })
+  expect(writePendingSync(root, original)).toBe(true)
+  const name = readdirSync(paths.pending)[0]
+  const malformed = [
+    '', '{"private":"half line', Buffer.alloc(8 * 1024 ** 2), 'private invalid JSON\n',
+    Buffer.from([0xff, 10]), '{}\n', JSON.stringify({ ...original, proc: 'renderer' }) + '\n',
+  ]
+  for (const [i, contents] of malformed.entries()) {
+    writeFileSync(join(paths.pending, name.replace(/\d{16}(?=-)/, String(i + 2).padStart(16, '0'))), contents)
+  }
+  const stale = '.pending-00000000-0000-4000-8000-000000000001.tmp'
+  const fresh = '.pending-00000000-0000-4000-8000-000000000002.tmp'
+  for (const temp of [stale, fresh]) writeFileSync(join(paths.pending, temp), 'private incomplete bytes')
+  utimesSync(join(paths.pending, stale), 1, 1)
+  expect(writePendingSync(root, input(10, 'app.error'))).toBe(false)
+  const journal = createLogJournal({ installDirectory: root, bootId: 'recovery', appVersion: '1', buildId: 'build' })
+  await journal.close()
+  expect(readdirSync(paths.pending)).toEqual([fresh])
+  const { manifest, records } = exportContents(await journal.exportBoot('recovery'))
+  expect(manifest.complete).toBe(false)
+  expect(manifest.missing).toContain('journal.pending_corrupt')
+  expect(records.filter(record => record.event === 'journal.pending_corrupt')).toMatchObject([{
+    lvl: 'WARN', data: { count: 8, reasons: { empty: 1, unterminated: 1, oversized: 1, invalidJson: 1,
+      invalidUtf8: 1, invalidRecord: 1, renderer: 1, staleTemporary: 1 } },
+  }])
+  expect(readFileSync(paths.active, 'utf8')).not.toContain('private')
+  expect(exportContents(await journal.exportBoot('boot-a')).records).toContainEqual(expect.objectContaining(original))
+  expect(writePendingSync(root, input(10, 'app.error'))).toBe(true)
+})
+
 test('a disconnected process observes the total journal capacity even with an empty spool', () => {
   const root = journalFixture(), paths = logPaths(root)
   ensureLogDirectory(paths.root)
@@ -93,6 +137,84 @@ test('safe log paths reject redirected parents, linked files and traversal expor
   expect(readFileSync(outside, 'utf8')).toBe('private')
 })
 
+test('a junction at the install directory reports a write failure and rejects exports without touching its target', async () => {
+  const target = journalFixture(), alias = join(journalFixture(), 'alias')
+  symlinkSync(target, alias, 'junction')
+  const paths = logPaths(alias)
+  expect(paths.installDirectory).toBe(alias)
+  expect(paths.root).toBe(join(alias, 'logs'))
+  expect(() => ensureLogDirectory(paths.root)).toThrow('Invalid log directory')
+  expect(writePendingSync(alias, input(1, 'process.exit', { proc: 'data', sub: 'process' }))).toBe(false)
+  const exporter = createLogExporter(alias)
+  await expect(exporter.exportBoot('boot-a')).rejects.toThrow('Invalid log directory')
+  await expect(exporter.exportOperation('op-a')).rejects.toThrow('Invalid log directory')
+
+  const onWriteFailure = vi.fn()
+  const journal = createLogJournal({ installDirectory: alias, appVersion: '1', buildId: 'build', onWriteFailure })
+  try {
+    expect(await journal.log({ sub: 'app', event: 'app.ready' })).toBe(false)
+    expect(onWriteFailure).toHaveBeenCalledTimes(1)
+    expect(onWriteFailure).toHaveBeenCalledWith('无法写入日志。请检查安装目录的写入权限和磁盘空间。')
+  } finally { await journal.close() }
+  expect(readdirSync(target)).toEqual([])
+})
+
+test.each(['missing', 'file'])('logging recovers when a %s install path becomes a directory', async state => {
+  const directory = join(journalFixture(), 'install'), onWriteFailure = vi.fn()
+  if (state === 'file') writeFileSync(directory, 'original')
+  const journal = createLogJournal({ installDirectory: directory, appVersion: '1', buildId: 'build', onWriteFailure })
+  try {
+    const write = () => journal.log({ sub: 'app', event: 'app.ready' })
+    expect(await write()).toBe(false)
+    expect(onWriteFailure).toHaveBeenCalledTimes(1)
+    if (state === 'file') {
+      expect(readFileSync(directory, 'utf8')).toBe('original')
+      unlinkSync(directory)
+    }
+    mkdirSync(directory)
+    expect(await write()).toBe(true)
+  } finally { await journal.close() }
+})
+
+test('an aliased ancestor supports journal writes, pending replay and export while redirected leaves are rejected', async () => {
+  const parent = journalFixture(), alias = join(journalFixture(), 'alias')
+  const directory = join(parent, 'install'), aliased = join(alias, 'install')
+  mkdirSync(directory)
+  symlinkSync(parent, alias, 'junction')
+  expect(logPaths(aliased).installDirectory).toBe(directory)
+  expect(logPaths(aliased)).toEqual(logPaths(directory))
+  const spooled = input(1, 'process.exit', { sub: 'process', proc: 'data' })
+  expect(writePendingSync(aliased, spooled)).toBe(true)
+  const journal = createLogJournal({ installDirectory: aliased, bootId: spooled.bootId, appVersion: '1', buildId: 'build' })
+  const replacement = journalFixture()
+  mkdirSync(join(replacement, 'install'))
+  renameSync(alias, alias + '-original')
+  symlinkSync(replacement, alias, 'junction')
+  expect(await journal.log({ sub: 'app', event: 'app.ready' })).toBe(true)
+  await journal.close()
+  const slice = exportContents(await journal.exportBoot(spooled.bootId))
+  expect(slice.manifest.complete).toBe(true)
+  expect(slice.records).toContainEqual(expect.objectContaining(spooled))
+  expect(slice.records).toContainEqual(expect.objectContaining({ event: 'app.ready' }))
+  expect(readdirSync(join(replacement, 'install'))).toEqual([])
+  const redirected = join(alias, 'redirected'), outside = journalFixture()
+  mkdirSync(redirected)
+  symlinkSync(outside, join(redirected, 'logs'), 'junction')
+  expect(() => ensureLogDirectory(logPaths(redirected).root)).toThrow()
+  expect(writePendingSync(redirected, spooled)).toBe(false)
+  expect(readdirSync(outside)).toEqual([])
+  for (const leaf of ['.pending', 'exports']) {
+    const install = join(alias, 'nested-' + leaf)
+    mkdirSync(install)
+    const paths = logPaths(install)
+    ensureLogDirectory(paths.root)
+    symlinkSync(outside, join(paths.root, leaf), 'junction')
+    expect(writePendingSync(install, spooled)).toBe(false)
+    if (leaf === 'exports') await expect(createLogExporter(install).exportBoot(spooled.bootId)).rejects.toThrow()
+    expect(readdirSync(outside)).toEqual([])
+  }
+})
+
 test('an operation export follows retries across boots and isolates overlapping operations and lifecycle windows', async () => {
   const root = journalFixture(), paths = logPaths(root)
   ensureLogDirectory(paths.root)
@@ -115,6 +237,10 @@ test('an operation export follows retries across boots and isolates overlapping 
   expect(path).toBe(join(paths.exports, 'operation-second.jsonl'))
   const slice = exportContents(path)
   expect(slice.manifest).toEqual({ v: 1, event: 'export.manifest', scope: 'operation', opId: 'second', boots: ['boot-b', 'boot-a'],
+    bootInfo: [
+      { bootId: 'boot-b', appVersion: '2', buildId: 'bbb', firstTs: records[7].ts, lastTs: records[14].ts },
+      { bootId: 'boot-a', appVersion: '1', buildId: 'aaa', firstTs: records[0].ts, lastTs: records[5].ts },
+    ], firstTs: records[0].ts, lastTs: records[14].ts,
     outcome: 'success', complete: false, missing: ['journal.write_recovered'], exportedAt: new Date(epoch + 100).toISOString() })
   expect(slice.records.map(item => item.seq)).toEqual([1, 2, 3, 4, 5, 6, 8, 9, 10, 11, 14, 15])
 })
@@ -122,7 +248,8 @@ test('an operation export follows retries across boots and isolates overlapping 
 test('a pruned operation start is explicit in the manifest; cyclic previous IDs terminate', async () => {
   const root = journalFixture(), paths = logPaths(root)
   ensureLogDirectory(paths.root)
-  writeFileSync(paths.active, asLines([row(10, 'op.end', { opId: 'orphan', data: { outcome: 'failed' } }),
+  writeFileSync(paths.active, asLines([row(9, 'app.start', { bootId: 'orphan-boot', appVersion: '1', buildId: 'aaa' }),
+    row(10, 'op.end', { bootId: 'orphan-boot', opId: 'orphan', data: { outcome: 'failed' } }),
     row(11, 'op.start', { opId: 'retry', prevOpId: 'retry' }), row(12, 'op.end', { opId: 'retry', data: { outcome: 'success' } })]))
   const exporter = createLogExporter(root)
   expect(exportContents(await exporter.exportOperation('orphan')).manifest).toMatchObject({ complete: false, missing: ['op.start'], outcome: 'failed' })
@@ -135,7 +262,7 @@ test('export pins the last complete line and segment identity before concurrent 
   const root = journalFixture(), paths = logPaths(root)
   ensureLogDirectory(paths.root)
   const partial = JSON.stringify(row(3, 'app.shutdown'))
-  writeFileSync(paths.active, asLines([row(1, 'app.start'), row(2, 'op.start', { opId: 'latest' })]) + partial)
+  writeFileSync(paths.active, asLines([row(1, 'app.start', { appVersion: '1', buildId: 'aaa' }), row(2, 'op.start', { opId: 'latest' })]) + partial)
   const exporter = createLogExporter(root)
   const snapshot = exporter.exportBoot('boot-a')
   appendFileSync(paths.active, '\n')
@@ -158,7 +285,7 @@ test('an unfinished operation keeps the physical version header, later process e
     row(2, 'app.start', { bootId: 'before' }), row(3, 'app.shutdown', { bootId: 'before' }),
     row(4, 'app.start', { appVersion: '2', buildId: 'second' }), row(5, 'op.start', { opId: 'stalled' }),
     row(6, 'process.exit', { sub: 'process' }),
-    row(7, 'app.start', { bootId: 'after' }),
+    row(7, 'app.start', { bootId: 'after', appVersion: '3', buildId: 'third' }),
     row(8, 'journal.previous_shutdown_not_observed', { bootId: 'after', sub: 'journal', data: { previousBootId: 'boot-a' } }),
   ]))
   const exporter = createLogExporter(root, () => epoch + 100)
@@ -173,7 +300,7 @@ test('an unfinished operation keeps the physical version header, later process e
 test('concurrent requests for the same export publish the newest snapshot to its cache path', async () => {
   const root = journalFixture(), paths = logPaths(root)
   ensureLogDirectory(paths.root)
-  writeFileSync(paths.active, asLines([row(1, 'app.start'), ...Array.from({ length: 300 }, (_, i) => row(2 + i, 'app.event'))]))
+  writeFileSync(paths.active, asLines([row(1, 'app.start', { appVersion: '1', buildId: 'aaa' }), ...Array.from({ length: 300 }, (_, i) => row(2 + i, 'app.event'))]))
   const exporter = createLogExporter(root)
   const first = exporter.exportBoot('boot-a')
   appendFileSync(paths.active, asLines([row(302, 'app.shutdown')]))
@@ -183,6 +310,106 @@ test('concurrent requests for the same export publish the newest snapshot to its
   expect(exportContents(b).manifest).toMatchObject({ complete: true, outcome: 'success' })
   expect(exportContents(b).records.at(-1)?.seq).toBe(302)
   expect(readdirSync(paths.exports)).toEqual(['boot-boot-a.jsonl'])
+})
+
+test('a boot manifest prefers app.start versions and spans the earliest and latest exported event times', async () => {
+  const root = journalFixture(), paths = logPaths(root)
+  ensureLogDirectory(paths.root)
+  const delayed = new Date(epoch - 1000).toISOString()
+  const records = [
+    row(1, 'journal.segment', { sub: 'journal', appVersion: 'other', buildId: 'segment' }),
+    row(2, 'app.start', { appVersion: '1.2.3', buildId: 'build-1' }),
+    row(3, 'process.exit', { sub: 'process', proc: 'agent', ts: delayed }),
+    row(4, 'app.shutdown'),
+  ]
+  writeFileSync(paths.active, asLines(records))
+  const { manifest } = exportContents(await createLogExporter(root).exportBoot('boot-a'))
+  expect(manifest).toMatchObject({ complete: true, missing: [], boots: ['boot-a'], firstTs: delayed, lastTs: records[3].ts,
+    bootInfo: [{ bootId: 'boot-a', appVersion: '1.2.3', buildId: 'build-1', firstTs: delayed, lastTs: records[3].ts }] })
+})
+
+test('a shared segment header and a child process cannot supply a missing version for another boot', async () => {
+  const root = journalFixture(), paths = logPaths(root)
+  ensureLogDirectory(paths.root)
+  const records = [
+    row(1, 'journal.segment', { bootId: 'older', sub: 'journal', appVersion: '1', buildId: 'old' }),
+    row(2, 'app.start', { proc: 'agent', appVersion: '2', buildId: 'wrong-source' }),
+    row(3, 'op.start', { opId: 'work' }), row(4, 'op.end', { opId: 'work', data: { outcome: 'success' } }),
+  ]
+  writeFileSync(paths.active, asLines(records))
+  const { manifest } = exportContents(await createLogExporter(root).exportOperation('work'))
+  expect(manifest).toMatchObject({ complete: false, missing: ['boot.version'], boots: ['boot-a'] })
+  expect(manifest.bootInfo).toEqual([
+    { bootId: 'boot-a', firstTs: records[1].ts, lastTs: records[3].ts },
+    { bootId: 'older', appVersion: '1', buildId: 'old', firstTs: records[0].ts, lastTs: records[0].ts },
+  ])
+  const empty = exportContents(await createLogExporter(root).exportBoot('pruned'))
+  expect(empty.manifest).toMatchObject({ complete: false, boots: [], bootInfo: [], missing: ['app.start', 'app.shutdown', 'boot.version'] })
+  expect(empty.manifest.firstTs).toBeUndefined()
+  expect(empty.manifest.lastTs).toBeUndefined()
+  expect(empty.records).toEqual([])
+})
+
+test('a large manifest keeps whole boot entries within 16 KiB and separates omitted metadata from missing logs', async () => {
+  const root = journalFixture(), paths = logPaths(root)
+  ensureLogDirectory(paths.root)
+  const records: LogRecord[] = []
+  const bootCount = 160, version = '界'.repeat(96)
+  for (let i = 0; i < bootCount; i++) {
+    const bootId = 'restart-' + i, seq = i * 2 + 1
+    records.push(row(seq, 'app.start', { bootId, appVersion: version, buildId: 'build-' + i }),
+      row(seq + 1, i === 0 ? 'op.start' : 'op.resume', { bootId, opId: 'work' }))
+  }
+  records.push(row(records.length + 1, 'op.end', { bootId: 'restart-' + (bootCount - 1), opId: 'work', data: { outcome: 'success' } }))
+  writeFileSync(paths.active, asLines(records))
+  const path = await createLogExporter(root).exportOperation('work')
+  expect(readFileSync(path).indexOf(10) + 1).toBeLessThanOrEqual(16 * 1024)
+  const { manifest, records: exported } = exportContents(path)
+  const omitted = bootCount - manifest.bootInfo.length
+  expect(omitted).toBeGreaterThan(0)
+  expect(manifest.bootInfo.length).toBeGreaterThan(0)
+  expect(manifest).toMatchObject({ complete: false, missing: [], omitted: { boots: omitted, bootInfo: omitted, missing: 0 },
+    firstTs: records[0].ts, lastTs: records.at(-1)!.ts })
+  expect(manifest.boots).toEqual(manifest.bootInfo.map(info => info.bootId))
+  for (const info of manifest.bootInfo) {
+    const bootRecords = records.filter(record => record.bootId === info.bootId)
+    expect(info).toEqual({ bootId: info.bootId, appVersion: version, buildId: bootRecords[0].buildId,
+      firstTs: bootRecords[0].ts, lastTs: bootRecords.at(-1)!.ts })
+  }
+  expect(exported).toEqual(records)
+
+  const gaps = Array.from({ length: 220 }, (_, i) => row(records.length + i + 1, 'journal.gap.' + 'x'.repeat(76) + i,
+    { bootId: 'restart-0', opId: 'work', sub: 'journal' }))
+  appendFileSync(paths.active, asLines(gaps))
+  const damagedPath = await createLogExporter(root).exportOperation('work')
+  expect(readFileSync(damagedPath).indexOf(10) + 1).toBeLessThanOrEqual(16 * 1024)
+  const damaged = exportContents(damagedPath).manifest
+  expect(damaged.complete).toBe(false)
+  expect(damaged.missing.length).toBeGreaterThan(0)
+  expect(damaged.missing.length).toBeLessThan(gaps.length)
+  expect(damaged.missing).toEqual(gaps.slice(0, damaged.missing.length).map(record => record.event))
+  expect(damaged.omitted).toEqual({ missing: gaps.length - damaged.missing.length,
+    boots: bootCount - damaged.boots.length, bootInfo: bootCount - damaged.bootInfo.length })
+})
+
+test('the crash marker belongs only to operations left open in the previous boot, including after successful recovery', async () => {
+  const root = journalFixture(), paths = logPaths(root), next = { bootId: 'next' }
+  ensureLogDirectory(paths.root)
+  const marker = row(7, 'journal.previous_shutdown_not_observed', { ...next, sub: 'journal', data: { previousBootId: 'boot-a' } })
+  writeFileSync(paths.active, asLines([
+    row(1, 'app.start', { appVersion: '1', buildId: 'old' }), row(2, 'op.start', { opId: 'open' }),
+    row(3, 'op.start', { opId: 'finished' }), row(4, 'op.end', { opId: 'finished', data: { outcome: 'failed' } }),
+    row(6, 'app.start', { ...next, appVersion: '2', buildId: 'new' }), marker,
+    row(8, 'op.resume', { ...next, opId: 'open' }), row(9, 'op.end', { ...next, opId: 'open', data: { outcome: 'success' } }),
+    row(10, 'op.start', { ...next, opId: 'retry', prevOpId: 'finished', ts: marker.ts }),
+    row(11, 'op.end', { ...next, opId: 'retry', data: { outcome: 'success' } }),
+  ]))
+  const exporter = createLogExporter(root)
+  const resumed = exportContents(await exporter.exportOperation('open'))
+  expect(resumed.manifest).toMatchObject({ complete: true, outcome: 'success', missing: [] })
+  expect(resumed.records).toContainEqual(marker)
+  expect(exportContents(await exporter.exportOperation('finished')).records).not.toContainEqual(marker)
+  expect(exportContents(await exporter.exportOperation('retry')).records).not.toContainEqual(marker)
 })
 
 test('the export cache expires after exactly 24 hours and leaves other files alone', async () => {
@@ -353,9 +580,10 @@ describe('unified journal engine', () => {
     const f = fixture()
     await f.open().close()
     const before = readFileSync(f.active)
+    utimesSync(f.active, new Date(start), new Date(start))
     f.tick(1000)
     await f.open({ bootId: 'boot-b', appVersion: '2', buildId: 'new' }).flush()
-    expect(f.fsNames()).toEqual(['whomi.2026-05-01T000000Z.001.jsonl'])
+    expect(f.fsNames()).toEqual(['whomi.2026-04-30T235959Z.001.jsonl'])
     expect(readFileSync(join(f.root, f.fsNames()[0]))).toEqual(before)
     expect(f.records()[0]).toMatchObject({ event: 'journal.segment', bootId: 'boot-b', appVersion: '2', buildId: 'new' })
   })
@@ -368,6 +596,20 @@ describe('unified journal engine', () => {
     await journal.log({ sub: 'db', event: 'db.ready', data: { note: 'x'.repeat(800) } })
     expect(f.fsNames()).toEqual(['whomi.2026-04-30T235959Z.009.jsonl', 'whomi.2026-04-30T235959Z.010.jsonl'])
     await journal.close()
+  })
+
+  it('keeps a delayed archive on its original UTC day when the final second has exhausted its ordinals', async () => {
+    const f = fixture()
+    await f.open().close()
+    const original = readFileSync(f.active)
+    const full = 'whomi.2026-04-30T235959Z.999.jsonl'
+    writeFileSync(join(f.root, full), '')
+    utimesSync(f.active, new Date(start), new Date(start))
+    f.tick(28 * day)
+    await f.open({ bootId: 'boot-b' }).close()
+    const archived = 'whomi.2026-04-30T235958Z.001.jsonl'
+    expect(f.fsNames()).toEqual([archived, full])
+    expect(readFileSync(join(f.root, archived))).toEqual(original)
   })
 
   it('uses the production 8 MiB segment threshold, including the exact boundary', async () => {
@@ -396,6 +638,28 @@ describe('unified journal engine', () => {
     await f.open().flush()
     expect(f.fsNames()).toEqual([younger])
     expect(existsSync(join(f.root, 'legacy.txt'))).toBe(true)
+  })
+
+  it.each([
+    ['before the segment day', start - 2 * day, '235959'],
+    ['within the segment day', start - 60_000, '235859'],
+    ['after the segment day', start + 28 * day, '235959'],
+  ] as const)('expires a segment reopened on day 29 with a modification time %s', async (_case, mtime, stamp) => {
+    const f = fixture()
+    await f.open().close()
+    const original = readFileSync(f.active)
+    utimesSync(f.active, new Date(mtime), new Date(mtime))
+    f.tick(28 * day)
+    const reopened = f.open({ bootId: 'boot-b' })
+    await reopened.flush()
+    const archive = 'whomi.2026-04-30T' + stamp + 'Z.001.jsonl'
+    expect(f.fsNames()).toEqual([archive])
+    expect(readFileSync(join(f.root, archive))).toEqual(original)
+    f.tick(3 * day)
+    expect(await reopened.log({ sub: 'app', event: 'app.ready' })).toBe(true)
+    expect(f.fsNames()).not.toContain(archive)
+    expect(f.records().at(-1)?.event).toBe('app.ready')
+    await reopened.close()
   })
 
   it('can finish an open operation after its start, binding and earlier error expire', async () => {
@@ -467,6 +731,23 @@ describe('unified journal engine', () => {
       .reduce((bytes, path) => bytes + statSync(path).size, 0)
     expect(total).toBeLessThanOrEqual(112 * mib)
     expect(total + 8 * mib).toBeGreaterThan(112 * mib)
+  })
+
+  it('appends without rescanning directories between 120 and 128 MiB', async () => {
+    const f = fixture(), journal = f.open()
+    await journal.flush()
+    const archive = join(f.root, 'whomi.2026-04-30T120000Z.001.jsonl')
+    writeFileSync(archive, '')
+    truncateSync(archive, 121 * mib)
+    f.tick(1000)
+    expect(await journal.log({ sub: 'app', event: 'app.ready' })).toBe(true)
+    expect(existsSync(archive)).toBe(true)
+
+    const scans = vi.mocked(readdirSync).mock.calls.length
+    const writes = Array.from({ length: 40 }, () => journal.log({ sub: 'db', event: 'db.ready' }))
+    expect(await Promise.all(writes)).toEqual(Array(40).fill(true))
+    expect(vi.mocked(readdirSync).mock.calls.length).toBe(scans)
+    await journal.close()
   })
 
   it('deduplicates out-of-order live and spooled events across rotations, preserves distinct process and boot keys', async () => {

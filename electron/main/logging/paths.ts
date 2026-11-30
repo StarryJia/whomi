@@ -4,9 +4,19 @@ import { dirname, join, resolve } from 'node:path'
 export const JOURNAL_MAX_BYTES = 128 * 1024 * 1024
 export const PENDING_MAX_BYTES = 8 * 1024 * 1024
 
-export function logPaths(installDirectory: string) {
-  const root = join(resolve(installDirectory), 'logs')
-  return { root, active: join(root, 'whomi.jsonl'), pending: join(root, '.pending'), exports: join(root, 'exports') }
+export function canonicalInstallDirectory(directory: string) {
+  const resolved = resolve(directory)
+  try {
+    const stat = lstatSync(resolved)
+    if (!stat.isSymbolicLink() && stat.isDirectory()) return realpathSync.native(resolved)
+  } catch { /* Unavailable log storage must not interrupt app startup. */ }
+  return resolved
+}
+
+export function logPaths(directory: string) {
+  const installDirectory = canonicalInstallDirectory(directory)
+  const root = join(installDirectory, 'logs')
+  return { installDirectory, root, active: join(root, 'whomi.jsonl'), pending: join(root, '.pending'), exports: join(root, 'exports') }
 }
 export type LogPaths = ReturnType<typeof logPaths>
 
