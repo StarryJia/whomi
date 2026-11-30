@@ -168,6 +168,23 @@ describe('failureFromUnknown', () => {
 })
 
 describe('presentDiagnosticFailure', () => {
+  it('redacts the log directory in local and provider actions across the desktop boundary', () => {
+    const directory = 'D:\\Whomi\\logs'
+    const code = 'IMPORT_LOG_WRITE_FAILED', action = 'Check permissions on "' + directory + '".'
+    const error = new BoundaryError(code, action)
+    const expected = 'Check permissions on "[redacted]".'
+    expect(presentDiagnosticFailure(error)).toBe(expected)
+    expect(serializableError(error).action).toBe(expected)
+    expect(boundaryFromResponse(serializableError(error)).action).toBe(expected)
+    expect(serializableError({ code, action, source: 'provider' }).action).toBe(expected)
+    expect(presentDiagnosticFailure(error, { secrets: ['Whomi'] })).not.toContain('Whomi')
+    const records: string[] = []
+    const emit = createProcessEmitter({ bootId: 'boot', proc: 'main', procInst: 'main', pid: 1 }, row => records.push(JSON.stringify(row)))
+    emit({ sub: 'import', event: 'import.failure', err: error, data: { directory } })
+    expect(records).toHaveLength(1)
+    expect(JSON.parse(records[0])).toMatchObject({ err: { detail: expected }, data: { directory: '[redacted]' } })
+  })
+
   it.each(['You have no credits remaining.', 'Request rejected: unsupported parameter reasoning_effort', '当前套餐额度已用完', '不支持该思考参数'])(
     'keeps provider text through the agent, main and public preload boundary: %s', detail => {
       const error = attachFailure(new BoundaryError('OPERATION_FAILED', '请稍后重试。'),

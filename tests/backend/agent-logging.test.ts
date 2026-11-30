@@ -1,9 +1,11 @@
 import { EventEmitter } from 'node:events'
+import { readFile } from 'node:fs/promises'
+import { dirname } from 'node:path'
 import { utilityProcess } from 'electron'
 import { startAgentHost } from '../../electron/main/ai-host'
 import { createProcessEmitter } from '../../src/shared/log-emitter'
 import type { AgentRequest, AgentRunInput } from '../../electron/agent/protocol'
-import { expect, it, vi } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import type { AgentSession, SessionManager } from '@earendil-works/pi-coding-agent'
 import { createInsightTool, observeInsightSession } from '../../electron/agent/insight-session'
 import { RunDiagnostics, ProviderObservation } from '../../electron/agent/request-diagnostics'
@@ -12,6 +14,9 @@ import { captureFailure, attachFailure, type LogEvent } from '../../src/shared/l
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { cherryAccountRunner, copilotBaseUrl, grokBaseUrl } from '../../electron/main/cherry-accounts-runner'
 import { serializableError } from '../../src/shared/desktop-validation'
+import { logPaths } from '../../electron/main/logging/paths'
+import { temporaryStore } from './helpers'
+import { journalFixture } from './journal-fixture'
 
 it('preserves outer SDK codes when the nested provider error contains only a message', () => {
   const observed = new ProviderObservation(), signal = new AbortController().signal
@@ -137,19 +142,119 @@ it.each(['malformed choices', 'onText failure'])('keeps %s on an HTTP 200 subscr
 
 it.each([
   ['text/plain', 'Request rejected: unsupported option', 'Request rejected: unsupported option'],
+  ...[
+    'Invalid value: \'ultra\'. Supported values are: ["low", "medium", "high"].',
+    'Invalid parameter "tools": must not be []',
+    'Error: quota exceeded\nHint: upgrade your plan',
+    'The value at messages[0] must be in [0, 1).',
+  ].map(message => ['text/plain', message, message]),
+  ['application/json', JSON.stringify({ error: { message: 'Expected one of ["auto", "none"].' } }), 'Expected one of ["auto", "none"].'],
+  ['text/plain', 'Scheduled maintenance.\nRetry in one hour.', 'Scheduled maintenance.\nRetry in one hour.'],
+  ['', 'Scheduled maintenance.\nRetry with secret.', 'Scheduled maintenance.\nRetry with [redacted].'],
   ['application/json', JSON.stringify({ error: '不支持此参数' }), '不支持此参数'],
   ['text/html', '<html>private gateway body</html>', '模型服务返回 HTTP 503'],
   ['text/plain', '<html>private gateway body</html>', '模型服务返回 HTTP 503'],
   ['text/plain', JSON.stringify({ messages: ['private request'] }), '模型服务返回 HTTP 503'],
+  ['text/plain', '["private request"]', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Upstream error: ["private request"]', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Upstream error: [1, "private request"]', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Upstream error: {"messages":["private request"]}', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Upstream error: [{"role":"user","content":"private request"}]', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Supported values are: ["low", "private request"].', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Supported values are: ["low", {"input":"private request"}].', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Expected one of ["low", ["private request"]].', '模型服务返回 HTTP 503'],
   ['application/json', JSON.stringify({ error: JSON.stringify({ messages: ['private request'] }) }), '模型服务返回 HTTP 503'],
+  ['application/json', JSON.stringify({ error: { message: JSON.stringify({ type: 'message', message: 'private request' }) } }), '模型服务返回 HTTP 503'],
+  ['application/json', JSON.stringify([{ type: 'message', role: 'assistant', content: [{ text: 'private request' }] }]), '模型服务返回 HTTP 503'],
+  ['application/octet-stream', JSON.stringify({ error: { message: 'private request' } }), '模型服务返回 HTTP 503'],
+  ['text/plain', 'POST /v1/chat/completions HTTP/1.1\nHost: example.org\n\n{"messages":["private request"]}\n    at private request (src/leak.ts:1:2)', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Date: Mon, 30 Nov 2026 12:00:00 GMT\nServer: private request\nVia: 1.1 internal', '模型服务返回 HTTP 503'],
+  ['text/plain', 'Error: quota exceeded\nContent-Type: text/plain\nX-Debug: private request', '模型服务返回 HTTP 503'],
   ['text/plain', '', '模型服务返回 HTTP 503'],
 ])('reads an OpenAI SDK HTTP error from %s with body %s', async (contentType, body, expected) => {
   const logs: LogEvent[] = []
   const runner = cherryAccountRunner('copilot', async () => ({ token: 'secret', baseUrl: copilotBaseUrl }), async () =>
-    new Response(body, { status: 503, headers: { 'content-type': contentType } }))
+    new Response(contentType ? body : new TextEncoder().encode(body), { status: 503, headers: contentType ? { 'content-type': contentType } : {} }))
   const result = await runner.run(copilotInput, { signal: new AbortController().signal, onText() {}, log: event => logs.push(event) }).catch(error => error)
   expect(serializableError(result).action).toBe(expected)
+  if (expected !== '模型服务返回 HTTP 503') expect(logs.at(-1)).toMatchObject({ err: { detail: expected } })
   expect(JSON.stringify([result, logs])).not.toMatch(/private prompt|private gateway body|private request|status code \(no body\)/)
+})
+
+it('keeps a request serialized inside error.message out of the failure banner, journal and exported operation', async () => {
+  const temp = temporaryStore(), directory = dirname(temp.path)
+  const { journal, operations, operation } = journalFixture(directory)
+  onTestFinished(async () => { await journal.close(); temp.cleanup() })
+  const opId = operations.begin('model', 'test')
+  const body = { error: { code: 'vendor.rejected', rawCode: 'from D:\\会话备份\\私人文件.db', message: JSON.stringify({ messages: ['private chat'] }) } }
+  const runner = cherryAccountRunner('copilot', async () => ({ token: 'secret', baseUrl: copilotBaseUrl }), async () =>
+    Response.json(body, { status: 400 }))
+  const result = await runner.run({ ...copilotInput, opId }, { signal: new AbortController().signal, onText() {}, log: journal.log })
+    .catch(error => error)
+  operations.end(opId, 'failed')
+  const exported = await operation(opId)
+  expect(exported.records.find(row => row.event === 'model.request.end')).toMatchObject({
+    failureId: result.failureId, err: { httpStatus: 400, providerCode: 'vendor.rejected', rawCode: 'from [redacted]', detailState: 'absent' },
+  })
+  expect(serializableError(result).action).toBe('模型服务返回 HTTP 400')
+  for (const text of [await readFile(logPaths(directory).active, 'utf8'), exported.text]) {
+    expect(text).not.toMatch(/private chat|会话备份|私人文件/)
+  }
+})
+
+it.each(['body', 'error.message', 'SDK message'])('extracts array-wrapped error fields and echoed credentials from the %s', async source => {
+  const secret = 'credential-returned-only-by-provider'
+  const error = { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded for ' + secret, rawCode: 'quota/' + secret,
+    details: [{ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', metadata: { apiKey: secret } }] }
+  const wrapped = [{ role: 'assistant', message: 'private model output' }, { error }]
+  const observed = new ProviderObservation()
+  const response = source === 'SDK message' ? { errorMessage: JSON.stringify(wrapped), stopReason: 'error' as const } : undefined
+  if (!response) {
+    const body = source === 'body' ? wrapped : { error: { message: JSON.stringify(wrapped) } }
+    await observed.fetch(async () => Response.json(body, { status: 429 }), 'https://example.org')
+  }
+  const evidence = observed.failure(response, undefined, 'MODEL_REQUEST_FAILED', new AbortController().signal, [])
+  expect(evidence.err).toMatchObject({ origin: 'provider', detail: 'Quota exceeded for [redacted]', detailState: 'redacted',
+    providerCode: '429', rawCode: 'quota/[redacted]', codeState: 'raw' })
+  expect(evidence.err.httpStatus).toBe(response ? undefined : 429)
+  expect(JSON.stringify(evidence)).not.toContain(secret)
+  expect(JSON.stringify(evidence)).not.toContain('private model output')
+})
+
+it.each(['SDK response', 'exception'])('uses an independent %s explanation when the HTTP array has no provider error', async source => {
+  const observed = new ProviderObservation(), detail = 'The billing window is closed.'
+  await observed.fetch(async () => Response.json(source === 'SDK response' ? [] : [{}], { status: 429 }), 'https://example.org')
+  const response = { stopReason: 'error' as const, errorMessage: source === 'SDK response' ? detail : '429 status code (no body)' }
+  const cause = source === 'exception' ? new Error(detail) : undefined
+  expect(observed.failure(response, cause, 'MODEL_REQUEST_FAILED', new AbortController().signal, []).err).toMatchObject({
+    origin: 'provider', detail, detailState: 'present', httpStatus: 429,
+  })
+})
+
+it('preserves an explicit provider error beside an echoed input and stops at the inspection limits', async () => {
+  const observed = new ProviderObservation(), signal = new AbortController().signal
+  const error = { error: { code: 'invalid', message: 'Unsupported option', input: 'private input' } }
+  await observed.fetch(async () => Response.json(error, { status: 400 }), 'https://example.org')
+  const failure = () => observed.failure(undefined, undefined, 'MODEL_REQUEST_FAILED', signal, []).err
+  expect(failure()).toMatchObject({ providerCode: 'invalid', detail: 'Unsupported option' })
+  expect(JSON.stringify(failure())).not.toContain('private input')
+  let nested = JSON.stringify(error)
+  for (let i = 0; i < 3; i++) nested = JSON.stringify({ error: { message: nested } })
+  for (const body of [nested, JSON.stringify([...Array(8).fill({}), error])]) {
+    await observed.fetch(async () => new Response(body, { status: 400 }), 'https://example.org')
+    expect(failure()).toMatchObject({ httpStatus: 400, detailState: 'absent' })
+    expect(failure().detail).toBeUndefined()
+  }
+})
+
+it('rejects a request field flattened into an Anthropic SDK error message', async () => {
+  const observed = new ProviderObservation()
+  const body = { messages: [{ role: 'user', content: 'private prompt' }], message: 'private chat' }
+  await observed.fetch(async () => Response.json(body, { status: 400 }), 'https://example.org')
+  const response = { stopReason: 'error' as const, errorMessage: '400 ' + body.message }
+  const evidence = observed.failure(response, undefined, 'MODEL_REQUEST_FAILED', new AbortController().signal, [])
+  expect(evidence.err).toMatchObject({ origin: 'provider', detailState: 'absent', httpStatus: 400 })
+  expect(JSON.stringify(evidence)).not.toMatch(/private prompt|private chat/)
 })
 
 it('preserves a string error raised by the OpenAI SSE decoder at HTTP 200', async () => {

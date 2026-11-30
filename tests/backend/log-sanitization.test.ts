@@ -40,6 +40,46 @@ test('scrubs Windows, macOS and Linux home paths from text and frames', () => {
   })
 })
 
+test('redacts local and network paths in error details, log data and serialized rows', () => {
+  for (const path of [
+    String.raw`D:\会话备份\某联系人\记录.json`, 'E:/Private Data/chat.txt',
+    String.raw`"D:\My Folder\secret.db"`, String.raw`\\server\share\private\chat.json`,
+    String.raw`'\\team-server\Shared Files\chat history.db'`, '//fileserver/team/file.txt',
+    String.raw`'D:\O'Connor\Chat Backup\record.json'`,
+    String.raw`\\?\D:\Archive\session.db`, String.raw`D:\\Archive\\record.db`,
+    'D:/Archive/My Private Chat Log.json', 'D:/Archive/Private Folder',
+    '/Volumes/External Drive/chat log.json', '/mnt/archive/chat.db', '/tmp/chat.db', '/var/tmp/chat.db',
+  ]) {
+    const expected = path.startsWith('"') ? '"[redacted]"' : path.startsWith("'") ? "'[redacted]'" : '[redacted]'
+    const err = new Error('Cannot read ' + path)
+    const data = { location: path }
+    expect(sanitizeDiagnosticError(err).detail).toBe('Cannot read ' + expected)
+    expect(sanitizeLogData(data)).toEqual({ location: expected })
+    const saved = JSON.parse(serializeBoundedJsonlLine({ ...record, err, data }))
+    expect(saved).toMatchObject({ err: { detail: 'Cannot read ' + expected }, data: { location: expected } })
+    expect(JSON.parse(serializeBoundedJsonlLine(saved))).toEqual(saved)
+  }
+})
+
+test('preserves provider routes, status, codes and mapped frames beside local file evidence', () => {
+  const description = 'HTTP 429 at 12:30:45 on /v1/responses or https://example.com/v1/chat, err:foo/bar'
+  expect(sanitizeText(description)).toBe(description)
+  expect(sanitizeText('D:/Private Data/secret.db: ' + description)).toBe('[redacted]: ' + description)
+  expect(sanitizeText('Temporary file D:/Archive/chat.json. Retry in one hour.'))
+    .toBe('Temporary file [redacted]. Retry in one hour.')
+  expect(sanitizeText('Retry D:/Archive/chat.json at https://example.org/tmp/notice.'))
+    .toBe('Retry [redacted] at https://example.org/tmp/notice.')
+  const relative = 'electron/main/index.ts:187:98 src/tmp/index.ts:2:3 https://example.com/var/errors https://[::1]/tmp/a'
+  expect(sanitizeText(relative)).toBe(relative)
+  const mapped = { file: 'electron/main/index.ts', line: 187, column: 98, mapState: 'mapped' }
+  const stack = [
+    { file: String.raw`D:\Private Folder\out\main\index.cjs` }, mapped,
+    { file: 'src/pages+/tmp/index.ts' }, { file: '//server/share/private.js' },
+  ]
+  expect(sanitizeStack(stack).stack).toEqual([{ file: 'out/main/index.cjs' }, mapped,
+    { file: 'src/pages+/tmp/index.ts' }, { file: '[redacted]' }])
+})
+
 test('scrubs complete credential values inside nested URLs and folded headers', () => {
   const msg = 'GET https://outer.test/?next=https://inner.test/?%74oken=a?b)c&limit=2\n' +
     'Cookie: first=private\r\n second=private\n联系 用户@例子.公司'

@@ -128,6 +128,16 @@ test.each(['cancel','deny','missing-scope','bad-nonce'])('cancelled and unverifi
     err: { providerCode: 'access_denied', decisionCode: 'CHATGPT_DENIED', detail: '用户拒绝了授权 [redacted]' } })
 })
 
+test('a denied sign-in ignores a serialized request in the callback description', async () => {
+  const f = fixture()
+  const done = expect(f.auth.signIn()).rejects.toMatchObject({ code: 'CHATGPT_DENIED',
+    err: { providerCode: 'access_denied', detailState: 'absent' }, message: expect.not.stringContaining('private prompt') })
+  await f.callback({ error: 'access_denied', error_description: JSON.stringify({ prompt: 'private prompt' }) })
+  await done
+  expect(f.logs.at(-1)?.err).not.toHaveProperty('detail')
+  expect(JSON.stringify(f.logs)).not.toContain('private prompt')
+})
+
 test('concurrent operations refresh once, persist rotation and revoke the latest session on sign-out',async()=>{
   const f = fixture()
   f.config.expire=1

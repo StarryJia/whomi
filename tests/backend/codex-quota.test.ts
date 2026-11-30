@@ -124,6 +124,37 @@ test('a denied quota response keeps its sanitized explanation alongside the sign
   expect(await f.quota.read('a', 'connect')).toEqual({ state: 'unavailable', reason: 'source-changed' })
 })
 
+test('quota excludes a serialized request echoed inside an error message from the login notice and log', async () => {
+  const f = fixture()
+  f.request.mockResolvedValueOnce(Response.json({ error: {
+    code: 'access_denied', message: JSON.stringify({ messages: ['private conversation'] }),
+  } }, { status: 403 }))
+  expect(await f.quota.read('a', 'connect')).toEqual({ state: 'unavailable', reason: 'login-required', detail: '模型服务返回 HTTP 403' })
+  const failure = f.logs.find(row => row.event === 'quota.request.failed')
+  expect(failure?.err).toMatchObject({ httpStatus: 403, providerCode: 'access_denied', detailState: 'absent' })
+  expect(failure?.err).not.toHaveProperty('detail')
+  expect(JSON.stringify(f.logs)).not.toContain('private conversation')
+})
+
+test('quota keeps the error fields in an array-wrapped response and redacts its returned credential', async () => {
+  const f = fixture()
+  f.request.mockResolvedValueOnce(Response.json([{ error: {
+    message: 'Access denied for returned-credential', code: 'access_denied', rawCode: 'gateway/42',
+  }, refresh_token: 'returned-credential' }], { status: 403 }))
+  const detail = 'Access denied for [redacted]'
+  expect(await f.quota.read('a', 'connect')).toEqual({ state: 'unavailable', reason: 'login-required', detail })
+  const failure = f.logs.find(row => row.event === 'quota.request.failed')
+  expect(failure?.err).toMatchObject({ detail, httpStatus: 403, providerCode: 'access_denied', rawCode: 'gateway/42' })
+  expect(JSON.stringify(f.logs)).not.toContain('returned-credential')
+})
+
+test.each(['Scheduled maintenance.', 'Scheduled maintenance.\nRetry in one hour.'])('quota preserves the service notice %j', async notice => {
+  const f = fixture()
+  f.request.mockResolvedValueOnce(new Response(notice, { status: 503 }))
+  await expect(f.quota.read('a', 'connect')).rejects.toMatchObject({ code: 'CODEX_QUOTA_NETWORK', message: notice })
+  expect(f.logs.at(-1)).toMatchObject({ event: 'quota.request.failed', err: { httpStatus: 503, detail: notice } })
+})
+
 test('coalesces concurrent reads and bounds network waiting without disclosing transport errors', async () => {
   const f = fixture()
   await f.quota.read('a', 'connect')

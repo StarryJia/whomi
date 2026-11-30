@@ -74,9 +74,9 @@ test('写入错误日志失败后，可以通过查看入口再写入并打开',
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('导入遇到问题'))
 })
 
-test('安装日志目录只读时可从任务打开已有记录，找不到时显示实际路径', async () => {
+test('安装日志目录只读时可从任务打开已有记录，找不到时提示检查写入权限', async () => {
   const { diagnostics, user } = setup(saved('a', '7', { summaryFailed: true }))
-  const action = '无法写入安装日志目录 C:\\Whomi\\logs。请检查目录写入权限后重试。'
+  const action = '请检查日志目录的写入权限。'
   diagnostics.report.mockRejectedValue({ code: 'IMPORT_LOG_WRITE_FAILED', action })
   await user.click(screen.getByRole('button', { name: '选择文件' }))
   await screen.findByRole('heading', { name: '会话统计更新失败' })
