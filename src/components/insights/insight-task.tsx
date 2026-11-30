@@ -30,22 +30,34 @@ export function useInsightTaskFailureNotices(tasks: readonly AnalysisTask[]) {
 
 function InsightFailureBody({ text, operationId, failedAt }: { text: string; operationId?: string; failedAt?: number | null }) {
   const body = useRef<HTMLParagraphElement>(null)
+  const clampedHeight = useRef(0)
   const bodyId = useId()
   const [expanded, setExpanded] = useState(false)
-  const [overflows, setOverflows] = useState(false)
+  const [overflows, setOverflows] = useState<boolean | null>(null)
   const [copyState, setCopyState] = useState<'idle' | 'pending' | 'copied' | 'failed'>('idle')
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState('')
   const open = window.whomi?.operationDiagnostics?.openInsightLog
   const time = failedAt != null ? new Date(failedAt) : undefined
-  const long = text.length > 180 || text.split(/\r\n|[\n\r]/).length > 3 || overflows
+  const long = overflows ?? (text.length > 180 || text.split(/\r\n|[\n\r]/).length > 3)
   useLayoutEffect(() => {
     const element = body.current
     if (!element) return
     const measure = () => {
-      if (!element.clientHeight) return
-      const limit = expanded ? Math.round(parseFloat(getComputedStyle(element).lineHeight) * 3) : element.clientHeight
-      if (limit > 0) setOverflows(element.scrollHeight > limit)
+      let limit = element.clientHeight
+      if (limit === 0) {
+        setOverflows(null)
+        return
+      }
+      if (expanded) {
+        const threeLines = Math.round(parseFloat(getComputedStyle(element).lineHeight) * 3)
+        limit = Number.isFinite(threeLines) && threeLines > 0 ? threeLines : clampedHeight.current
+        if (limit === 0) return
+      }
+      const clipped = element.scrollHeight > limit
+      if (!expanded && clipped) clampedHeight.current = limit
+      setOverflows(clipped)
+      if (expanded && !clipped) setExpanded(false)
     }
     measure()
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
