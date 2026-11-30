@@ -3,10 +3,11 @@ import { dirname, join } from 'node:path'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { BoundaryError } from '../../src/shared/desktop-validation'
-import { attachFailure } from '../../src/shared/log-emitter'
+import { attachFailure, createProcessEmitter } from '../../src/shared/log-emitter'
 import { ProviderObservation } from '../../electron/agent/request-diagnostics'
 import type { LogEvent } from '../../src/shared/log-emitter'
-import type { LogRecord } from '../../src/shared/logging-contract'
+import type { LogInputRecord, LogRecord } from '../../src/shared/logging-contract'
+import { presentJournalFailure } from '../../electron/main/insight-diagnostics'
 import type { InsightEvidenceCard, InsightEvidenceCardRecord } from '../../electron/data/ai/insight-evidence-card'
 import { assembleMethodologyPrompt, createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
 import { legacySegmentInstructions } from '../../electron/data/ai/segment-instructions'
@@ -706,17 +707,27 @@ test('证据卡纠正一次仍缺本人发言时，数据库与通知保留具�
   await f.db().saveAnalysis(f.taskId, { state: 'stopped' })
   let attempts = 0
   const notices: string[] = []
+  const logs: LogInputRecord[] = []
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(f.db(), method), f.db(), args),
     changed: event => { if (event.kind === 'analysis' && event.snapshot.error) notices.push(event.snapshot.error) },
+    log: createProcessEmitter({ bootId: 'boot', proc: 'main', procInst: 'main', pid: 1 }, record => logs.push(record)),
     secrets: { encrypt: String, decrypt: String }, runtime: { run: async (_, { insight }) => {
-      const card = evidence(0)
-      card.selfSignals[0].supportingIds = ['2']
-      return reply(insight!, 'invalid-' + ++attempts, card)
+      if (++attempts === 1) return reply(insight!, 'first', evidence(0))
+      const card = evidence(1)
+      card.selfSignals[0].supportingIds = ['4']
+      return reply(insight!, 'invalid-' + attempts, card)
     } } })
   await service.continueAnalysis(f.taskId)
   await service.idle()
-  expect(attempts).toBe(2)
-  const error = '第 1 段的证据卡已修正一次，仍有一项判断缺少本人的发言依据。'
+  expect(attempts).toBe(3)
+  const error = '第 2 段的证据卡已修正一次，仍有一项判断缺少本人的发言依据。'
+  const failures = logs.filter(row => row.event === 'insight.segment.failed' || row.event === 'insight.failed')
+  expect(failures.map(row => row.event)).toEqual(['insight.segment.failed', 'insight.segment.failed', 'insight.failed'])
+  expect(presentJournalFailure(failures[0])).toBe('第 2 段的证据卡有一项判断缺少本人的发言依据。')
+  for (const row of failures.slice(1)) {
+    expect(row).toMatchObject({ failureId: failures[1].failureId, data: { corrected: true, segmentNo: 2 } })
+    expect(presentJournalFailure(row)).toBe(error)
+  }
   expect(notices).toEqual([error])
   f.reopen()
   expect(f.db().getAnalysis(f.taskId)).toMatchObject({ state: 'failed', error })

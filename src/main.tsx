@@ -3,12 +3,11 @@ import { createRoot } from 'react-dom/client'
 import App from './App'
 import { getDesktopClient } from './data/desktop-client'
 
-import { captureFailure } from './shared/log-emitter'
-import type { RendererErrorEvent } from './shared/renderer-logging'
+import { captureRendererFailure, type RendererErrorEvent } from './shared/renderer-logging'
 
 function report(event: RendererErrorEvent, error: unknown) {
-  const evidence = captureFailure(error instanceof Error ? error : { name: 'Error' }, { origin: 'runtime' })
-  window.whomi?.reportRendererError?.(event, evidence)
+  const { evidence, operationId } = captureRendererFailure(error)
+  window.whomi?.reportRendererError?.(event, evidence, operationId)
 }
 window.addEventListener('error', event => report('ui.error', event.error))
 window.addEventListener('unhandledrejection', event => report('ui.unhandled_rejection', event.reason))

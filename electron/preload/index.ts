@@ -79,9 +79,9 @@ const operationDiagnostics: OperationDiagnosticsApi = {
 }
 contextBridge.exposeInMainWorld('whomi', Object.freeze({
   appVersion: arg('--whomi-app-version=') || '0.0.0',
-  reportRendererError(event, evidence) {
+  reportRendererError(event, evidence, operationId) {
     if (isRendererErrorEvent(event) && validateFailureEvidence(evidence)) emitRenderer?.({ sub: 'ui', lvl: 'ERROR', event,
-      failureId: evidence.failureId, err: evidence.err })
+      failureId: evidence.failureId, err: evidence.err, ...(isLogId(operationId) && { opId: operationId }) })
   },
   ai: exposedAi,
   settings: exposedSettings,

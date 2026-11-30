@@ -2,7 +2,7 @@ import { validateLogInput } from '../../../src/shared/logging-contract'
 import { isRendererErrorEvent, rendererErrorChannel } from '../../../src/shared/renderer-logging'
 import type { createLogJournal } from './journal'
 
-const fields = new Set(['proc', 'bootId', 'procInst', 'pid', 'monoMs', 'srcSeq', 'sub', 'lvl', 'event', 'ts', 'err', 'failureId'])
+const fields = new Set(['proc', 'bootId', 'procInst', 'pid', 'monoMs', 'srcSeq', 'sub', 'lvl', 'event', 'ts', 'err', 'failureId', 'opId'])
 type Drops = { droppedCount: number; firstDroppedAt: string; lastDroppedAt: string }
 
 export function createRendererLogReceiver(journal: Pick<ReturnType<typeof createLogJournal>, 'bootId' | 'ingestChildRecord' | 'log' | 'onFlush'>,

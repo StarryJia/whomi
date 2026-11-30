@@ -4,8 +4,9 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, test, vi } from 'vitest'
 import { createLogExporter, pruneExports } from '../../electron/main/logging/exporter'
 import { checkedLogFile, ensureLogDirectory, logPaths, openLogFile } from '../../electron/main/logging/paths'
-import { prunePending, replayPendingFiles, writePendingSync } from '../../electron/main/logging/pending'
+import { prunePending, readPendingForProcess, removeUnchanged, replayPendingFiles, spoolPendingSync, writePendingSync } from '../../electron/main/logging/pending'
 import { createLogJournal } from '../../electron/main/logging/journal'
+import { acceptChildLog, childProcessLogger, recoverExitedChildLogs } from '../../electron/main/logging/child-emitter'
 import { validateLogInput, type ExportManifest, type LogInputRecord, type LogRecord } from '../../src/shared/logging-contract'
 import { sanitizeDiagnosticError } from '../../src/shared/log-sanitization'
 
@@ -63,6 +64,56 @@ test('the 8 MiB pending sub-cap rejects excess crash writes and prunes oversized
   expect(writePendingSync(root, input(2, 'app.error'))).toBe(false)
   truncateSync(spool, 8 * 1024 ** 2 + 1)
   expect(prunePending(paths)).toBe(0)
+})
+
+test('exit recovery reads only matching child spools in source order and preserves replacements during cleanup', () => {
+  const root = journalFixture()
+  const record = (seq: number, fields: Partial<LogInputRecord> = {}) =>
+    input(seq, 'process.error', { proc: 'data', lvl: 'ERROR', ...fields })
+  const read = () => readPendingForProcess(root, 'boot-a', 'data', 'instance')
+  expect(read()).toEqual([])
+  expect(existsSync(logPaths(root).root)).toBe(false)
+  const later = spoolPendingSync(root, record(8))!, earlier = spoolPendingSync(root, record(2))!
+  const corrupt = spoolPendingSync(root, record(1))!, linked = spoolPendingSync(root, record(3))!
+  const forged = spoolPendingSync(root, record(4))!, wrongSequence = spoolPendingSync(root, record(5))!
+  const foreign = spoolPendingSync(root, record(6, { procInst: 'other' }))!
+  expect(writePendingSync(root, record(7, { proc: 'agent' }))).toBe(true)
+  expect(writePendingSync(root, record(9, { bootId: 'earlier-boot' }))).toBe(true)
+  writeFileSync(foreign, JSON.stringify(record(6)) + '\n')
+  writeFileSync(forged, JSON.stringify(record(4, { procInst: 'other' })) + '\n')
+  writeFileSync(wrongSequence, JSON.stringify(record(3)) + '\n')
+  writeFileSync(corrupt, 'invalid JSON\n')
+  linkSync(linked, join(root, 'other-name'))
+  const entries = read()
+  expect(entries.map(entry => [entry.path, entry.record])).toEqual([[earlier, record(2)], [later, record(8)]])
+  writeFileSync(later, 'replacement\n')
+  expect(removeUnchanged(entries[1])).toBe(false)
+  expect(readFileSync(later, 'utf8')).toBe('replacement\n')
+  expect(removeUnchanged(entries[0])).toBe(true)
+  expect(removeUnchanged(entries[0])).toBe(false)
+  expect([foreign, corrupt, linked, forged, wrongSequence].every(path => existsSync(path))).toBe(true)
+})
+
+test('exit recovery skips a redirected pending directory', () => {
+  const root = journalFixture(), outside = journalFixture(), paths = logPaths(root)
+  const record = input(1, 'process.error', { proc: 'data', lvl: 'ERROR' })
+  const original = spoolPendingSync(outside, record)!
+  ensureLogDirectory(paths.root)
+  symlinkSync(logPaths(outside).pending, paths.pending, 'junction')
+  expect(readPendingForProcess(root, record.bootId, 'data', record.procInst)).toEqual([])
+  expect(existsSync(original)).toBe(true)
+})
+
+test.each([0, 128 * 1024 ** 2])('a rotation during a child spool counts the renamed %i-byte segment', size => {
+  const root = journalFixture(), paths = logPaths(root)
+  ensureLogDirectory(paths.root)
+  writeFileSync(paths.active, '')
+  truncateSync(paths.active, size)
+  vi.mocked(readdirSync).mockImplementationOnce(() => {
+    renameSync(paths.active, join(paths.root, 'whomi.2026-01-01T000000Z.001.jsonl'))
+    return ['whomi.jsonl']
+  })
+  expect(writePendingSync(root, input(1, 'process.error', { proc: 'data', lvl: 'ERROR' }))).toBe(size === 0)
 })
 
 test('a crash write stays unpublished until sync succeeds and cleans up a failed staging file', () => {
@@ -506,6 +557,85 @@ describe('unified journal engine', () => {
     expect(sync).toHaveBeenCalledTimes(4)
     expect(f.records().at(-1)?.event).toBe('app.shutdown')
     await journal.close()
+  })
+
+  it.each(['data', 'agent'] as const)('replays only critical %s logs when the parent port silently drops messages', async role => {
+    const f = fixture(), journal = f.open(), pending = join(f.root, '.pending')
+    await journal.flush()
+    vi.stubEnv('WHOMI_LOG_ROOT', f.installDirectory)
+    vi.stubEnv('WHOMI_LOG_BOOT', journal.bootId)
+    vi.stubEnv('WHOMI_LOG_INSTANCE', 'silent-child')
+    const posted: LogInputRecord[] = [], spoolCounts: number[] = []
+    const logger = childProcessLogger(role, { postMessage(message) {
+      posted.push((message as { record: LogInputRecord }).record)
+      spoolCounts.push(readdirSync(pending).length)
+    } })
+    const spooled = () => readdirSync(pending).map(name => JSON.parse(readFileSync(join(pending, name), 'utf8')) as LogInputRecord)
+      .sort((a, b) => a.srcSeq - b.srcSeq)
+    try {
+      // A forked test worker needs Electron's undefined process.connected during emission.
+      const connected = Object.getOwnPropertyDescriptor(process, 'connected')
+      try {
+        if (connected) Object.defineProperty(process, 'connected', { configurable: true, value: undefined })
+        for (const lvl of ['DEBUG', 'INFO', 'WARN', 'ERROR', 'FATAL'] as const) logger.log({ sub: 'process', event: 'process.status', lvl })
+        logger.log({ sub: 'ipc', event: 'ipc.rejected', lvl: 'WARN' })
+      } finally { if (connected) Object.defineProperty(process, 'connected', connected) }
+      expect(spoolCounts).toEqual([0, 0, 0, 1, 2, 3])
+      const critical = posted.slice(3)
+      expect(spooled()).toEqual(critical)
+      // Main can finish the append and exit before the child receives its acknowledgement.
+      expect(await journal.ingestChildRecord(critical[0])).toBe(true)
+      logger.log({ sub: 'process', event: 'process.request.failed', lvl: 'ERROR' })
+      const latest = posted.at(-1)!
+      expect(spooled()).toEqual([...critical, latest])
+      await acceptChildLog({ ...journal, installDirectory: f.installDirectory }, role, 'silent-child', latest,
+        ack => logger.acknowledge(ack.srcSeq))
+      logger.acknowledge(latest.srcSeq)
+      logger.acknowledge(999)
+      expect(spooled()).toEqual(critical)
+      await journal.close()
+      const next = f.open({ bootId: 'boot-b' })
+      try {
+        await next.flush()
+        const replayed = f.all().filter(row => row.procInst === 'silent-child').sort((a, b) => a.srcSeq - b.srcSeq)
+        expect(replayed).toMatchObject([...critical, latest])
+        expect(readdirSync(pending)).toEqual([])
+      } finally { await next.close() }
+    } finally { await journal.close(); vi.unstubAllEnvs() }
+  })
+
+  it('acknowledges a critical child record only after a successful journal sync', async () => {
+    const f = fixture(), journal = f.open(), ack = vi.fn()
+    const logging = { ...journal, installDirectory: f.installDirectory }
+    const error = child(2), info = child(1, { lvl: 'INFO' })
+    try {
+      await journal.flush()
+      await acceptChildLog(logging, 'agent', 'child-a', info, ack)
+      vi.mocked(fsyncSync).mockImplementationOnce(() => { throw Error('Flush failed') })
+      await acceptChildLog(logging, 'agent', 'child-a', error, ack)
+      expect(ack).not.toHaveBeenCalled()
+      await acceptChildLog(logging, 'agent', 'child-a', error, ack)
+      expect(ack.mock.calls).toEqual([[{ method: 'logAck', srcSeq: error.srcSeq }]])
+      expect(f.records().filter(row => row.proc === 'agent')).toHaveLength(2)
+    } finally { await journal.close() }
+  })
+
+  it('keeps a current-boot fatal observable at child exit when startup replay got there first', async () => {
+    const f = fixture()
+    const record = child(1, { lvl: 'FATAL', event: 'process.uncaught_exception', failureId: 'original-failure', err: { code: 'CHILD_CRASH' } })
+    expect(writePendingSync(f.installDirectory, record)).toBe(true)
+    const journal = f.open({ bootId: record.bootId })
+    try {
+      await journal.flush()
+      const rows = () => f.all().filter(row => row.failureId === record.failureId)
+      expect(rows()).toHaveLength(1)
+      expect(readdirSync(join(f.root, '.pending'))).toHaveLength(1)
+      const recovery = recoverExitedChildLogs({ ...journal, installDirectory: f.installDirectory }, 'agent', record.procInst)
+      expect(recovery.fatal).toEqual({ failureId: record.failureId, err: record.err })
+      await recovery.writes
+      expect(rows()).toHaveLength(1)
+      expect(readdirSync(join(f.root, '.pending'))).toEqual([])
+    } finally { await journal.close() }
   })
 
   it('queues export cleanup behind accepted writes while keeping the original snapshot', async () => {

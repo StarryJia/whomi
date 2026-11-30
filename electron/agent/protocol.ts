@@ -1,5 +1,6 @@
 import type { FailureEvidence } from '../../src/shared/log-emitter'
 import type { LogInputRecord } from '../../src/shared/logging-contract'
+import type { ChildLogAck } from '../main/logging/child-emitter'
 import type { ThinkingLevel } from '../../src/shared/thinking'
 import type { AiModel, AiUsage } from '../../src/shared/ai-contract'
 import type { InsightReadRequest, InsightReadResult, InsightReadSpan } from '../../src/shared/insight-reader'
@@ -44,6 +45,7 @@ export type AgentRunInput = { thinkingLevel?: ThinkingLevel;
 export type AgentRunResult = { stopReason?: 'length'; text: string; usage: AiUsage; checkpoint: string } & Partial<FailureEvidence>
 export type AgentFailure = { code: string; action: string; usage?: AiUsage; retryable?: boolean } & Partial<FailureEvidence>
 export type AgentRequest = { id: number; method: 'run'; payload: AgentRunInput } | { id: number; method: 'cancel' | 'close'; reason?: 'timeout' | 'user' }
+  | ChildLogAck
   | { id: number; method: 'insightReply'; callId: number; result?: InsightReadResult | InsightRequestContext; error?: AgentFailure }
 export type AgentResponse = { id: number; result: AgentRunResult } | { id: number; error: AgentFailure } | { event: 'text'; id: number; text: string }
   | { event: 'insight'; id: number; callId: number; call: InsightHostCall }

@@ -549,6 +549,14 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
     await deps.saveCheckpoint(state, lastAccountedAt)
   }
 
+  async function saveAfterFailure(stage: InsightStage, error: unknown, failureId: string, target = 'insightCheckpoint') {
+    try { await save() }
+    catch (secondary) {
+      logInsightFailure(deps.log, 'persist.failed', secondary, { target, stage }, failureId)
+      throw error
+    }
+  }
+
   async function checkActive() {
     updateElapsed()
     if (deps.signal.aborted || state.elapsedMs >= state.limits.maxElapsedMs) {
@@ -680,11 +688,7 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
       attempt.status = 'failed'
       attempt.usage ??= (error as { usage?: AiUsage })?.usage
       const primary = logInsightFailure(deps.log, 'insight.runtime.failed', error, { stage, attempt: state.callsReserved })
-      try { await save() }
-      catch (secondary) {
-        logInsightFailure(deps.log, 'persist.failed', secondary, { target: 'requestReceipt', stage }, primary)
-        throw error
-      }
+      await saveAfterFailure(stage, error, primary, 'requestReceipt')
       deps.signal.throwIfAborted()
       if (timeout.aborted) throw budgetError('maxElapsedMs')
       throw error
@@ -793,14 +797,14 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
         if (!to) throw attachFailure(insightCapacityError(true), captureFailure(error))
         state.pendingRead = { ...layout, to, depth: layout.depth + 1, repairs: 0 }
         deps.onRetryPlanned?.(true, error)
-        await save()
+        await saveAfterFailure('reading', error, failureId)
         continue
       }
       if (mayRepair(error, layout.repairs) && remainingInsightBudget(state).calls > 1) {
         layout.repairs++
         decision('reading', 'readingValidation', 'correct', failureId)
         deps.onRetryPlanned?.(false, error)
-        await save()
+        await saveAfterFailure('reading', error, failureId)
         continue
       }
       decision('reading', 'readingValidation', 'terminate', failureId)
@@ -934,7 +938,7 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
             navigation.repairs++
             decision('reading', 'compactMemory', 'correct', failureId)
             deps.onRetryPlanned?.(false, error)
-            await save()
+            await saveAfterFailure('reading', error, failureId)
             continue
           }
           decision('reading', 'compactMemory', 'terminate', failureId)
@@ -1017,14 +1021,14 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
           check.pendingThrough = smaller
           check.shrinkDepth++
           deps.onRetryPlanned?.(true, error)
-          await save()
+          await saveAfterFailure('checking', error, failureId)
           continue
         }
         if (mayRepair(error, check.repairs) && check.rounds < state.limits.maxRoundsPerCheck && remainingInsightBudget(state).calls > 1) {
           check.repairs++
           decision('checking', 'checkingValidation', 'correct', failureId)
           deps.onRetryPlanned?.(false, error)
-          await save()
+          await saveAfterFailure('checking', error, failureId)
           continue
         }
         decision('checking', 'checkingValidation', 'terminate', failureId)
@@ -1083,7 +1087,7 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
         state.writingRepairs++
         decision('writing', 'reportValidation', 'correct', failureId)
         deps.onRetryPlanned?.(false, error)
-        await save()
+        await saveAfterFailure('writing', error, failureId)
         continue
       }
       decision('writing', 'reportValidation', 'terminate', failureId)

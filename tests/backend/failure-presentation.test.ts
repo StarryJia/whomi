@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import { BoundaryError, boundaryFromResponse, serializableError } from '../../src/shared/desktop-validation'
 import { failureFromUnknown, presentDiagnosticFailure, presentFailure, UNKNOWN_ERROR_MESSAGE } from '../../src/shared/failure-presentation'
 import { attachFailure, captureFailure, createProcessEmitter } from '../../src/shared/log-emitter'
+import type { LogInputRecord } from '../../src/shared/logging-contract'
 import { agentFailure, fromAgentFailure } from '../../electron/agent/failure-envelope'
 import { InsightValidationError, logInsightFailure, presentJournalFailure } from '../../electron/main/insight-diagnostics'
 
@@ -240,16 +241,34 @@ describe('About diagnostics from journal records', () => {
   const facts = { site: 'evidenceCard', rule: 'selfSourceRequired', fieldPath: 'supportingIds', expected: true, observed: false }
   const row = { sub: 'insight', err: { origin: 'whomi', code: 'INVALID_EVIDENCE' }, data: { ...facts, segmentNo: 2 } } as const
 
-  it('uses the same validation wording as the operation, with only the segment and correction facts recorded', () => {
-    const failure = new InsightValidationError('INVALID_EVIDENCE', '请核对证据卡。', facts)
+  it('preserves the repair instruction while the operation and journal describe the corrected segment', () => {
+    const ruleAction = '请核对证据卡。'
+    const failure = new InsightValidationError('INVALID_EVIDENCE', ruleAction, facts)
+    expect(failure).toMatchObject({ action: ruleAction, message: ruleAction })
     expect(presentJournalFailure(row)).toBe('第 2 段的证据卡有一项判断缺少本人的发言依据。')
     expect(presentJournalFailure(row)).toBe(failure.atAttempt(false, 2).businessDetail)
     expect(presentJournalFailure({ ...row, data: { ...row.data, corrected: true } })).toBe(failure.atAttempt(true, 2).businessDetail)
     expect(presentJournalFailure({ ...row, data: facts })).toBe('证据卡有一项判断缺少本人的发言依据。')
-    const entries: string[] = []
-    const log = createProcessEmitter({ bootId: 'boot', proc: 'main', procInst: 'main', pid: 1 }, record => entries.push(presentJournalFailure(record)))
-    logInsightFailure(log, 'insight.segment.failed', failure, { segmentNo: 2 })
-    expect(entries).toEqual(['第 2 段的证据卡有一项判断缺少本人的发言依据。'])
+    const expected = '第 2 段的证据卡已修正一次，仍有一项判断缺少本人的发言依据。'
+    expect(failure).toMatchObject({ action: ruleAction, message: ruleAction, businessDetail: expected, facts: { ...facts, corrected: true, segmentNo: 2 } })
+    const entries: LogInputRecord[] = []
+    const log = createProcessEmitter({ bootId: 'boot', proc: 'main', procInst: 'main', pid: 1 }, record => entries.push(record))
+    logInsightFailure(log, 'insight.segment.failed', failure)
+    expect(entries[0].data).toEqual(failure.facts)
+    expect(presentJournalFailure(entries[0])).toBe(expected)
+  })
+
+  it('keeps the incomplete save explanation only for the observed completed-state check', () => {
+    const expected = '保存报告后，任务仍未完成。'
+    const failure = new InsightValidationError('INSIGHT_SAVE_FAILED', expected,
+      { site: 'completeAnalysis', rule: 'completedStateRequired', fieldPath: 'state', expected: 'completed', observed: 'running' })
+    expect(failure).toMatchObject({ action: expected, message: expected, businessDetail: expected })
+    const entries: LogInputRecord[] = []
+    const log = createProcessEmitter({ bootId: 'boot', proc: 'main', procInst: 'main', pid: 1 }, record => entries.push(record))
+    logInsightFailure(log, 'insight.failed', failure)
+    logInsightFailure(log, 'insight.failed', new BoundaryError('INSIGHT_SAVE_FAILED', expected))
+    expect(entries.map(presentJournalFailure)).toEqual([expected, UNKNOWN_ERROR_MESSAGE])
+    expect(presentDiagnosticFailure(new BoundaryError('INSIGHT_SAVE_FAILED', expected))).toBe(UNKNOWN_ERROR_MESSAGE)
   })
 
   it('keeps provider explanations and failed status ahead of a locally observed validation rule', () => {

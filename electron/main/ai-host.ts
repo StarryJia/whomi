@@ -2,7 +2,7 @@ import { attachFailure, captureFailure, type FailureEvidence } from '../../src/s
 import { validateLogInput } from '../../src/shared/logging-contract'
 import { randomUUID } from 'node:crypto'
 import { agentFailure, fromAgentFailure } from '../agent/failure-envelope'
-import { acceptChildLog, childLogEnvironment, type ChildHostLogging } from './logging/child-emitter'
+import { acceptChildLog, childLogEnvironment, recoverExitedChildLogs, type ChildHostLogging } from './logging/child-emitter'
 import type { AgentResponse, InsightRuntimeCallbacks } from '../agent/protocol'
 import { utilityProcess } from 'electron'
 import { join } from 'node:path'
@@ -20,15 +20,18 @@ export function startAgentHost(directory: string, logging?: ChildHostLogging): A
   const pending = new Map<number, { request: PendingRequest; credentials: Set<string>; inFlight: Set<Promise<unknown>>; resolve(value: RuntimeResult): void; reject(error: Error): void; onText(text: string): void; insight?: InsightRuntimeCallbacks; release(): void }>()
   let lastRequests: PendingRequest[] = []
   const inFlight = () => pending.size ? [...pending.values()].map(entry => entry.request) : lastRequests
-  const exited = new Promise<void>(resolve => child.once('exit', exitCode => {
+  const exited = new Promise<void>(resolve => child.once('exit', async exitCode => {
     lastRequests = inFlight()
     closed = true
+    const recovery = !plannedShutdown && logging ? recoverExitedChildLogs(logging, 'agent', procInst) : undefined
+    fatal ??= recovery?.fatal
     const evidence = fatal ?? captureFailure({ code: 'AGENT_UNAVAILABLE' }, { origin: 'runtime' })
     logging?.log({ sub: 'process', event: 'process.exit', lvl: plannedShutdown ? 'INFO' : 'ERROR', ...(!plannedShutdown && evidence),
       data: { role: 'agent', procInst, exitCode, plannedShutdown, stackState: fatal?.err.stack?.length ? 'available' : 'unavailable',
         reqNos: lastRequests.map(request => request.reqNo), opIds: lastRequests.flatMap(request => request.opId ? [request.opId] : []) } })
     for (const value of pending.values()) { value.release(); value.reject(attachFailure(unavailable(), evidence)) }
     pending.clear()
+    if (recovery) await recovery.writes
     resolve()
   }))
   child.on('message', async (message: AgentResponse) => {
@@ -40,7 +43,7 @@ export function startAgentHost(directory: string, logging?: ChildHostLogging): A
       const row = message.record
       if (logging && validateLogInput(row) && row.proc === 'agent' && row.procInst === procInst && row.bootId === logging.bootId &&
         row.lvl === 'FATAL' && row.err && row.failureId) fatal = { err: row.err, failureId: row.failureId }
-      acceptChildLog(logging, 'agent', procInst, row)
+      await acceptChildLog(logging, 'agent', procInst, row, ack => { if (!closed) child.postMessage(ack) })
       return
     }
     const current = pending.get(message?.id)
@@ -84,7 +87,7 @@ export function startAgentHost(directory: string, logging?: ChildHostLogging): A
     get plannedShutdown() { return plannedShutdown },
     get stackState() { return fatal?.err.stack?.length ? 'available' : 'unavailable' },
     run(input: RuntimeInput, options) {
-      if (closed) return Promise.reject(unavailable())
+      if (closed) return Promise.reject(fatal ? attachFailure(unavailable(), fatal) : unavailable())
       if (options.signal.aborted) return Promise.reject(new DOMException('已停止', 'AbortError'))
       return new Promise<RuntimeResult>((resolve, reject) => {
         const id = ++sequence

@@ -50,13 +50,11 @@ export function attachFailure<T extends Error>(target: T, evidence: FailureEvide
 }
 
 export function createProcessEmitter(identity: Pick<LogInputRecord, 'bootId' | 'proc' | 'procInst' | 'pid'>,
-  send: (record: LogInputRecord) => void, fallback?: (record: LogInputRecord) => void): LogSink {
+  send: (record: LogInputRecord) => void): LogSink {
   let srcSeq = 0
   return (event, secrets) => {
     const record: LogInputRecord = JSON.parse(serializeBoundedJsonlLine({ ...event, ...identity, srcSeq: ++srcSeq,
       ts: new Date().toISOString(), monoMs: performance.now(), lvl: event.lvl ?? 'INFO' }, secrets))
-    // A fatal process may exit before the channel delivers the message. Both copies share one source identity.
-    if (record.lvl === 'FATAL') fallback?.(record)
-    try { send(record) } catch { if (record.lvl !== 'FATAL') fallback?.(record) }
+    try { send(record) } catch { /* A failed log transport must not interrupt the caller. */ }
   }
 }

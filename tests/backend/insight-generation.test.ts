@@ -1,6 +1,8 @@
 import { expect, test } from 'vitest'
 import type { AiModel } from '../../src/shared/ai-contract'
 import type { InsightSnapshot, InsightSourceMessage } from '../../src/shared/conversation-insights'
+import { BoundaryError } from '../../src/shared/boundary-error'
+import { captureFailure, type LogEvent } from '../../src/shared/log-emitter'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
 import { createInsightCheckpoint, type InsightCheckpoint } from '../../electron/main/insight-checkpoint'
 import { generateInsight, type InsightGenerationDeps } from '../../electron/main/insight-generation'
@@ -318,6 +320,8 @@ test('a jointly reconciled short memory can retain its wording when the complete
 
 test('resuming a rejected compression retains its single repair allowance and spent calls', async () => {
   const { input, deps, state } = memoryFixture()
+  const logs: LogEvent[] = []
+  deps.log = event => logs.push(event)
   deps.run = async request => result(retainEntries(JSON.parse(request.prompt)))
   const priorSave = deps.saveCheckpoint
   let paused = false
@@ -328,7 +332,11 @@ test('resuming a rejected compression retains its single repair allowance and sp
       throw new Error('fixture paused after compression repair was reserved')
     }
   }
-  await expect(generateInsight(input, deps)).rejects.toThrow('fixture paused after compression repair was reserved')
+  const failure = await generateInsight(input, deps).catch(error => error)
+  expect(failure).toMatchObject({ code: 'INVALID_INSIGHT_OUTPUT' })
+  expect(logs.find(event => event.event === 'insight.compaction.failed')?.failureId).toBe(captureFailure(failure).failureId)
+  expect(logs.find(event => event.event === 'persist.failed')).toMatchObject({ causedBy: captureFailure(failure).failureId,
+    err: { detail: 'fixture paused after compression repair was reserved' }, data: { stage: 'reading', target: 'insightCheckpoint' } })
   expect(state.checkpoint?.callsReserved).toBe(1)
   await expect(generateInsight({ ...input, checkpoint: state.checkpoint }, deps)).rejects.toMatchObject({ code: 'INVALID_INSIGHT_OUTPUT' })
   expect(state.checkpoint?.callsReserved).toBe(2)
@@ -1462,6 +1470,36 @@ test('capacity failures halve the saved fragment within eight retries without co
   expect(state.checkpoint?.callsReserved).toBe(dispatched)
   expect(state.checkpoint?.coveredMessageIds).toEqual([])
   expect(state.checkpoint?.pendingRead?.depth).toBe(dispatched - 1)
+})
+
+test.each([
+  ['reading', 'shrink'], ['reading', 'correct'], ['checking', 'shrink'], ['checking', 'correct'], ['writing', 'correct'],
+] as const)('a failed %s checkpoint preserves the reason for the %s retry', async (stage, retry) => {
+  const { input, deps } = setup([source('1', true, 'word '.repeat(270))], async request => {
+    if (JSON.parse(request.prompt).stage === stage) {
+      if (retry === 'shrink') throw new BoundaryError('MODEL_CONTEXT_LIMIT')
+      return result(null)
+    }
+    return result({ ...noObservations, candidates: stage === 'checking' ? [{ observation: '先核实', supportingIds: ['1'] }] : [] })
+  })
+  const logs: LogEvent[] = []
+  let primary: unknown
+  deps.log = event => logs.push(event)
+  deps.onRetryPlanned = (_shrink, error) => { primary = error }
+  const save = deps.saveCheckpoint
+  deps.saveCheckpoint = async (state, time) => {
+    if (primary) throw new Error('Disk full')
+    await save(state, time)
+  }
+  const failure = await generateInsight(input, deps).catch(error => error)
+  expect(failure).toBe(primary)
+  expect(failure).toMatchObject({ code: retry === 'shrink' ? 'MODEL_CONTEXT_LIMIT' : 'INVALID_INSIGHT_OUTPUT' })
+  const { failureId } = captureFailure(failure)
+  expect(logs.find(event => event.event === 'insight.decision' && event.data?.action === retry)).toMatchObject({ failureId, data: { stage } })
+  const secondary = logs.find(event => event.event === 'persist.failed')
+  expect(secondary).toMatchObject({ sub: 'storage', lvl: 'ERROR', err: { detail: 'Disk full' },
+    causedBy: failureId, data: { stage, target: 'insightCheckpoint' } })
+  expect(secondary?.failureId).not.toBe(failureId)
 })
 
 test.each([false, true])('a model timeout is retryable only once and cancellation stops the retry (cancel=%s)', async cancel => {

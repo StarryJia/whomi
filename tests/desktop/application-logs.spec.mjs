@@ -2,12 +2,14 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { access as fileAccess, copyFile, cp, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { access as fileAccess, copyFile, cp, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
 import { activeJournal, jsonlRecords, operationSlice } from './fixtures/journal.mjs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
+import { DatabaseSync } from 'node:sqlite'
+import { schemaVersion } from '../../electron/data/db/schema.ts'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts.ts'
 import { createInsightCheckpoint } from '../../electron/main/insight-checkpoint.ts'
 import { defaultInsightRunLimits } from '../../electron/main/insight-policy.ts'
@@ -15,6 +17,55 @@ import { defaultInsightRunLimits } from '../../electron/main/insight-policy.ts'
 const invoke = promisify(execFile)
 const explorerScript = fileURLToPath(new URL('./fixtures/windows-explorer.ps1', import.meta.url))
 const accessScript = fileURLToPath(new URL('./fixtures/windows-log-access.ps1', import.meta.url))
+
+test('replays an unacknowledged ERROR from a real data utility process on the next boot', async ({}, info) => {
+  const profile = await realpath(await mkdtemp(join(tmpdir(), 'whomi-runtime-child-logs-')))
+  const logs = join(profile, 'logs'), pending = join(logs, '.pending')
+  const launch = () => electron.launch({ args: [resolve('out/main/index.cjs'), '--whomi-runtime-test'],
+    env: { ...process.env, WHOMI_RUNTIME_TEST: profile } })
+  let app
+  try {
+    await writeFile(join(profile, 'probe.cjs'), 'module.exports = () => async () => true')
+    app = await launch()
+    await app.firstWindow()
+    const { bootId } = (await activeJournal(logs)).find(row => row.event === 'app.start')
+    const failureId = await app.evaluate(async ({ utilityProcess }, { entry, database, install, bootId }) => {
+      const child = utilityProcess.fork(entry, [database], { stdio: ['ignore', 'ignore', 'pipe'],
+        env: { ...process.env, WHOMI_LOG_ROOT: install, WHOMI_LOG_BOOT: bootId, WHOMI_LOG_INSTANCE: 'unacknowledged-data' } })
+      child.stderr?.pipe(process.stderr, { end: false })
+      return new Promise((resolve, reject) => {
+        let id
+        // Consume only the request reply; main never ingests or acknowledges this child's logs.
+        child.on('message', message => {
+          if (message.id !== 1) return
+          id = message.error?.failureId
+          child.kill()
+        })
+        child.once('exit', code => id ? resolve(id) : reject(Error('Data process exited without a request failure: ' + code)))
+        child.postMessage({ id: 1, method: 'aiStorage', payload: ['getAnalysis', ['1']] })
+      })
+    }, { entry: resolve('out/main/data/entry.cjs'), database: join(profile, 'isolated-database'), install: profile, bootId })
+    const files = await readdir(pending)
+    expect(files).toHaveLength(1)
+    const spool = join(pending, files[0])
+    await copyFile(spool, info.outputPath('unacknowledged.jsonl'))
+    const record = JSON.parse(await readFile(spool, 'utf8'))
+    expect(record).toMatchObject({ proc: 'data', lvl: 'ERROR', event: 'db.request.failed', failureId, err: { code: 'INVALID_TASK' } })
+    expect((await activeJournal(logs)).filter(row => row.failureId === failureId)).toEqual([])
+    await app.close(); app = undefined
+    app = await launch()
+    await app.firstWindow()
+    expect((await activeJournal(logs)).filter(row => row.failureId === failureId)).toMatchObject([
+      { procInst: record.procInst, bootId: record.bootId, srcSeq: record.srcSeq, lvl: 'ERROR', event: record.event },
+    ])
+    expect(await readdir(pending)).toEqual([])
+  } finally {
+    await app?.close()
+    if (dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('whomi-runtime-child-logs-')) {
+      await rm(profile, { recursive: true, force: true })
+    }
+  }
+})
 
 test('Windows data storage and import use installation logs across data changes and write permission failures', async ({}, info) => {
   test.skip(process.platform !== 'win32', 'Requires Windows file permissions.')
@@ -250,8 +301,39 @@ test('Windows data storage and import use installation logs across data changes 
   }
 })
 
-test('startup reports where to find logs when the selected data disk is unavailable', async ({}, info) => {
+async function failedStartup(profile, info, label) {
   const electronExecutable = createRequire(import.meta.url)('electron')
+  const result = await invoke(electronExecutable, [resolve('out/main/index.cjs'), '--whomi-runtime-test'], {
+    env: { ...process.env, WHOMI_RUNTIME_TEST: profile }, windowsHide: true, timeout: 12_000,
+  }).then(value => ({ ...value, code: 0 }), error => error)
+  await writeFile(info.outputPath(label + '-stdout.log'), result.stdout ?? '')
+  await writeFile(info.outputPath(label + '-stderr.log'), result.stderr ?? '')
+  expect(result.code).toBe(1)
+  return result.stderr
+}
+
+test('startup retains the newer database version and its failure ID after the data process exits', async ({}, info) => {
+  const profile = await realpath(await mkdtemp(join(tmpdir(), 'whomi-runtime-newer-database-')))
+  try {
+    const db = new DatabaseSync(join(profile, 'whomi.db'))
+    try { db.exec(`PRAGMA user_version = ${schemaVersion + 1}`) } finally { db.close() }
+    const logs = join(profile, 'logs')
+    expect(await failedStartup(profile, info, 'newer-database')).toContain('Whomi test startup failed: DB_VERSION_UNSUPPORTED ' + logs)
+    await copyFile(join(logs, 'whomi.jsonl'), info.outputPath('startup.jsonl'))
+    const rows = await activeJournal(logs)
+    const startup = rows.find(row => row.event === 'app.start_failed')
+    expect(startup).toMatchObject({ failureId: expect.any(String), err: { origin: 'whomi', decisionCode: 'DB_VERSION_UNSUPPORTED',
+      detail: `Database schema version ${schemaVersion + 1} is newer than supported version ${schemaVersion}` } })
+    expect(rows.find(row => row.event === 'db.migration.failed')).toMatchObject({ failureId: startup.failureId,
+      data: { fromVersion: schemaVersion + 1, toVersion: schemaVersion } })
+  } finally {
+    if (dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('whomi-runtime-newer-database-')) {
+      await rm(profile, { recursive: true, force: true })
+    }
+  }
+})
+
+test('startup reports where to find logs when the selected data disk is unavailable', async ({}, info) => {
   const profile = await realpath(await mkdtemp(join(tmpdir(), 'whomi-runtime-startup-logs-')))
   const logs = join(profile, 'logs')
   try {
@@ -265,17 +347,7 @@ test('startup reports where to find logs when the selected data disk is unavaila
     }
     await writeFile(info.outputPath('offline-location.txt'), offline)
     await writeFile(join(profile, 'storage-location.json'), JSON.stringify({ version: 1, path: offline, hasDatabase: true }))
-    const launch = () => invoke(electronExecutable, [resolve('out/main/index.cjs'), '--whomi-runtime-test'], {
-      env: { ...process.env, WHOMI_RUNTIME_TEST: profile }, windowsHide: true, timeout: 12_000,
-    })
-    const capture = async label => {
-      const result = await launch().then(value => ({ ...value, code: 0 }), error => error)
-      await writeFile(info.outputPath(label + '-stdout.log'), result.stdout ?? '')
-      await writeFile(info.outputPath(label + '-stderr.log'), result.stderr ?? '')
-      expect(result.code).toBe(1)
-      return result.stderr
-    }
-    expect(await capture('startup-log')).toContain('Whomi test startup failed: STORAGE_UNAVAILABLE ' + logs)
+    expect(await failedStartup(profile, info, 'startup-log')).toContain('Whomi test startup failed: STORAGE_UNAVAILABLE ' + logs)
     const records = await activeJournal(logs)
     const startup = records.find(row => row.event === 'app.start_failed')
     expect(startup).toMatchObject({ sub: 'app', lvl: 'ERROR', err: { decisionCode: 'STORAGE_UNAVAILABLE' } })
@@ -284,7 +356,7 @@ test('startup reports where to find logs when the selected data disk is unavaila
     await cp(join(logs, 'whomi.jsonl'), info.outputPath('startup.jsonl'))
     await rename(logs, join(profile, 'first-boot-logs'))
     await writeFile(logs, 'fixture blocks log directory creation')
-    expect(await capture('log-directory-unavailable')).toContain('Whomi test startup failed: STORAGE_UNAVAILABLE ERROR_LOG_UNWRITABLE')
+    expect(await failedStartup(profile, info, 'log-directory-unavailable')).toContain('Whomi test startup failed: STORAGE_UNAVAILABLE ERROR_LOG_UNWRITABLE')
   } finally {
     if (dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('whomi-runtime-startup-logs-')) {
       await rm(profile, { recursive: true, force: true })
