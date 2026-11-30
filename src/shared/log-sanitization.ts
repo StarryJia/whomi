@@ -28,7 +28,7 @@ function secretForms(secrets: readonly string[]) {
   return [...forms].sort((a, b) => b.length - a.length)
 }
 
-function stripEchoBlocks(text: string) {
+export function stripEchoBlocks(text: string) {
   // These delimiters introduce a verbatim payload. Nothing after one is diagnostic evidence.
   const echo = /\bReceived[ \t]+arguments[ \t]*:|(?:(?:^|[\r\n;])[ \t]*(?:(?:request|response|http)[ \t]+)?|\b(?:request|response)[ \t]+)(?:headers?|body)[ \t]*:[ \t]*(?=[{\[\r\n])/i.exec(text)
   return echo ? text.slice(0, echo.index).trimEnd() : text
@@ -50,10 +50,36 @@ function redactQueryValues(text: string) {
   return result + text.slice(copied)
 }
 
+// A new absolute path or URL after whitespace starts a separate diagnostic fact.
+const pathWord = /(?![a-z][\w+.-]*:[\\/])[^\s\\/:"<>|][^\s:"<>|]*/.source
+const unquotedPath = new RegExp('^' + pathWord + '(?:[ \\t]+' + pathWord + ')*', 'i')
+
+function redactFilePaths(text: string) {
+  // Bare POSIX routes can be provider endpoints. Match common local roots only at a path boundary.
+  const root = /(?<![\w.@+~%\]\\/-])(?:file:\/\/\/?(?:[a-z]:[\\/]+)?|(?:\\\\\?\\)?[a-z]:[\\/]+|(?:\\{2,}|(?<!:)\/\/)(?=[^\s\\/:"'<>|]+[\\/])|\/(?:home|users|root|volumes|mnt|tmp|var)(?=\/|[\s"',);]|$)\/?)/gi
+  let result = '', copied = 0
+  for (let match = root.exec(text); match; match = root.exec(text)) {
+    const quote = text[match.index - 1]
+    const quoted = quote === '"' || quote === "'"
+    const tail = quote === '"' ? /^[^"\r\n]*/ : quote === "'" ? /^(?:[^'\r\n]|'(?=[\p{L}\p{N}\\/_-]))*/u : unquotedPath
+    const rest = tail.exec(text.slice(root.lastIndex))?.[0] ?? ''
+    let end = root.lastIndex + rest.length
+    if (!quoted) {
+      // Spaces can belong to the final filename. Keep trailing prose after a recognizable extension.
+      const leaf = rest.slice(Math.max(rest.lastIndexOf('/'), rest.lastIndexOf('\\')) + 1)
+      const filename = /^.*\.[\p{L}\p{N}]{1,16}(?=[.,;!?)]*(?:[ \t]|$)|[。！？，；])/u.exec(leaf)
+      if (filename) end -= leaf.length - filename[0].length
+    }
+    result += text.slice(copied, match.index) + redacted
+    copied = root.lastIndex = end
+  }
+  return result + text.slice(copied)
+}
+
 function redact(text: string, forms: readonly string[]) {
   let clean = stripEchoBlocks(text)
   for (const form of forms) clean = clean.replaceAll(form, redacted)
-  return redactQueryValues(clean)
+  clean = redactQueryValues(clean)
     .replace(/(\b(?:authorization|proxy-authorization|(?:set-)?cookie|x-api-key)["']?[ \t]*[:=][ \t]*)(?:"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|[^\r\n]*)(?:\r?\n[ \t]+[^\r\n]*)*/gi,
       (match, field: string) => {
         const quote = match[field.length]
@@ -64,8 +90,7 @@ function redact(text: string, forms: readonly string[]) {
     .replace(/\bBearer[ \t]+[A-Za-z0-9_~+./=-]+/gi, 'Bearer ' + redacted)
     .replace(/\b(?:sk-[A-Za-z0-9_-]+|AIza[A-Za-z0-9_-]+|eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)/g, redacted)
     .replace(/(?<![\p{L}\p{M}\p{N}_.%+-])[\p{L}\p{M}\p{N}_.%+-]+@[\p{L}\p{M}\p{N}_-]+(?:\.[\p{L}\p{M}\p{N}_-]+)+/gu, redacted)
-    .replace(/(["'])(?:[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]|\/(?:home|Users)\/|\/root(?:\/|(?=\1)))[^\r\n]*?\1/gi, '$1' + redacted + '$1')
-    .replace(/(?:\b[A-Za-z]:[\\/](?:Users|Documents and Settings)[\\/]|\/(?:home|Users)\/|\/root\b\/?)(?:(?:[^\s\\/"'<>|),;]+[ \t]+)*[^\s\\/"'<>|),;]+[\\/])*[^\s\\/"'<>|),;]*(?:[ \t]+[^\s\\/"'<>|),;]+\.[a-z0-9]{1,12}\b)?/gi, redacted)
+  return redactFilePaths(clean)
 }
 
 export function sanitizeText(text: string, secrets: readonly string[] = []): string {
@@ -174,6 +199,16 @@ export function sanitizeStack(stack: unknown, secrets: readonly string[] = []) {
   return cleanStack(stack, secretForms(secrets))
 }
 
+export function stackWithoutMessage(error: Record<string, unknown>) {
+  const stack = error.stack
+  if (typeof stack === 'string' && typeof error.message === 'string') {
+    // Multiline exception messages can contain fake "at ..." lines.
+    const prefix = (typeof error.name === 'string' ? error.name : 'Error') + ': ' + error.message
+    if (stack.startsWith(prefix)) return stack.slice(prefix.length)
+  }
+  return stack
+}
+
 function cleanError(error: unknown, forms: readonly string[], depth = 0, seen = new Set<object>()): DiagnosticError {
   if (typeof error === 'string') error = { message: error }
   if (!isObject(error) || seen.has(error)) return {}
@@ -216,13 +251,7 @@ function cleanError(error: unknown, forms: readonly string[], depth = 0, seen = 
   const status = count(error.httpStatus ?? error.status)
   if (status !== undefined && status >= 100 && status <= 599) result.httpStatus = status
 
-  let stack = error.stack
-  if (typeof stack === 'string' && typeof error.message === 'string') {
-    // Multiline exception messages can contain fake "at ..." lines.
-    const prefix = (typeof error.name === 'string' ? error.name : 'Error') + ': ' + error.message
-    if (stack.startsWith(prefix)) stack = stack.slice(prefix.length)
-  }
-  Object.assign(result, cleanStack(stack, forms))
+  Object.assign(result, cleanStack(stackWithoutMessage(error), forms))
   if (count(error.omittedFrames)) result.omittedFrames = Math.min(Number.MAX_SAFE_INTEGER, (result.omittedFrames ?? 0) + Number(error.omittedFrames))
   if (depth < 2 && error.cause != null && !seen.has(error.cause as object)) {
     result.cause = cleanError(error.cause, forms, depth + 1, seen)

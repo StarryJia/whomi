@@ -1,57 +1,18 @@
 import type { AssistantMessage } from '@earendil-works/pi-ai'
 import type { AiUsage } from '../../src/shared/ai-contract'
 import { captureFailure, type FailureEvidence, type LogEvent, type LogSink } from '../../src/shared/log-emitter'
-import { parsePrivateJson, sanitizeErrorCode, sanitizeLogData, sanitizeToolValidationError } from '../../src/shared/log-sanitization'
+import { sanitizeErrorCode, sanitizeLogData, sanitizeToolValidationError, stackWithoutMessage } from '../../src/shared/log-sanitization'
+import { extractProviderError, readProviderErrorBody } from '../provider-error'
 import type { AgentRunInput } from './protocol'
 
 function fields(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' ? value as Record<string, unknown> : {}
 }
 
-type ProviderErrorFields = { message?: string; providerCode?: string; rawCode?: string; echoedSecrets: string[] }
-const htmlResponse = /^\s*<(?:!doctype\s+html|[a-z][\w:-]*(?:\s|\/?>))/i
-// Only provider error envelopes are diagnostic sources. All other stream chunks can contain model output.
-function providerError(value: unknown, sdkDepth?: number): ProviderErrorFields {
-  const record = fields(value)
-  const stringError = typeof record.error === 'string'
-  const nested = stringError ? fields({ message: record.error }) : fields(record.error ?? record)
-  const code = [nested.providerCode, nested.code, fields(nested.details).error_code, record.providerCode, record.code, nested.status, nested.type]
-    .find(value => (typeof value === 'string' && value.length > 0) || (typeof value === 'number' && Number.isFinite(value)))
-  const rawCode = [nested.rawCode, record.rawCode].find((value): value is string => typeof value === 'string' && value.length > 0)
-  const echoedSecrets: string[] = []
-  // Google's ErrorInfo may identify the invalid credential in structured metadata.
-  if (Array.isArray(nested.details)) for (const item of nested.details.slice(0, 32)) {
-    const info = fields(item)
-    if (info['@type'] !== 'type.googleapis.com/google.rpc.ErrorInfo') continue
-    const apiKey = fields(info.metadata).apiKey
-    if (typeof apiKey === 'string' && apiKey) echoedSecrets.push(apiKey)
-  }
-  const result: ProviderErrorFields = { message: typeof nested.message === 'string' ? nested.message : undefined,
-    providerCode: code === undefined ? undefined : String(code), rawCode, echoedSecrets }
-  // Google may put a serialized gateway response in error.message when its content type is absent.
-  if (stringError && result.message && htmlResponse.test(result.message)) delete result.message
-  if ((sdkDepth !== undefined || stringError) && result.message && /^\s*(?:\{\s*"|\[\s*[{"\[])/u.test(result.message)) {
-    const encoded = result.message
-    delete result.message
-    if ((sdkDepth ?? 0) < 2) try {
-      const inner = providerError(parsePrivateJson(encoded), (sdkDepth ?? 0) + 1)
-      result.message = inner.message
-      result.providerCode = inner.providerCode ?? result.providerCode
-      result.rawCode = inner.rawCode ?? result.rawCode
-      result.echoedSecrets.push(...inner.echoedSecrets)
-    } catch { /* An opaque body provides no diagnostic fields. */ }
-  }
-  return result
-}
-
 function sdkMessage(text: string | undefined) {
-  if (!text) return {}
-  const body = text.replace(/^(?:\S+ API error \(\d{3}\):\s*)?(?:[45]\d\d[:\s]+)?/i, '').trim()
-  if (body.startsWith('{')) {
-    try { return providerError(parsePrivateJson(body), 0) } catch { return {} }
-  }
-  if (htmlResponse.test(body) || /^(?:[45]\d\d\s*)?(?:\(no body\)|status code \(no body\)|\(no status code or body\))?$/i.test(body)) return {}
-  return { message: text }
+  const body = text?.replace(/^(?:\S+ API error \(\d{3}\):\s*)?(?:[45]\d\d[:\s]+)?/i, '')
+  if (!body || /^(?:[45]\d\d\s*)?(?:\(no body\)|status code \(no body\)|\(no status code or body\))?$/i.test(body.trim())) return
+  return extractProviderError({ message: body })
 }
 
 type ModelResponse = Pick<AssistantMessage, 'stopReason' | 'errorMessage' | 'rawStopReason' | 'diagnostics'>
@@ -67,41 +28,20 @@ const transportMessages = new Set([
 export class ProviderObservation {
   httpStatus?: number
   responseReceived?: boolean
-  private description?: ReturnType<typeof providerError>
+  private description?: ReturnType<typeof extractProviderError>
 
   async fetch(request: typeof fetch, ...args: Parameters<typeof fetch>) {
     let response: Response
+    this.description = undefined
+    this.httpStatus = undefined
     try { response = await request(...args) } catch (error) { this.responseReceived = false; throw error }
     this.httpStatus = response.status
     this.responseReceived = true
     if (!response.ok) {
       // Adapters often discard the provider code when constructing their own exception.
-      this.description = providerError({})
-      const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase()
-      const reader = response.clone().body?.getReader()
-      if (reader) {
-        const deadline = setTimeout(() => { void reader.cancel().catch(() => {}) }, 500)
-        const chunks: Uint8Array[] = []
-        let size = 0
-        try {
-          while (size <= 64 * 1024) {
-            const { done, value } = await reader.read()
-            if (done) {
-              const body = Buffer.concat(chunks).toString('utf8')
-              const trimmed = body.trim()
-              if (contentType === 'text/html' || htmlResponse.test(trimmed)) break
-              if (trimmed.startsWith('{') || trimmed.startsWith('[')) this.description = providerError(parsePrivateJson(body))
-              else if ((!contentType || contentType === 'text/plain') && trimmed && !/[\r\n]/.test(trimmed)) {
-                this.description = providerError({ message: body })
-              }
-              break
-            }
-            size += value.length
-            if (size <= 64 * 1024) chunks.push(value)
-          }
-        } catch { /* The SDK still receives the original response. */ }
-        finally { clearTimeout(deadline); void reader.cancel().catch(() => {}); reader.releaseLock() }
-      }
+      const body = await readProviderErrorBody(response.clone(), 64 * 1024)
+      this.description = body === null ? { echoedSecrets: [], rejectedMessage: true }
+        : extractProviderError(typeof body === 'string' ? { message: body } : body)
     }
     return response
   }
@@ -109,27 +49,31 @@ export class ProviderObservation {
   stream(value: unknown) {
     this.responseReceived = true
     const event = fields(value)
-    if (event.type === 'error' || event.error) this.description = providerError(event)
-    if (event.type === 'response.failed') this.description = providerError(event.response)
+    if (event.type === 'error' || event.error) this.description = extractProviderError(event)
+    if (event.type === 'response.failed') this.description = extractProviderError(event.response)
   }
 
   failure(response: Pick<AssistantMessage, 'errorMessage' | 'stopReason'> | undefined, cause: unknown, decisionCode: string,
     signal: AbortSignal, secrets: readonly string[], received = this.responseReceived): FailureEvidence {
     const raw = fields(cause)
-    const thrown = providerError(raw)
+    const thrown = this.description?.rejectedMessage ? undefined : extractProviderError(raw)
     const sdkEnvelope = raw.error && (typeof raw.error === 'object' || (typeof raw.error === 'string' && response?.errorMessage !== undefined))
-    const source = this.description ?? (sdkEnvelope ? thrown : undefined)
-    const sdk = sdkMessage(response?.errorMessage)
-    const localException = cause !== undefined && !source && response?.errorMessage === undefined
-    const detail = source ? source.message : localException && typeof raw.message === 'string' ? raw.message : sdk.message
-    const providerCode = localException ? undefined : this.description?.providerCode ?? thrown.providerCode ?? ('providerCode' in sdk ? sdk.providerCode : undefined)
-    const rawCode = this.description?.rawCode ?? thrown.rawCode ?? ('rawCode' in sdk ? sdk.rawCode : undefined)
-    const transportFailure = received === false || (!source && detail !== undefined && transportMessages.has(detail))
-    return captureFailure({ name: raw.name, stack: raw.stack, message: detail, code: localException ? raw.code : undefined, providerCode, rawCode, stopReason: response?.stopReason ?? 'error',
+    const localException = cause !== undefined && !this.description && !sdkEnvelope && response?.errorMessage === undefined
+    // A wrapper derived from a rejected envelope is not an independent explanation.
+    const allowFallback = !this.description?.rejectedMessage && !(sdkEnvelope && thrown?.rejectedMessage)
+    const sdk = allowFallback ? sdkMessage(response?.errorMessage) : undefined
+    const exception = allowFallback && !sdk?.message && this.description && !sdkEnvelope && typeof raw.message === 'string'
+      && raw.message !== response?.errorMessage ? sdkMessage(raw.message) : undefined
+    const detail = this.description?.message ?? (sdkEnvelope || localException ? thrown?.message : undefined) ?? sdk?.message ?? exception?.message
+    const sources = [this.description, thrown, sdk, exception]
+    const providerCode = localException ? undefined : sources.find(source => source?.providerCode)?.providerCode
+    const rawCode = sources.find(source => source?.rawCode)?.rawCode
+    const transportFailure = received === false || (!this.description && !sdkEnvelope && detail !== undefined && transportMessages.has(detail))
+    return captureFailure({ name: raw.name, stack: stackWithoutMessage(raw), message: detail, code: localException ? raw.code : undefined, providerCode, rawCode, stopReason: response?.stopReason ?? 'error',
       responseReceived: received ?? 'unknown', httpStatus: this.httpStatus ?? (localException ? undefined : raw.status),
       detailState: detail ? 'present' : 'absent', codeState: rawCode ? 'raw' : providerCode ? 'present' : 'absent' },
     { origin: signal.aborted ? 'whomi' : localException || transportFailure ? 'runtime' : 'provider', decisionCode,
-      secrets: [...secrets, ...thrown.echoedSecrets, ...(this.description?.echoedSecrets ?? []), ...('echoedSecrets' in sdk ? sdk.echoedSecrets ?? [] : [])] })
+      secrets: [...secrets, ...sources.flatMap(source => source?.echoedSecrets ?? [])] })
   }
 }
 

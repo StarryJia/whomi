@@ -1,7 +1,7 @@
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
-import { parsePrivateJson } from '../../src/shared/log-sanitization'
 import type { LogData } from '../../src/shared/logging-contract'
+import { extractProviderError, readProviderErrorBody } from '../provider-error'
 
 const fields = (value: unknown) => value && typeof value === 'object' ? value as Record<string, unknown> : {}
 export function authRequestSecrets(init: RequestInit) {
@@ -12,36 +12,22 @@ export function authRequestSecrets(init: RequestInit) {
 }
 
 export function authHttpError(mapped: BoundaryError, status: number | undefined, body: unknown, secrets: readonly string[] = []) {
-  const value = fields(body), nested = fields(value.error)
-  const code = nested.code ?? value.code ?? (typeof value.error === 'string' ? value.error : undefined)
-  const detail = nested.message ?? value.error_description ?? value.message
-  const returnedTokens = ['access_token', 'refresh_token', 'id_token', 'device_code', 'user_code', 'token']
-    .map(key => value[key]).filter((s): s is string => typeof s === 'string' && Boolean(s))
-  const evidence = captureFailure({ httpStatus: status, responseReceived: true, providerCode: code, stack: mapped.stack,
-    detail: typeof detail === 'string' ? detail : undefined }, { origin: 'provider', decisionCode: mapped.code, secrets: [...secrets, ...returnedTokens] })
+  const { message, providerCode, rawCode, echoedSecrets } = extractProviderError(body, 'auth')
+  const evidence = captureFailure({ httpStatus: status, responseReceived: true, providerCode, rawCode, stack: mapped.stack,
+    detail: message, detailState: message ? 'present' : 'absent', codeState: rawCode ? 'raw' : providerCode ? 'present' : 'absent',
+  }, { origin: 'provider', decisionCode: mapped.code, secrets: [...secrets, ...echoedSecrets] })
   return attachFailure(mapped, evidence)
 }
 
-// An unsuccessful auth response may also contain credentials. Only its defined error fields leave this boundary.
 export async function authResponseError(mapped: BoundaryError | ((error: Record<string, unknown>) => BoundaryError), response: Response, secrets: readonly string[] = []) {
-  let body: unknown
-  const reader = response.body?.getReader()
-  if (reader) {
-    // Returning a known HTTP failure must not wait for a stalled error body.
-    const deadline = setTimeout(() => { void reader.cancel().catch(() => {}) }, 500)
-    const chunks: Uint8Array[] = []
-    let bytes = 0
-    try {
-      while (bytes <= 128 * 1024) {
-        const { value, done } = await reader.read()
-        if (done) { body = parsePrivateJson(Buffer.concat(chunks).toString('utf8')); break }
-        bytes += value.byteLength
-        if (bytes <= 128 * 1024) chunks.push(value)
-      }
-    } catch { /* A status alone remains evidence for empty and malformed error bodies. */ }
-    finally { clearTimeout(deadline); void reader.cancel().catch(() => {}); reader.releaseLock() }
+  let body = await readProviderErrorBody(response, 128 * 1024)
+  const error = typeof mapped === 'function' ? mapped(fields(body)) : mapped
+  if (typeof body === 'string') {
+    // The quota sign-in notice displays a denial reason only from a structured error field.
+    const quotaDenied = error.code === 'CODEX_QUOTA_RESPONSE' && (response.status === 401 || response.status === 403)
+    body = quotaDenied ? undefined : { message: body }
   }
-  return authHttpError(typeof mapped === 'function' ? mapped(fields(body)) : mapped, response.status, body, secrets)
+  return authHttpError(error, response.status, body, secrets)
 }
 
 export function accountError(mapped: Error, error: unknown, secrets: readonly string[] = []) {
