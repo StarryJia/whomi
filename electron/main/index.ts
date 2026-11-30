@@ -1,3 +1,5 @@
+import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
+import { presentJournalFailure } from './insight-diagnostics'
 import { subscriptionHeaders } from './cherry-accounts-runner'
 import { createInsightSessionCleanup } from './insight-session-cleanup'
 import { app, BrowserWindow, Menu, session, ipcMain, dialog, safeStorage, shell } from 'electron'
@@ -24,17 +26,25 @@ import { createChatgptRunner } from './chatgpt-responses'
 import { createSettingsService } from './settings-service'
 import { createStorageLocationService, resolveStorageSelection } from './storage-location'
 import { settingsChannel, type SettingsApi, type SettingsSnapshot } from '../../src/shared/settings-contract'
+import { validateSettingsResult } from './settings-ipc'
 import { settingsMethods } from '../../src/data/settings-client'
 import type { ProcessingMember } from './message-processing'
 import { loadWindowState, rememberWindowState } from './window-state'
-import { createImportDiagnostics, snapshotDiagnostic } from './import-diagnostics'
-import { createAppErrorLogs } from './app-error-logs'
-import { createOperationDiagnostics } from './operation-diagnostics'
+import { createJournalImportDiagnostics } from './logging/import-diagnostics'
+import { createLogJournal } from './logging/journal'
+import { canonicalInstallDirectory } from './logging/paths'
+import { installMainFatalMonitor } from './logging/fatal-monitor'
+import { createJournalOperations, operationContext } from './logging/operations'
+import { captureFailure, type LogSink } from '../../src/shared/log-emitter'
+import type { LogData } from '../../src/shared/logging-contract'
+import { schemaVersion } from '../data/db/schema'
+import { createRendererLogReceiver } from './logging/renderer'
+import { rendererErrorChannel } from '../../src/shared/renderer-logging'
+import { ipcRejected } from './logging/ipc-diagnostics'
 import { createConversationRecorder, recordSetting } from './lifecycle-diagnostics'
 import { createImportOperationTracker } from './import-operation-tracker'
 import { operationDiagnosticsChannel } from '../../src/shared/operation-diagnostics-api'
-import { appExceptionChannel, importDiagnosticsChannel, type StoredImportDiagnostic } from '../../src/shared/import-diagnostics'
-import { version as appVersion } from '../../package.json'
+import { appExceptionChannel, importDiagnosticsChannel, snapshotDiagnostic, type StoredImportDiagnostic } from '../../src/shared/import-diagnostics'
 
 // 测试资料必须是操作系统临时目录下的独立目录。
 let testDirectory: string | undefined
@@ -54,10 +64,18 @@ let aiService: ReturnType<typeof createAiService> | undefined
 let quitting = false
 if (!app.requestSingleInstanceLock()) app.quit()
 else {
-  const installDirectory = app.isPackaged ? dirname(process.execPath) : testDirectory ?? app.getAppPath()
-  const appErrorLogs = createAppErrorLogs(installDirectory, app.getPath('userData'), appVersion, path => shell.openPath(path))
-  const operations = createOperationDiagnostics(installDirectory, appVersion, { onWriteFailure: () => appErrorLogs.recordWriteFailure() })
-  appErrorLogs.setOperationDiagnostics(operations)
+  const appVersion = app.getVersion().trim() || '0.0.0'
+  const installDirectory = canonicalInstallDirectory(app.isPackaged ? dirname(process.execPath) : testDirectory ?? app.getAppPath())
+  let notifyWriteFailure: (() => void) | undefined
+  let undeliveredWriteFailure = false
+  const journal = createLogJournal({ installDirectory, appRoot: join(__dirname, '../..'), appVersion, buildId: __WHOMI_BUILD_ID__,
+    appStartData: { targetSchemaVersion: schemaVersion, os: process.platform, arch: process.arch,
+      electronVersion: process.versions.electron, nodeVersion: process.versions.node, packaged: app.isPackaged },
+    onWriteFailure() { if (notifyWriteFailure) notifyWriteFailure(); else undeliveredWriteFailure = true },
+  })
+  const log: LogSink = (event, secrets) => journal.log({ ...operationContext.getStore(), ...event }, secrets)
+  const workerLogging = { installDirectory, bootId: journal.bootId, ingestChildRecord: journal.ingestChildRecord, log }
+  const operations = createJournalOperations(journal)
   const startup = operations.begin('startup', 'launch')
   operations.event(startup, 'startup')
   let previousMigration: string | undefined
@@ -72,59 +90,59 @@ else {
       operations.end(id, success ? 'success' : 'failed', { code })
     }
   }
-  process.on('uncaughtExceptionMonitor', (_error, origin) => appErrorLogs.recordMainException(origin))
+  installMainFatalMonitor(journal)
   let stoppingWorkers = false
   app.on('child-process-gone', (_event, details) => {
-    if (quitting || details.reason === 'clean-exit') return
-    const area = details.name === 'Whomi Data' ? 'data' : details.name === 'Whomi Agent' ? 'model' : 'main'
-    if (stoppingWorkers && details.reason === 'killed' && area !== 'main') return
-    const code = area === 'data' ? 'DATA_PROCESS_GONE' : area === 'model' ? 'AGENT_UNAVAILABLE' : 'MAIN_PROCESS_ERROR'
-    const id = operations.begin('startup', 'workerExit')
-    operations.event(id, 'workerExit', { code })
-    operations.end(id, 'failed', { code })
-    void appErrorLogs.record({ area, phase: 'child-process-exit', error: new BoundaryError(code) })
+    const role = details.name === 'Whomi Data' ? 'data' : details.name === 'Whomi Agent' ? 'agent' : details.type
+    const worker = role === 'data' ? dataHost : role === 'agent' ? agentHost : undefined
+    const plannedShutdown = quitting || stoppingWorkers || !!worker?.plannedShutdown
+    log({ sub: 'process', event: 'process.gone', lvl: plannedShutdown || details.reason === 'clean-exit' ? 'INFO' : 'ERROR',
+      data: { role, reason: details.reason, exitCode: details.exitCode, plannedShutdown,
+        stackState: worker?.stackState ?? 'unavailable', inFlight: worker?.inFlight() ?? [] } })
   })
   app.on('second-instance', () => { const window = BrowserWindow.getAllWindows()[0]; window?.show(); window?.focus() })
+  let importDrain: (() => Promise<unknown>) | undefined
+  app.on('will-quit', () => journal.shutdownSync())
   app.whenReady().then(async () => {
     const userDataPath = app.getPath('userData')
-    const requestData: DataHost['request'] = async <T>(method: string, args: unknown) => {
-      try { return await dataHost!.request<T>(method, args) }
-      catch (error) { void appErrorLogs.record({ area: 'data', phase: method, error }); throw error }
-    }
-    const importDiagnostics = createImportDiagnostics(userDataPath, appVersion, path => operations.openLegacyFile(path, file => shell.openPath(file)),
-      jobId => requestData('getImport', [jobId]), appErrorLogs, {
-        find: jobId => dataHost!.request('getImportDiagnosticFailure', jobId),
-        acknowledge: receipt => dataHost!.request('acknowledgeImportDiagnostic', receipt),
+    const requestData: DataHost['request'] = <T>(method: string, args: unknown, opId?: string) =>
+      dataHost!.request<T>(method, args, opId ?? operationContext.getStore()?.opId)
+    const importDiagnostics = createJournalImportDiagnostics(journal, path => shell.openPath(path),
+      jobId => requestData('getImport', [jobId]), {
+        find: jobId => requestData('getImportDiagnosticFailure', jobId),
+        acknowledge: receipt => requestData('acknowledgeImportDiagnostic', receipt),
       })
+    importDrain = importDiagnostics.flush
     let suspended = false, servicesClosed = false, requests = 0
     let publishImport: Parameters<DataHost['onEvent']>[0] = () => {}
     let publishAi: ReturnType<typeof createAiRouter>['publish'] = () => {}
-    const secrets = createCredentialVault(safeStorage)
-    const accountOptions = { directory: userDataPath, vault: secrets, openBrowser: (url: string) => shell.openExternal(url) }
+    const secrets = createCredentialVault(safeStorage, log)
+    const accountOptions = { appVersion, log, directory: userDataPath, vault: secrets, openBrowser: (url: string) => shell.openExternal(url) }
     const chatgpt = createChatgptAuth(accountOptions)
-    const codexQuota = createCodexQuota({ directory: userDataPath, vault: secrets })
+    const codexQuota = createCodexQuota({ log, directory: userDataPath, vault: secrets })
     const grok = createCherryAccount('grok-cli', { ...accountOptions, clientId: process.env.WHOMI_GROK_CLIENT_ID })
     const copilot = createCherryAccount('copilot', { ...accountOptions, clientId: process.env.WHOMI_COPILOT_CLIENT_ID })
     const accounts = { 'openai-codex': chatgpt, 'grok-cli': grok, copilot }
     const accountRunners = { 'openai-codex': createChatgptRunner((id, signal) => chatgpt.accessToken(id, signal)), 'grok-cli': grok.runner, copilot: copilot.runner }
     app.once('before-quit', () => { codexQuota.close(); for (const account of Object.values(accounts)) account.close() })
     async function startServices(directory: string, operationId?: string) {
-      dataHost = startDataHost(directory, (fromVersion, toVersion) => {
+      // Worker exit and message callbacks can outlive the operation that launched the process.
+      dataHost = operationContext.run({}, () => startDataHost(directory, (fromVersion, toVersion) => {
         if (operationId) operations.event(operationId, 'databaseUpgrade', { fromVersion, toVersion })
-      })
+      }, workerLogging))
       if (probeEnabled) (globalThis as typeof globalThis & { __whomiRuntimeProbe?: DataHost }).__whomiRuntimeProbe = dataHost
       const failures = await requestData<StoredImportDiagnostic[]>('unresolvedImportDiagnostics', null)
       for (const { diagnostic, counts, jobCreatedAt } of failures) void importDiagnostics.report(diagnostic, counts, jobCreatedAt).catch(() => {})
       dataHost.onEvent(snapshot => publishImport(snapshot))
       const insightSessions = createInsightSessionCleanup(directory, async id => {
-        try { await dataHost!.request('aiStorage', ['getAnalysis', [id]]); return true }
+        try { await requestData('aiStorage', ['getAnalysis', [id]]); return true }
         catch (error) {
           if (error instanceof BoundaryError && error.code === 'INVALID_TASK') return false
           throw error
         }
       })
-      await insightSessions.recover().catch(error => appErrorLogs.record({ area: 'data', phase: 'insight-cleanup', error }))
-      agentHost = startAgentHost(directory)
+      await insightSessions.recover().catch(error => log({ sub: 'storage', event: 'storage.cleanup_failed', lvl: 'ERROR', ...captureFailure(error) }))
+      agentHost = operationContext.run({}, () => startAgentHost(directory, workerLogging))
       aiService = createAiService({ storage: (method, args) => requestData('aiStorage', [method, args]), runtime: { run: async (input, options) => {
           if (!input.model.planAccount) return agentHost!.run(input, options)
           const provider: SubscriptionProviderId = input.model.planProvider ?? 'openai-codex'
@@ -133,11 +151,11 @@ else {
             if (!authorized || input.model.baseUrl !== authorized.baseUrl || input.model.protocol !== authorized.protocol) {
               throw new BoundaryError('INVALID_MODEL', '请重新选择此账户的模型。')
             }
-            const headers = provider === 'openai-codex' ? undefined : subscriptionHeaders(provider, input.model.model)
+            const headers = provider === 'openai-codex' ? undefined : subscriptionHeaders(provider, input.model.model, appVersion)
             return agentHost!.run({ ...input, insightSession: { ...input.insightSession, headers } }, options)
           }
           return accountRunners[provider].run(input, options)
-        } }, secrets, diagnostics: operations, deleteInsightSessions: insightSessions.remove, dataDirectory: directory, writeInsightTrace: true,
+        } }, secrets, diagnostics: operations, log, deleteInsightSessions: insightSessions.remove, dataDirectory: directory, writeInsightTrace: true,
         insightAccountAccess: async (model, accountId, signal) => {
           const provider = model.planProvider ?? 'openai-codex'
           return provider === 'openai-codex'
@@ -145,7 +163,6 @@ else {
             : accounts[provider].access(accountId, signal)
         },
         changed: (event, confirmationToken) => publishAi(event, confirmationToken),
-        logError: appErrorLogs.record,
         processing: async conversationId => {
           const [settings, members] = await Promise.all([requestData<SettingsSnapshot>('settingsStorage', ['get', []]), requestData<ProcessingMember[]>('listMembers', [conversationId])])
           return { settings: settings.processing, members }
@@ -153,21 +170,22 @@ else {
       servicesClosed = false
     }
     operations.event(startup, 'databaseOpen')
-    const storage = await resolveStorageSelection(userDataPath, id => { previousMigration = id })
-    appErrorLogs.setDataArchives(storage.path, storage.retainedErrorLogDirectories)
-    await startServices(storage.path, startup)
-    await finishReopen(true).catch(() => {})
-    await importDiagnostics.flush()
-    const aiRouter = createAiRouter(new Proxy({} as AiMethods, { get: (_target, method: keyof AiMethods) => (...args: unknown[]) => (aiService![method] as (...values: unknown[]) => Promise<unknown>)(...args) }))
+    await operationContext.run({ opId: startup }, async () => {
+      const selection = await resolveStorageSelection(userDataPath, id => { previousMigration = id }, log)
+      await startServices(selection.path, startup)
+      await finishReopen(true).catch(() => {})
+      await importDiagnostics.flush()
+    })
+    const aiRouter = createAiRouter(new Proxy({} as AiMethods, { get: (_target, method: keyof AiMethods) => (...args: unknown[]) => (aiService![method] as (...values: unknown[]) => Promise<unknown>)(...args) }), log)
     publishAi = aiRouter.publish
-    const locations = createStorageLocationService({ userDataPath, blockedDirectories: app.isPackaged ? [dirname(process.execPath)] : [],
+    const locations = createStorageLocationService({ log, userDataPath, blockedDirectories: app.isPackaged ? [dirname(process.execPath)] : [],
       async stopServices() {
         suspended = true
         const state = await requestData<{ importActive: boolean }>('storageState', null)
         if (requests > 1 || state.importActive || aiService!.isBusy()) { suspended = false; throw new BoundaryError('STORAGE_BUSY', '请先完成或取消导入，并停止模型任务后重试。') }
         servicesClosed = true
         stoppingWorkers = true
-        try { await aiService!.close() }
+        try { await aiService!.close(); await importDiagnostics.flush() }
         finally {
           await Promise.allSettled([agentHost!.close(), dataHost!.close()])
           stoppingWorkers = false
@@ -176,9 +194,10 @@ else {
         if (servicesClosed) await startServices(directory)
         suspended = false
       } })
-    const settingsService = createSettingsService({ accounts, codexQuota, storage: (method, args) => requestData('settingsStorage', [method, args]), secrets,
+    const settingsService = createSettingsService({ log, accounts, codexQuota, storage: (method, args) => requestData('settingsStorage', [method, args]), secrets,
       testModel: id => aiService!.testModel(id), beforeModelChange: async ids => { if (aiService!.hasModelWork(ids)) throw new BoundaryError('MODEL_BUSY', '请先停止使用此模型的任务后重试。') } })
-    const diagnostics: { code: string; action: string }[] = []
+    journal.setDebugEnabled((await operationContext.run({ opId: startup }, () => settingsService.get())).debug)
+    const rendererInstance = randomUUID()
     const credential = randomUUID()
     Menu.setApplicationMenu(null)
     const state = loadWindowState(app.getPath('userData'))
@@ -188,53 +207,61 @@ else {
       titleBarStyle: 'hidden',
       // 透明底色让窗口按钮区随页面遮罩一起变暗。
       ...(process.platform === 'win32' ? { titleBarOverlay: { color: '#00000000', symbolColor: '#5c6674', height: 36 } } : {}),
-      webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: [`--whomi-drop-key=${credential}`] },
+      webPreferences: { preload: join(__dirname, '../preload/index.cjs'), contextIsolation: true, sandbox: true, nodeIntegration: false, additionalArguments: ['--whomi-app-version=' + appVersion, '--whomi-log-boot=' + journal.bootId, '--whomi-log-instance=' + rendererInstance, `--whomi-drop-key=${credential}`] },
     })
     rememberWindowState(window, app.getPath('userData'))
-    const rendererFailure = (phase: string, code: string) => { void appErrorLogs.record({ area: 'renderer', phase, error: new BoundaryError(code) }) }
-    window.webContents.on('preload-error', () => rendererFailure('preload', 'PRELOAD_ERROR'))
-    window.webContents.on('render-process-gone', (_event, details) => {
-      if (!quitting && details.reason !== 'clean-exit') rendererFailure('process-exit', 'RENDERER_PROCESS_GONE')
+    const rendererLifecycle = (event: string, lvl: 'ERROR' | 'INFO' | 'WARN', data: LogData) =>
+      log({ sub: 'process', event, lvl, data: { role: 'renderer', plannedShutdown: quitting,
+        inFlight: [...(dataHost?.inFlight() ?? []), ...(agentHost?.inFlight() ?? [])], ...data } })
+    window.webContents.on('preload-error', (_event, path, error) => {
+      const evidence = captureFailure(error, { secrets: [path] })
+      log({ sub: 'process', event: 'process.preload_error', lvl: 'ERROR', ...evidence,
+        data: { role: 'renderer', stackState: error.stack ? 'available' : 'unavailable', plannedShutdown: quitting,
+          inFlight: [...(dataHost?.inFlight() ?? []), ...(agentHost?.inFlight() ?? [])] } })
     })
-    window.webContents.on('did-fail-load', (_event, code, _reason, _url, isMainFrame) => {
-      if (isMainFrame && code !== -3) rendererFailure('load', 'RENDERER_LOAD_FAILED')
-    })
-    let lastRendererError = 0
-    window.webContents.on('console-message', ({ level }) => {
-      const now = Date.now()
-      if (level !== 'error' || now - lastRendererError < 5_000) return
-      lastRendererError = now
-      rendererFailure('console', 'RENDERER_ERROR')
-    })
+    window.webContents.on('render-process-gone', (_event, details) => rendererLifecycle('process.renderer_gone',
+      quitting || details.reason === 'clean-exit' ? 'INFO' : 'ERROR', { reason: details.reason, exitCode: details.exitCode, stackState: 'unavailable' }))
+    window.webContents.on('did-fail-load', (_event, code, _reason, _url, isMainFrame) => rendererLifecycle('process.load_failed',
+      code === -3 ? 'INFO' : 'ERROR', { code, isMainFrame, stackState: 'unavailable' }))
+    window.on('unresponsive', () => rendererLifecycle('process.unresponsive', 'WARN', { stackState: 'unavailable' }))
+    window.on('responsive', () => rendererLifecycle('process.responsive', 'INFO', {}))
     window.once('ready-to-show', () => { if (state.maximized) window.maximize(); window.show() })
     const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
     const pagePath = join(__dirname, '../renderer/index.html')
     const appUrl = devUrl ? new URL(devUrl).href : pathToFileURL(pagePath).href
-    const reportLogFailure = (action: string) => {
-      if (!quitting && !window.isDestroyed()) window.webContents.send(appExceptionChannel, { title: '未能保存错误日志', detail: action })
+    const receiveRenderer = createRendererLogReceiver(journal, rendererInstance)
+    const onRendererError = (event: Electron.IpcMainEvent, input: unknown) =>
+      receiveRenderer(!window.isDestroyed() && isTrustedCaller(event, window, appUrl), input)
+    ipcMain.on(rendererErrorChannel, onRendererError)
+    const reportLogFailure = () => {
+      if (!quitting && !window.isDestroyed()) window.webContents.send(appExceptionChannel, { title: '未能保存错误日志', detail: '请检查日志目录的写入权限和磁盘可用空间。' })
     }
     const onExceptionListenerReady = (event: Electron.IpcMainEvent) => {
-      if (!window.isDestroyed() && isTrustedCaller(event, window, appUrl)) appErrorLogs.setWriteFailureListener(reportLogFailure)
+      if (!window.isDestroyed() && isTrustedCaller(event, window, appUrl)) {
+        notifyWriteFailure = reportLogFailure
+        if (undeliveredWriteFailure) { undeliveredWriteFailure = false; reportLogFailure() }
+      }
     }
     ipcMain.on(appExceptionChannel, onExceptionListenerReady)
-    window.webContents.on('did-navigate', () => appErrorLogs.setWriteFailureListener(undefined))
+    window.webContents.on('did-navigate', () => { notifyWriteFailure = undefined })
     window.once('closed', () => {
       ipcMain.removeListener(appExceptionChannel, onExceptionListenerReady)
-      appErrorLogs.setWriteFailureListener(undefined)
+      ipcMain.removeListener(rendererErrorChannel, onRendererError)
+      notifyWriteFailure = undefined
     })
     const windowId = window.webContents.id
     const grants = createSourceGrants()
     const imports = createImportOperationTracker(operations)
-    const router = createDesktopRouter({ grants, imports, request: (method, args) => method === 'deleteConversation'
+    const router = createDesktopRouter({ log, grants, imports, request: (method, args, opId) => method === 'deleteConversation'
       ? aiService!.deleteConversation((args as [string])[0], async () => { await requestData(method, args) })
-      : requestData(method, args), async chooseSources(_owner, kind) {
+      : requestData(method, args, opId), async chooseSources(_owner, kind) {
       const result = await dialog.showOpenDialog({ properties: kind === 'files' ? ['openFile', 'multiSelections'] : ['openDirectory'] })
         .catch(() => { throw new BoundaryError('PICKER_FAILED', '无法打开来源选择窗口。') })
       return result.canceled || !result.filePaths.length ? [] : grants.issue(window.webContents.id, result.filePaths, 'picker')
     } })
     publishImport = snapshot => {
       const diagnostic = snapshotDiagnostic(snapshot)
-      if (diagnostic) void importDiagnostics.report(diagnostic, snapshot.counts, snapshot.jobCreatedAt).catch(() => {})
+      if (diagnostic) void importDiagnostics.report(diagnostic, snapshot.counts, snapshot.jobCreatedAt, snapshot.operationId).catch(() => {})
       router.publish(snapshot)
     }
     const stopWindowEvents = router.onImport(window.webContents.id, snapshot => { if (!window.isDestroyed()) window.webContents.send(desktopChannels.progress, snapshot) })
@@ -247,9 +274,10 @@ else {
         const request = value as { method: unknown; args: unknown }
         requests++
         try { return { ok: true, value: await aiRouter.invoke(windowId, request.method, request.args) } } finally { requests-- }
-      } catch (error) { return { ok: false, error: serializableError(error) } }
+      } catch (error) { ipcRejected(log, aiChannels.call, 'invoke', 'renderer.main', serializableError(error).code, error); return { ok: false, error: serializableError(error) } }
     })
     const settingsApi: SettingsApi = { ...settingsService,
+      async setDebug(enabled) { await settingsService.setDebug(enabled); journal.setDebugEnabled(enabled) },
       async stopModelTasks(ids) { if (!Array.isArray(ids) || ids.length > 1000 || ids.some(id => typeof id !== 'string' || id.length > 128)) throw new BoundaryError('INVALID_ARGUMENT'); await aiService!.stopModelTasks(ids) },
       getStorage: () => locations.getStorage(),
       openStorageDirectory: () => locations.openDirectory(path => shell.openPath(path)),
@@ -261,10 +289,9 @@ else {
       async relocateStorage(token) {
         const id = operations.begin('storage', 'migrate')
         try {
-          const location = await locations.relocateStorage(windowId, token, {
+          const location = await operationContext.run({ opId: id }, () => locations.relocateStorage(windowId, token, {
             id, stage: (name, counts) => operations.event(id, name, { ...counts, sourceLocation: 'original', targetLocation: 'new' }),
-          })
-          appErrorLogs.setDataArchives(location.path, location.retainedErrorLogDirectories)
+          }))
           operations.event(id, 'waitingForRestart')
           return location
         } catch (error) {
@@ -273,8 +300,11 @@ else {
         }
       },
       async restart() { if (!suspended || !(await locations.getStorage()).restartRequired) throw new BoundaryError('INVALID_STATE'); app.relaunch(); app.quit() },
-      async getDiagnostics() { const current = await settingsService.get(); return { version: appVersion, platform: process.platform, entries: current.debug ? [...diagnostics] : [] } },
-      openErrorLogDirectory: appErrorLogs.open,
+      async getDiagnostics() {
+        const entries = (await journal.recentErrors(20)).map(row => ({ code: row.err?.code ?? row.event, action: presentJournalFailure(row) }))
+        return { version: appVersion, platform: process.platform, entries }
+      },
+      openErrorLogDirectory: async () => ({ path: await journal.openLogDirectory(path => shell.openPath(path)), missedRecords: journal.missedRecords }),
     }
     ipcMain.handle(settingsChannel, async (event, value: unknown) => {
       let method: keyof SettingsApi | undefined
@@ -287,13 +317,21 @@ else {
         requests++
         const apply = settingsApi[method] as (...args: unknown[]) => Promise<unknown>
         const args = value.args
-        try { return { ok: true, value: await recordSetting(operations, method, () => apply(...args)) } } finally { requests-- }
+        const name = method
+        try {
+          const value = await recordSetting(operations, name, async () => {
+            const result = await apply(...args)
+            validateSettingsResult(name, result)
+            return result
+          })
+          return { ok: true, value }
+        } finally { requests-- }
       } catch (error) {
         const failure = serializableError(error)
-        if (method && method !== 'testModel' && method !== 'openErrorLogDirectory') {
-          void appErrorLogs.record({ area: method === 'syncModels' || method === 'signInAccount' ? 'model' : 'main', phase: method, error })
-        }
-        diagnostics.push({ code: failure.code, action: '操作失败，请重试。' }); if (diagnostics.length > 20) diagnostics.shift()
+        const invalidResult = failure.code === 'INVALID_RESPONSE'
+        ipcRejected(log, settingsChannel, method ?? 'unknown', invalidResult ? 'main.renderer' : 'renderer.main',
+          invalidResult ? 'invalidResult' : failure.code === 'UNTRUSTED_CALLER' ? 'untrustedCaller'
+            : failure.code === 'INVALID_ARGUMENT' ? 'invalidArgs' : 'serviceFailed', error)
         return { ok: false, error: failure }
       }
     })
@@ -313,7 +351,7 @@ else {
           try { result = await router.invoke(window.webContents.id, request.method, request.args) } finally { requests-- }
         }
         return { ok: true, value: result }
-      } catch (error) { return { ok: false, error: serializableError(error) } }
+      } catch (error) { ipcRejected(log, dropped ? desktopChannels.drop : desktopChannels.call, 'invoke', 'renderer.main', serializableError(error).code, error); return { ok: false, error: serializableError(error) } }
     }
     ipcMain.handle(desktopChannels.call, (event, value) => handle(event, value))
     ipcMain.handle(desktopChannels.drop, (event, value) => handle(event, value, true))
@@ -329,20 +367,33 @@ else {
       ipcMain.removeHandler(operationDiagnosticsChannel)
     })
     ipcMain.handle(operationDiagnosticsChannel, async (event, method, value) => {
-      if (window.isDestroyed() || !isTrustedCaller(event, window, appUrl)) return
-      if (method === 'openInsightLog') {
+      if (window.isDestroyed() || !isTrustedCaller(event, window, appUrl)) {
+        const error = new BoundaryError('UNTRUSTED_CALLER')
+        ipcRejected(log, operationDiagnosticsChannel, 'invoke', 'renderer.main', 'untrustedCaller', error)
+        return { ok: false, error: serializableError(error) }
+      }
+      if (method === 'openInsightLog' || method === 'openBootLog') {
         try {
-          if (!isOperationId(value)) throw new BoundaryError('INVALID_ARGUMENT')
-          await operations.withFile(value, async path => {
-            if (await shell.openPath(path)) throw new BoundaryError('ERROR_LOG_OPEN_FAILED', '无法打开日志。请检查默认文本查看应用后重试。')
-          }, true, 'insight')
+          if (method === 'openBootLog' ? value !== undefined : !isOperationId(value)) throw new BoundaryError('INVALID_ARGUMENT')
+          if (method === 'openInsightLog' && !(await journal.listOperations()).some(op => op.opId === value && op.sub === 'insight')) {
+            throw new BoundaryError('DIAGNOSTIC_NOT_FOUND', '找不到这次洞察的日志。')
+          }
+          const path = method === 'openBootLog' ? await journal.exportBoot(journal.bootId) : await journal.exportOperation(value)
+          if (await shell.openPath(path)) throw new BoundaryError('ERROR_LOG_OPEN_FAILED', '无法打开日志。请检查默认文本查看应用后重试。')
           return { ok: true }
-        } catch (error) { return { ok: false, error: serializableError(error) } }
+        } catch (error) {
+          ipcRejected(log, operationDiagnosticsChannel, method, 'renderer.main', serializableError(error).code, error)
+          return { ok: false, error: serializableError(error) }
+        }
       }
       if (method === 'importRefresh' && value && typeof value.jobId === 'string'
         && (value.createdAt === undefined || Number.isSafeInteger(value.createdAt))
         && ['success', 'failed', 'unknown'].includes(value.result)) {
         await imports.refresh(value.jobId, value.createdAt, value.result)
+      } else {
+        const error = new BoundaryError('INVALID_ARGUMENT')
+        ipcRejected(log, operationDiagnosticsChannel, 'invoke', 'renderer.main', 'invalidArgs', error)
+        return { ok: false, error: serializableError(error) }
       }
     })
     ipcMain.handle(importDiagnosticsChannel, async (event, operation: unknown, value: unknown) => {
@@ -353,24 +404,16 @@ else {
           if (value && typeof value === 'object') {
             if (!('operationId' in value) || !isOperationId(value.operationId) || !('jobId' in value)
               || (value.jobId != null && !localId(value.jobId))) throw new BoundaryError('INVALID_ARGUMENT')
-            const id = value.operationId
-            const found = (await operations.list()).some(item => item.id === id && item.area === 'import')
-            if (found) {
-              try {
-                await operations.withFile(id, async path => {
-                  if (await shell.openPath(path)) throw new BoundaryError('IMPORT_LOG_OPEN_FAILED', '无法打开日志。请检查默认文本查看应用后重试。')
-                }, true)
-              } catch (error) {
-                if (!(error instanceof BoundaryError) || error.code !== 'DIAGNOSTIC_NOT_FOUND' || value.jobId == null) throw error
-                await importDiagnostics.open(value.jobId)
-              }
-            } else if (value.jobId != null) await importDiagnostics.open(value.jobId)
-            else throw new BoundaryError('IMPORT_LOG_MISSING', '找不到这次操作的日志。')
+            await importDiagnostics.open(value.jobId, value.operationId)
           } else await importDiagnostics.open(value)
         }
         else throw new BoundaryError('INVALID_ARGUMENT')
         return { ok: true }
-      } catch (error) { return { ok: false, error: serializableError(error) } }
+      } catch (error) {
+        ipcRejected(log, importDiagnosticsChannel, operation === 'open' || operation === 'report' ? operation : 'unknown',
+          'renderer.main', serializableError(error).code, error)
+        return { ok: false, error: serializableError(error) }
+      }
     })
     window.once('closed', () => { locations.revokeOwner(windowId); stopWindowEvents(); stopAiWindow(); aiRouter.release(windowId); router.releaseWindow(windowId); ipcMain.removeHandler(settingsChannel); ipcMain.removeHandler(aiChannels.call); ipcMain.removeHandler(desktopChannels.call); ipcMain.removeHandler(desktopChannels.drop); ipcMain.removeHandler(importDiagnosticsChannel) })
     window.webContents.setWindowOpenHandler(({ url }) => {
@@ -378,7 +421,7 @@ else {
         const link = new URL(url)
         if (['https:', 'http:'].includes(link.protocol) && link.hostname && !link.username && !link.password && url.length <= 8192 && !/[\u0000-\u001f\u007f]/.test(url)) {
           void shell.openExternal(link.href).catch(error => {
-            void appErrorLogs.record({ area: 'main', phase: 'openExternal', error })
+            log({ sub: 'app', event: 'app.open_external_failed', lvl: 'WARN', ...captureFailure(error, { secrets: [link.href] }) })
             if (!window.isDestroyed()) window.webContents.send(appExceptionChannel, { title: '无法打开链接', detail: '请将链接复制到浏览器中打开。' })
           })
         }
@@ -402,31 +445,33 @@ else {
   }).catch(async error => {
     if (quitting) return
     const code = error instanceof BoundaryError ? error.code : 'STARTUP_FAILED'
-    operations.end(startup, 'failed', { code })
+    const evidence = captureFailure(error)
+    const logged = await journal.logDurable({ sub: 'app', event: 'app.start_failed', lvl: 'ERROR', opId: startup, ...evidence })
+    operations.end(startup, 'failed', { code, primaryFailureId: evidence.failureId })
     await finishReopen(false, code).catch(() => {})
-    const logDirectory = await appErrorLogs.record({ area: 'startup', phase: 'initialize', error: error instanceof BoundaryError ? error : new BoundaryError('STARTUP_FAILED') })
-    const detail = error instanceof BoundaryError && error.code.startsWith('STORAGE_')
-      ? `${error.message}\n连接保存会话的磁盘或恢复原保存目录后，重新打开 Whomi。`
-      : '无法打开本地数据。请检查保存目录是否可访问，然后重新打开 Whomi。'
+    const logDirectory = logged ? join(installDirectory, 'logs') : undefined
+    const detail = presentDiagnosticFailure(error)
     if (probeEnabled) console.error('Whomi test startup failed:', serializableError(error).code, logDirectory ?? 'ERROR_LOG_UNWRITABLE')
     else dialog.showErrorBox('Whomi 无法启动', detail + (logDirectory
       ? `\n打开 ${logDirectory} 查看错误日志。`
-      : `\n${appErrorLogs.writeFailureAction}`))
+      : `\n请检查日志目录的写入权限和磁盘可用空间。`))
     await Promise.allSettled([agentHost?.close(), dataHost?.close()])
-    await operations.close()
+    journal.shutdownSync()
     app.exit(1)
   })
   app.on('window-all-closed', () => app.quit())
-  app.on('before-quit', (event) => {
-    if (!quitting && dataHost) {
-      event.preventDefault()
-      quitting = true
-      void (async () => {
-        try { await aiService?.close() } catch { /* 数据进程退出时仍需回收Agent进程。 */ }
-        await Promise.allSettled([agentHost?.close(), dataHost!.close()])
-        await appErrorLogs.flush()
-        await operations.close()
-      })().finally(() => app.quit())
-    }
+  let servicesStopped = false
+  app.on('before-quit', event => {
+    if (!dataHost || servicesStopped) return
+    event.preventDefault()
+    if (quitting) return
+    quitting = true
+    void (async () => {
+      try { await aiService?.close() } catch (error) {
+        log({ sub: 'app', event: 'app.stop_failed', lvl: 'ERROR', ...captureFailure(error) })
+      }
+      await importDrain?.()
+      await Promise.allSettled([agentHost?.close(), dataHost!.close()])
+    })().finally(() => { servicesStopped = true; app.quit() })
   })
 }

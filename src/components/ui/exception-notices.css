@@ -76,7 +76,20 @@
   white-space: pre-line;
 }
 
+.insight-notice-body { min-width: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
+.exception-notice > .insight-notice-body { padding: 0 14px 12px 40px; }
+.insight-notice-message { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.insight-notice-message[data-expanded='false'] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.insight-notice-body time { display: block; margin-top: 6px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.insight-notice-actions { display: flex; flex-wrap: wrap; column-gap: 14px; margin-top: 4px; }
+.insight-notice-link { min-height: 28px; padding: 2px 0; border: 0; background: transparent; color: var(--focus); font: inherit; cursor: pointer; }
+.insight-notice-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.insight-notice-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.insight-notice-link:disabled { opacity: .6; cursor: wait; }
+.insight-notice-body > [role='alert'] { display: block; margin-top: 4px; }
+
 @media (pointer: coarse) {
   .exception-notice-control { width: 44px; height: 44px; }
   .exception-notice-disclosure { height: 32px; }
+  .insight-notice-link { min-height: 44px; }
 }

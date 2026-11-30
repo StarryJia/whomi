@@ -19,7 +19,7 @@ test.each([8, 4600])('从服务入口发送 %i 条合成原文，按时段提取
   const errors: unknown[] = []
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args),
     secrets: { encrypt: String, decrypt: String }, runtime: new PiRuntime(directory), dataDirectory: directory,
-    writeInsightTrace: count === 8, logError: entry => errors.push(entry.error) })
+    writeInsightTrace: count === 8, log: entry => { if (entry.event === 'insight.failed' || entry.event === 'persist.failed') errors.push(entry.err) } })
   try {
     const db = store.writer
     db.exec(`INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'聚会','direct',0);

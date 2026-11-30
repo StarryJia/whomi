@@ -59,7 +59,8 @@ export function safeRole(name: unknown): string {
   if (parts.some(part => !part || part === '..' || part === '.')) throw new ImportFailure('MANIFEST_PATH')
   return parts.join('/')
 }
-export function createDiscovery(access: SourceAccess = sourceAccess, parsers: readonly ParserAdapter[] = getParsers()) {
+export function createDiscovery(access: SourceAccess = sourceAccess, parsers: readonly ParserAdapter[] = getParsers(),
+  onFailure?: (error: unknown, code: string) => void) {
   const records = new WeakMap<Discovery, readonly PrivateEntry[]>()
   function publish(entries: PrivateEntry[], unrecognized: { displayName: string }[], issues: ImportIssue[], totals?: Pick<Discovery, 'fileCount' | 'totalBytes'>): Discovery {
     const result = Object.freeze({ ...totals, entries: Object.freeze(entries.map(({ entryId, displayName, parser }) => Object.freeze({ entryId, displayName, formatId: parser.id }))),
@@ -81,6 +82,12 @@ export function createDiscovery(access: SourceAccess = sourceAccess, parsers: re
     checkSignal(signal)
     if (grants.length > importLimits.maxEntries) return publish([], [], [issue('ENTRY_LIMIT')])
     const entries: PrivateEntry[] = [], unknown: { displayName: string }[] = [], issues: ImportIssue[] = []
+    function failed(error: unknown, entryId?: string) {
+      checkSignal(signal)
+      const code = failureCode(error)
+      onFailure?.(error, code)
+      issues.push(issue(code, entryId))
+    }
     const files = new Map<string, SourceFile>(), visited = new Set<string>()
     let count = 0, exhausted = false
     async function walk(path: string, root: string, depth: number, ancestors: Set<string>) {
@@ -101,7 +108,7 @@ export function createDiscovery(access: SourceAccess = sourceAccess, parsers: re
           const next = new Set(ancestors).add(id)
           for (const name of names.sort()) await walk(join(actual, name), root, depth + 1, next)
         } else if (stat.isFile() && !files.has(id)) files.set(id, await inspectFile(access, root, path, basename(path)))
-      } catch (error) { checkSignal(signal); issues.push(issue(failureCode(error))) }
+      } catch (error) { failed(error) }
     }
     for (const grant of grants) {
       checkSignal(signal)
@@ -109,7 +116,7 @@ export function createDiscovery(access: SourceAccess = sourceAccess, parsers: re
         const actual = await access.realpath(resolve(grant.rootPath)), stat = await access.stat(actual)
         if (stat.isFile() && ++count > importLimits.maxEntries) { exhausted = true; issues.push(issue('ENTRY_LIMIT')); break }
         await walk(actual, stat.isDirectory() ? actual : dirname(actual), 0, new Set())
-      } catch (error) { checkSignal(signal); issues.push(issue(failureCode(error))) }
+      } catch (error) { failed(error) }
     }
     const consumed = new Set<string>()
     // Only the known extracted Takeout layout supplies a synthetic manifest.
@@ -168,7 +175,7 @@ export function createDiscovery(access: SourceAccess = sourceAccess, parsers: re
         }
         entries.push({ entryId, displayName: basename(file.path), sourcePath: file.path, parser, files: dependencies })
         if (matches.length > 1) issues.push(issue('FORMAT_PRIORITY_SELECTED', entryId, 'warning'))
-      } catch (error) { issues.push(issue(failureCode(error), entryId)) }
+      } catch (error) { failed(error, entryId) }
     }
     const result = entries.filter(e => e.generatedManifest || !consumed.has(identity(e.files[0].info)))
     checkSignal(signal)

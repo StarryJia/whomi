@@ -213,7 +213,7 @@ describe('正式设置', () => {
     const { api, user } = setup(false, false, true)
     await screen.findByRole('button', { name: '添加服务商' })
     await user.click(screen.getByRole('button', { name: '消息处理' }))
-    vi.mocked(api.saveProcessing).mockRejectedValueOnce(new Error('磁盘空间不足，请腾出空间后重试。'))
+    vi.mocked(api.saveProcessing).mockRejectedValueOnce({ code: 'STORAGE_UNWRITABLE', action: '磁盘空间不足，请腾出空间后重试。' })
     const toggle = screen.getByRole('switch', { name: '数据清洗' })
     await user.click(toggle)
     const processingSetting = screen.getByRole('region', { name: '数据清洗' })
@@ -231,7 +231,7 @@ describe('正式设置', () => {
     const { api, user } = setup(false)
     await user.click(await screen.findByRole('button', { name: '数据存储' }))
     const path = await screen.findByRole('button', { name: '打开保存目录 D:\\Whomi' })
-    vi.mocked(api.openStorageDirectory).mockRejectedValueOnce({ action: '无法打开保存目录，请检查目录后重试。' })
+    vi.mocked(api.openStorageDirectory).mockRejectedValueOnce({ code: 'STORAGE_OPEN_FAILED', action: '无法打开保存目录，请检查目录后重试。' })
     path.focus()
     await user.keyboard('{Enter}')
     expect(await screen.findByRole('alert')).toHaveTextContent('无法打开保存目录')
@@ -252,7 +252,7 @@ describe('正式设置', () => {
     await user.click(screen.getByRole('button', { name: '选择保存目录' }))
     vi.mocked(api.relocateStorage).mockRejectedValueOnce(new Error('目标目录不可写，请重新选择。'))
     await user.click(screen.getByRole('button', { name: '确认迁移' }))
-    await screen.findByText('目标目录不可写，请重新选择。')
+    expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
     await user.click(screen.getByRole('button', { name: '重试迁移' }))
     await screen.findByRole('button', { name: '立即重启' })
     expect(screen.getByRole('button', { name: '返回' })).toBeDisabled()
@@ -290,7 +290,7 @@ describe('正式设置', () => {
     await within(catalog).findByRole('checkbox', { name: '选择alpha' })
     await user.click(within(catalog).getByRole('button', { name: '全选' }))
     await user.click(within(catalog).getByRole('button', { name: '添加 3 项' }))
-    await within(catalog).findByText('已添加 1 项。添加失败，请重试。')
+    await within(catalog).findByText('已添加 1 项。发生未知错误')
     expect(within(catalog).getByRole('button', { name: '移除alpha' })).toBeInTheDocument()
     expect(within(catalog).getByRole('checkbox', { name: '选择beta' })).toBeChecked()
     expect(within(catalog).getByRole('checkbox', { name: '选择gamma' })).toBeChecked()
@@ -309,7 +309,7 @@ describe('正式设置', () => {
     await within(catalog).findByRole('checkbox', { name: '选择alpha' })
     await user.click(within(catalog).getByRole('button', { name: '全选' }))
     await user.click(within(catalog).getByRole('button', { name: '添加 3 项' }))
-    await within(catalog).findByText('已添加 1 项。添加失败，请重试。')
+    await within(catalog).findByText('已添加 1 项。发生未知错误')
     await user.click(within(catalog).getByRole('button', { name: '取消' }))
     expect(vi.mocked(api.saveModel).mock.calls.map(([input]) => input.model)).toEqual(['alpha', 'beta'])
     expect(api.removeModel).not.toHaveBeenCalled()
@@ -329,7 +329,7 @@ describe('正式设置', () => {
     await within(catalog).findByRole('checkbox', { name: '选择alpha' })
     await user.click(within(catalog).getByRole('button', { name: '全选' }))
     await user.click(within(catalog).getByRole('button', { name: '添加 3 项' }))
-    await within(catalog).findByText('已添加 1 项。添加失败，请重试。')
+    await within(catalog).findByText('已添加 1 项。发生未知错误')
     await user.click(within(catalog).getByRole('checkbox', { name: '选择beta' }))
     await user.click(within(catalog).getByRole('button', { name: '重试剩余模型' }))
     await waitFor(() => expect(catalog).not.toBeInTheDocument())
@@ -358,7 +358,7 @@ describe('正式设置', () => {
 
   it('检测失败可重试，运行中模型移除需明确停止', async () => {
     const { api, user } = setup(true, true, true)
-    vi.mocked(api.testModel).mockRejectedValueOnce(new Error('请检查模型标识后重试。'))
+    vi.mocked(api.testModel).mockRejectedValueOnce({ code: 'INVALID_MODEL', action: '请检查模型标识后重试。' })
     await user.click(await screen.findByRole('button', { name: '检测测试模型' }))
     const notices = await screen.findByRole('region', { name: '异常提醒' })
     expect(within(notices).getByRole('alert')).toHaveTextContent('模型操作失败')
@@ -407,6 +407,17 @@ describe('正式设置', () => {
     expect(vi.mocked(api.saveProcessing).mock.lastCall?.[0].mergeSeconds).toBe(181)
   })
 
+  it('调试关闭时显示运行中的桌面版本，保留预发布标识与构建编号', async () => {
+    vi.stubGlobal('whomi', { appVersion: '0.1.12-pr.54.4+build.7' })
+    try {
+      const { api, user } = setup(false)
+      await screen.findByRole('button', { name: '添加服务商' })
+      await user.click(screen.getByRole('button', { name: '关于 Whomi' }))
+      expect(screen.getByText('版本 0.1.12-pr.54.4+build.7')).toBeVisible()
+      expect(api.getDiagnostics).not.toHaveBeenCalled()
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('关于页保留项目仓库，调试默认关闭，开启后读取真实诊断并复制', async () => {
     const { api, user } = setup(false)
     await screen.findByRole('button', { name: '添加服务商' })
@@ -443,6 +454,28 @@ describe('正式设置', () => {
     expect(vi.mocked(api.openErrorLogDirectory).mock.calls).toEqual([[], []])
     expect(api.getDiagnostics).not.toHaveBeenCalled()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('桌面接口可用时从数据存储打开本次运行日志，工单说明指向导出的 JSONL 文件', async () => {
+    const openBootLog = vi.fn().mockRejectedValueOnce(new TypeError('private error')).mockResolvedValue(undefined)
+    vi.stubGlobal('whomi', { operationDiagnostics: { openBootLog } })
+    try {
+      const { api, user } = setup(false, false, true)
+      await user.click(await screen.findByRole('button', { name: '数据存储' }))
+      const open = screen.getByRole('button', { name: '打开本次运行日志' })
+      await user.click(open)
+      expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
+      await user.click(open)
+      expect(openBootLog).toHaveBeenCalledTimes(2)
+      expect(api.openErrorLogDirectory).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).toBeNull()
+      await user.click(screen.getByRole('button', { name: '创建问题工单说明' }))
+      const help = await screen.findByRole('tooltip')
+      expect(help).toHaveTextContent('logs/whomi.jsonl')
+      expect(help).toHaveTextContent('打开本次操作日志')
+      expect(help).toHaveTextContent('打开本次运行日志')
+      expect(help).toHaveTextContent('导出的 .jsonl 文件')
+    } finally { vi.unstubAllGlobals() }
   })
 
   it('服务商编辑图片失败保留表单，正确图片随显式保存提交', async () => {

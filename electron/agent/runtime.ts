@@ -1,3 +1,7 @@
+import { BoundaryError } from '../../src/shared/boundary-error'
+import { attachFailure, captureFailure, observedFailure, type LogSink } from '../../src/shared/log-emitter'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
+import { ProviderObservation, RunDiagnostics } from './request-diagnostics'
 import { insightModelProtocol, reasoningCapabilities } from './reasoning-capabilities'
 import { resolveAgentModelCapacity } from './model-capacity'
 import { createHash } from 'node:crypto'
@@ -16,7 +20,7 @@ import type { ResourceLoader } from '@earendil-works/pi-coding-agent'
 export type { AgentRunInput, AgentRunResult } from './protocol'
 
 function failure(code: string, action: string) {
-  return Object.assign(new Error(action), { code, action })
+  return new BoundaryError(code, action)
 }
 function abortError() { return new DOMException('回答已停止。', 'AbortError') }
 
@@ -31,8 +35,9 @@ function segmentSessionId(taskKey: string, modelSessionKey = '') {
 
 export class PiRuntime {
   constructor(readonly directory: string) {}
-  async run(input: AgentRunInput, options: { signal: AbortSignal; onText: (text: string) => void; insight?: InsightRuntimeCallbacks }): Promise<AgentRunResult> {
+  async run(input: AgentRunInput, options: { signal: AbortSignal; onText: (text: string) => void; insight?: InsightRuntimeCallbacks; log?: LogSink }): Promise<AgentRunResult> {
     options.signal.throwIfAborted()
+    const diagnostics = new RunDiagnostics(input, options.log)
     const configuredApi = input.model.protocol ?? defaultModelProtocol
     if (!isModelProtocol(configuredApi)) throw failure('INVALID_MODEL', '请选择连接协议后重试。')
     const baseUrl = modelProtocolBaseUrl(input.model.baseUrl, configuredApi)
@@ -53,7 +58,7 @@ export class PiRuntime {
     if (extracting) manager = SessionManager.inMemory(cwd, { id: segmentSessionId(input.key, autonomous.modelSessionKey) })
     else if (input.checkpoint) {
       try {
-        const checkpoint = JSON.parse(input.checkpoint) as { sessionFile: unknown; leafId: unknown }
+        const checkpoint = parsePrivateJson(input.checkpoint) as { sessionFile: unknown; leafId: unknown }
         if (typeof checkpoint.sessionFile !== 'string' || typeof checkpoint.leafId !== 'string' ||
           !existsSync(checkpoint.sessionFile) || dirname(realpathSync(checkpoint.sessionFile)) !== realpathSync(sessionDir) ||
           !checkpoint.sessionFile.endsWith('.jsonl')) throw new Error('invalid checkpoint')
@@ -61,7 +66,10 @@ export class PiRuntime {
         if (!manager.getEntry(checkpoint.leafId)) throw new Error('missing leaf')
         // branch 只改变内存指针，每次恢复都必须重设已提交位置。
         manager.branch(checkpoint.leafId)
-      } catch { throw failure('INVALID_CHECKPOINT', '请重新打开对话后重试。') }
+      } catch (error) {
+        throw attachFailure(failure('INVALID_CHECKPOINT', '请重新打开对话后重试。'), captureFailure(error, {
+          origin: 'whomi', decisionCode: 'INVALID_CHECKPOINT', secrets: diagnostics.secrets }))
+      }
     } else manager = SessionManager.create(cwd, sessionDir)
 
     // 切换服务商后隔离模型身份，避免重放同名模型的签名推理。
@@ -123,7 +131,7 @@ export class PiRuntime {
     const reader = autonomous && options.insight && !extracting ? createInsightTool(options.insight, limits.maxInputTokens, () => {
       // When usage is unreported, our conservative page estimate can run out before Pi's threshold.
       settingsManager.applyOverrides({ compaction: { ...compaction, reserveTokens: limits.contextWindow } })
-    }, autonomous.mode === 'synthesis' ? 'synthesis' : 'reading') : undefined
+    }, autonomous.mode === 'synthesis' ? 'synthesis' : 'reading', diagnostics) : undefined
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, resourceLoader: loader, settingsManager, sessionManager: manager,
       tools: reader ? ['read_messages'] : [], customTools: reader ? [reader.tool] : [], thinkingLevel: thinkingLevel ?? 'off' })
     if (useInsightResponses || capabilities?.supportsReasoningInclude === false) {
@@ -144,7 +152,7 @@ export class PiRuntime {
     }
     const observed = autonomous && options.insight
       ? observeInsightSession(session, manager, options.insight, autonomous.processing, input.systemPrompt, options.signal, reader,
-        { maxTokens: outputLimit, maxInputTokens: limits.maxInputTokens }, api, autonomous.fixedPromptLength, autonomous.mode !== undefined)
+        { maxTokens: outputLimit, maxInputTokens: limits.maxInputTokens }, api, autonomous.fixedPromptLength, autonomous.mode !== undefined, diagnostics)
       : undefined
     let text = ''
     let firstTokenMs: number | undefined
@@ -156,9 +164,20 @@ export class PiRuntime {
     let retryableEmptyResponse = false
     const started = performance.now()
     const startedAt = Date.now()
+    let direct: { reqNo: number; observation: ProviderObservation } | undefined
+    if (!observed) {
+      const stream = session.agent.streamFunction
+      session.agent.streamFunction = (selected, context, streamOptions) => {
+        const observation = new ProviderObservation()
+        direct = { reqNo: diagnostics.begin('inference'), observation }
+        return stream(selected, context, { ...streamOptions,
+          ...(api !== 'google-generative-ai' && { fetch: (...args: Parameters<typeof fetch>) => observation.fetch(streamOptions?.fetch ?? globalThis.fetch, ...args) }) })
+      }
+    }
     const previousObserver = session.agent.onProviderStreamEvent
     session.agent.onProviderStreamEvent = async (data, selected) => {
       await previousObserver?.(data, selected)
+      direct?.observation.stream(data)
       reported = protocolUsage(api, data, reported)
     }
     const unsubscribe = session.subscribe(event => {
@@ -181,6 +200,11 @@ export class PiRuntime {
         stopReason = event.message.stopReason
         contextExceeded = stopReason === 'error' && isContextOverflow(event.message)
         timedOut = input.purpose === 'insight' && stopReason === 'error' && isPiTimeout(api, event.message.errorMessage)
+        if (direct) {
+          diagnostics.end('inference', direct.reqNo, direct.observation, event.message, undefined, options.signal, usageSnapshot(),
+            contextExceeded ? 'MODEL_CONTEXT_LIMIT' : timedOut ? 'MODEL_TIMEOUT' : stopReason === 'error' ? 'MODEL_REQUEST_FAILED' : undefined)
+          direct = undefined
+        }
         retryableEmptyResponse = !!autonomous && isRetryableAssistantError(event.message)
           && event.message.content.length === 0 && event.message.usage.totalTokens === 0
       }
@@ -199,27 +223,34 @@ export class PiRuntime {
       if (options.signal.aborted) throw abortError()
       await session.prompt(input.prompt, { expandPromptTemplates: false })
       await observed?.flush()
-      if (options.signal.aborted || stopReason === 'aborted') throw abortError()
+      if (options.signal.aborted) throw options.signal.reason?.name === 'TimeoutError' ? modelTimeout() : abortError()
+      if (stopReason === 'aborted') throw failure('UPSTREAM_ABORTED', '模型服务中断了回答，请重试。')
       const recoveryFailure = observed?.recoveryFailure()
-      if (recoveryFailure) throw Object.assign(insightRequestError(recoveryFailure), { retryable: false })
+      if (recoveryFailure) {
+        const error = Object.assign(insightRequestError(recoveryFailure), { retryable: false })
+        const evidence = observed?.recoveryEvidence()
+        throw evidence ? attachFailure(error, evidence) : error
+      }
       if (contextExceeded) throw modelContextLimit()
       if (timedOut) throw modelTimeout()
       if (!final || stopReason === 'error' || stopReason === 'pending') {
         const code = observed?.lastFailure()
         if (observed) throw Object.assign(insightRequestError(code ?? 'MODEL_REQUEST_FAILED'), { retryable: retryableEmptyResponse })
-        throw failure('MODEL_REQUEST_FAILED', '请检查模型服务后重试。')
+        throw new BoundaryError('MODEL_REQUEST_FAILED')
       }
       const usage = usageSnapshot()
-      if (extracting) return { text: observed!.lastText(), usage, checkpoint: '', ...(stopReason === 'length' && { stopReason: 'length' as const }) }
+      if (extracting) return { text: observed!.lastText(), usage, checkpoint: '', ...(stopReason === 'length' && { stopReason: 'length' as const, ...diagnostics.lastFailure }) }
       const sessionFile = manager.getSessionFile()
       const leafId = manager.getLeafId()
       if (!sessionFile || !leafId) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
-      return { ...(stopReason === 'length' ? { stopReason: 'length' as const } : {}), text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint: JSON.stringify({ sessionFile, leafId }) }
+      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}), text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint: JSON.stringify({ sessionFile, leafId }) }
     } catch (error) {
-      if (!options.signal.aborted && input.purpose === 'insight' && error instanceof Error && isProviderTimeout(error)) {
-        throw Object.assign(modelTimeout(), { usage: usageSnapshot() })
-      }
-      throw Object.assign(error instanceof Error ? error : failure('MODEL_REQUEST_FAILED', '请检查模型服务后重试。'), { usage: usageSnapshot() })
+      const timedOut = !options.signal.aborted && input.purpose === 'insight' && error instanceof Error && isProviderTimeout(error)
+      const mapped = timedOut ? modelTimeout() : error instanceof Error ? error : new BoundaryError('MODEL_REQUEST_FAILED')
+      if (direct) diagnostics.end('inference', direct.reqNo, direct.observation, undefined, error, options.signal, usageSnapshot(),
+        timedOut ? 'MODEL_TIMEOUT' : 'MODEL_REQUEST_FAILED')
+      const evidence = observedFailure(error) ?? diagnostics.lastFailure ?? captureFailure(error, { origin: 'runtime', secrets: diagnostics.secrets })
+      throw Object.assign(attachFailure(mapped, evidence), { usage: usageSnapshot() })
     } finally {
       options.signal.removeEventListener('abort', abort)
       unsubscribe()

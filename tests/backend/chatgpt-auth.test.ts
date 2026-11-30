@@ -16,6 +16,7 @@ import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
 import { temporaryStore } from './helpers'
 import { sourceMessages } from '../desktop/fixtures/moving-chat.mjs'
 import { simpleInsightReply } from '../desktop/fixtures/insight-model.mjs'
+import type { LogEvent } from '../../src/shared/log-emitter'
 
 const issuer = 'https://auth.openai.com'
 const resource = 'https://api.openai.com/v1'
@@ -27,6 +28,7 @@ const cleanups: Array<() => void> = []
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup() })
 
 function fixture() {
+  const logs: LogEvent[] = []
   const directory = mkdtempSync(join(tmpdir(), 'whomi-auth-fixture-'))
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }))
   let authorization: URL, refresh = 0, token = 0
@@ -54,7 +56,7 @@ function fixture() {
     expect(body.get('resource')).toBe(resource)
     if (body.get('grant_type') === 'refresh_token') {
       refresh++
-      if (config.badRefresh) return Response.json({ error:'invalid_grant', error_description:'private-secret' }, {status:400})
+      if (config.badRefresh) return Response.json({ error:'invalid_grant', error_description:'授权失效 refresh-private-1' }, {status:400})
       expect(body.get('refresh_token')).toBe('refresh-private-1')
       return Response.json({access_token:'access-private-2',refresh_token:'refresh-private-2',expires_in:3600,token_type:'Bearer'})
     }
@@ -67,7 +69,7 @@ function fixture() {
     return Response.json({id_token:idToken, access_token:'access-private-1',refresh_token:'refresh-private-1',
       scope:config.scope, expires_in:config.expire, token_type:'Bearer'})
   }
-  const options = { directory, openBrowser, fetch: request, vault:{
+  const options = { directory, openBrowser, fetch: request, log: (row: LogEvent) => logs.push(row), vault:{
     encrypt:(value:string)=>Buffer.from(value).toString('base64'), decrypt:(value:string)=>Buffer.from(value,'base64').toString() }}
   const auth = createChatgptAuth(options)
   cleanups.push(() => auth.close())
@@ -81,7 +83,7 @@ function fixture() {
     target.search = new URLSearchParams({ state:url.searchParams.get('state')!, client_id:issuedClient, code:'one-time-code',...params }).toString()
     return fetch(target)
   }
-  return { auth,options,config,openBrowser,browserLink,callback,revoke, counters:()=>({token,refresh,modelCredential}) }
+  return { auth,options,config,openBrowser,browserLink,callback,revoke,logs, counters:()=>({token,refresh,modelCredential}) }
 }
 
 test('Whomi owns its browser grant, rejects unbound callbacks, and shows only the active account model catalog',async()=>{
@@ -118,10 +120,22 @@ test.each(['cancel','deny','missing-scope','bad-nonce'])('cancelled and unverifi
   const done = expect(f.auth.signIn()).rejects.toMatchObject({code:expect.stringMatching(/^CHATGPT_/)})
   await f.browserLink()
   if (kind==='cancel') f.auth.cancel()
-  else await f.callback(kind==='deny'?{error:'access_denied'}:{})
+  else await f.callback(kind==='deny'?{error:'access_denied', error_description:'用户拒绝了授权 one-time-code'}:{})
   await done
   expect((await f.auth.getStatus()).state).toBe('disconnected')
   expect(f.counters().token).toBe(kind==='deny'||kind==='cancel'?0:1)
+  if (kind === 'deny') expect(f.logs.at(-1)).toMatchObject({ event: 'auth.sign_in.failed',
+    err: { providerCode: 'access_denied', decisionCode: 'CHATGPT_DENIED', detail: '用户拒绝了授权 [redacted]' } })
+})
+
+test('a denied sign-in ignores a serialized request in the callback description', async () => {
+  const f = fixture()
+  const done = expect(f.auth.signIn()).rejects.toMatchObject({ code: 'CHATGPT_DENIED',
+    err: { providerCode: 'access_denied', detailState: 'absent' }, message: expect.not.stringContaining('private prompt') })
+  await f.callback({ error: 'access_denied', error_description: JSON.stringify({ prompt: 'private prompt' }) })
+  await done
+  expect(f.logs.at(-1)?.err).not.toHaveProperty('detail')
+  expect(JSON.stringify(f.logs)).not.toContain('private prompt')
 })
 
 test('concurrent operations refresh once, persist rotation and revoke the latest session on sign-out',async()=>{
@@ -143,6 +157,11 @@ test('revoked refresh clears only Whomi credentials and returns a public recover
   const done=f.auth.signIn(); await f.callback()
   const account=(await done).accountId!
   await expect(f.auth.accessToken(account)).rejects.toMatchObject({code:'CHATGPT_RECONNECT'})
+  const failure = f.logs.find(row => row.event === 'auth.refresh.failed')
+  expect(failure).toMatchObject({ sub: 'auth', lvl: 'ERROR', err: { httpStatus: 400, origin: 'provider', providerCode: 'invalid_grant',
+    decisionCode: 'CHATGPT_RECONNECT', detail: '授权失效 [redacted]' } })
+  expect(f.logs.find(row => row.event === 'auth.access.failed')?.failureId).toBe(failure?.failureId)
+  for (const secret of ['refresh-private-1', 'access-private-1', 'tester@example.test', 'one-time-code']) expect(JSON.stringify(f.logs)).not.toContain(secret)
   expect((await f.auth.getStatus()).state).toBe('disconnected')
 })
 
@@ -213,6 +232,8 @@ test('a transient remote revocation failure retries and an unconfirmed sign-out 
   f.config.badRevoke=true
   await expect(f.auth.signOut()).rejects.toMatchObject({code:'CHATGPT_REVOCATION'})
   expect(f.revoke).toEqual(['refresh-private-1', 'refresh-private-1'])
+  expect(f.logs.filter(row => row.event.endsWith('.failed'))).toMatchObject([
+    { event: 'auth.revoke.failed', err: { httpStatus: 503 } }, { event: 'auth.sign_out.failed', err: { httpStatus: 503 } }])
   expect((await createChatgptAuth(f.options).getStatus()).state).toBe('disconnected')
 })
 

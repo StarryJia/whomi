@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure } from './shared/failure-presentation'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react'
 import {
   PanelLeftClose,
@@ -167,8 +168,8 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
           })
       })
       setReportsLoaded(true)
-    }).catch(() => {
-      if (active) setReportsError('报告列表读取失败。')
+    }).catch(cause => {
+      if (active) setReportsError(presentDiagnosticFailure(cause))
     }).finally(() => { if (active) setReportsLoading(false) })
     return () => { active = false; unsubscribe() }
   }, [api?.ai, reportsRevision, refreshReports])
@@ -427,7 +428,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
     {!concealed && !queryClient && <p className="reader-availability">请在桌面应用中查看已保存的会话。</p>}
     <PersonalOverview concealed={concealed} status={!overview && !reportsLoaded && (reportsLoading || reportsError) ? (reportsLoading ? 'loading' : 'error')
       : !overview && !validReports.length && !reader.conversations.length && (reader.listLoading || reader.listError) ? (reader.listLoading ? 'loading' : 'error') : 'ready'}
-      readingError={!reportsLoaded && reportsError ? { title: '报告列表读取失败', noticeKey: 'reports-list' } : null}
+      readingError={!reportsLoaded && reportsError ? { title: '报告列表读取失败', detail: reportsError, noticeKey: 'reports-list' } : null}
       retry={() => { refreshReports(); if (reader.listError) void reader.refresh() }} data={overview ?? { materialStatus: validReports.length ? 'ready' : reader.conversations.length ? 'unanalysed' : 'none', discoveries: [], preferences }}
       conversationTitle={(activeSummary ?? reader.conversations[0])?.title}
       onOpenConversation={reader.conversations[0] ? () => openConversation(activeSummary?.id ?? reader.conversations[0].id, {origin:'overview'}) : undefined}
@@ -438,7 +439,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
       feedback={feedback}>
       <RelationshipObservations observations={contributions} onRead={openLibrary} />
     </PersonalOverview>
-    {!concealed && reportsLoaded && reportsError && <p><ExceptionNotice title="报告列表读取失败" noticeKey="reports-list" /> <button type="button" onClick={refreshReports}>重试</button></p>}
+    {!concealed && reportsLoaded && reportsError && <p><ExceptionNotice title="报告列表读取失败" detail={reportsError} noticeKey="reports-list" /> <button type="button" onClick={refreshReports}>重试</button></p>}
   </>
 
   return (

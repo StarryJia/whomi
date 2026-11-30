@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { attachFailure, captureFailure, validateFailureEvidence, type FailureEvidence } from '../../src/shared/log-emitter'
+import { sanitizeErrorCode } from '../../src/shared/log-sanitization'
+import { ProviderObservation, RunDiagnostics } from './request-diagnostics'
 import { Type } from 'typebox'
 import { Check } from 'typebox/value'
 import type { AgentSession, SessionManager, ToolDefinition } from '@earendil-works/pi-coding-agent'
@@ -34,7 +37,7 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 type Receipt = { spans: InsightReadSpan[]; digest: string }
 
 export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit: number, requestCompaction: () => void,
-  mode: 'reading' | 'synthesis' = 'reading') {
+  mode: 'reading' | 'synthesis' = 'reading', diagnostics?: RunDiagnostics) {
   const parameters = mode === 'synthesis' ? synthesisParameters : readingParameters
   let contextTokens = 0
   let outstandingTokens = 0
@@ -52,7 +55,12 @@ export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit
       const available = Math.max(0, inputLimit - contextTokens - outstandingTokens - 128)
       const share = Math.floor(available / (remainingReads.get(id) ?? 1))
       const allocation = mode === 'synthesis' ? Math.min(maxSynthesisReadTokens, share) : share
-      const { page, spans } = await callbacks.read(args, allocation, originatingRequestId)
+      const { page, spans } = await callbacks.read(args, allocation, originatingRequestId).catch((error: unknown) => {
+        const evidence = diagnostics?.readerResult(id, allocation, 'readFailed', error)
+        if (evidence && error instanceof Error) throw attachFailure(error, evidence)
+        throw error
+      })
+      diagnostics?.readerResult(id, allocation, page.status)
       signal?.throwIfAborted()
       let result = page
       if (page.status === 'insufficient_capacity') {
@@ -217,7 +225,7 @@ function appendReadingInstruction(messages: Message[], instruction: string) {
 
 export function observeInsightSession(session: AgentSession, manager: SessionManager, callbacks: InsightRuntimeCallbacks,
   settings: ProcessingSettings, task: string, signal: AbortSignal, reader: ReturnType<typeof createInsightTool> | undefined,
-  limits: { maxTokens: number; maxInputTokens: number }, api: ModelProtocol, fixedPromptLength = 0, protectedUserPrompt = false) {
+  limits: { maxTokens: number; maxInputTokens: number }, api: ModelProtocol, fixedPromptLength = 0, protectedUserPrompt = false, diagnostics = new RunDiagnostics()) {
   const processor = createMessageProcessor(settings, [])
   const fixed = task.slice(0, fixedPromptLength)
   const serializedFixed = JSON.stringify(fixed).slice(1, -1)
@@ -230,8 +238,9 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
   let lastInferenceFailure: InsightFailureCode | undefined
   let needsRecovery = false
   let recoveryFailure: InsightFailureCode | undefined
+  let recoveryEvidence: FailureEvidence | undefined
   let settlement = Promise.resolve()
-  type SummaryRequest = { requestId: string; complete: boolean; failure?: InsightFailureCode }
+  type SummaryRequest = { requestId: string; reqNo: number; complete: boolean; failure?: InsightFailureCode; evidence?: FailureEvidence }
   let summaryRequests: SummaryRequest[] = []
   let observeFirstOutput: (() => void) | undefined
   const confirmed = new Set<string>()
@@ -245,7 +254,16 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
       if (reply?.fullyReviewed !== undefined) fullyReviewed = reply.fullyReviewed
       return reply
     }
-    catch (error) { fatal = error; throw error }
+    catch (error) {
+      const evidence = captureFailure(error, { origin: 'system', secrets: diagnostics.secrets })
+      const primary = validateFailureEvidence(event) ? event : undefined
+      diagnostics.log({ sub: 'storage', event: 'persist.failed', lvl: 'ERROR', ...evidence, causedBy: primary?.failureId,
+        data: { site: 'insightReceipt', receipt: event.type } })
+      const mapped = error instanceof Error ? error : new Error('Insight receipt failed')
+      fatal = primary ? attachFailure(insightRequestError(event.type === 'request' ? event.failureCode ?? 'MODEL_REQUEST_FAILED' : 'MODEL_CONTEXT_LIMIT'), primary)
+        : attachFailure(mapped, evidence)
+      throw fatal
+    }
   }
   async function checkpoint() {
     const leafId = manager.getLeafId()
@@ -258,18 +276,28 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
 
   session.agent.toolExecution = 'sequential'
   session.subscribe(event => {
-    if (event.type !== 'compaction_end' || !summaryRequests.length) return
+    if (event.type !== 'compaction_end') return
     const completed = summaryRequests
     summaryRequests = []
+    const evidence = completed.slice().reverse().find(entry => entry.evidence)?.evidence
+      ?? (event.errorMessage ? captureFailure(event.errorMessage, { origin: 'runtime', secrets: diagnostics.secrets }) : undefined)
+    diagnostics.log({ sub: 'context', event: 'context.compaction.end', lvl: evidence || (!event.aborted && !event.result) ? 'ERROR' : 'INFO',
+      ...evidence, data: { reason: event.reason, reqNos: completed.map(entry => entry.reqNo), aborted: event.aborted, willRetry: event.willRetry,
+        resultPresent: !!event.result, summaryGenerated: completed.some(entry => entry.complete) || !!event.result, summarySaved: !!event.result } })
     // Pi 在追加压缩记录后发送 result。一次压缩可合并多个摘要请求。
     settlement = settlement.then(async () => {
       for (const request of completed) await record({ type: 'summary', requestId: request.requestId, saved: !!event.result && request.complete })
       if (event.reason === 'overflow' && needsRecovery && !event.aborted && !event.result) {
+        recoveryEvidence = evidence
         recoveryFailure = completed.slice().reverse().find(request => request.failure)?.failure ?? 'INSIGHT_SUMMARY_FAILED'
       }
     }).catch(error => { fatal = error })
   })
   session.agent.subscribe(async event => {
+    if (event.type === 'tool_execution_end') diagnostics.piToolResult(event.toolCallId, event.toolName, event.result, event.isError, event.durationMs !== undefined)
+    if (event.type === 'message_end' && event.message.role === 'toolResult') {
+      diagnostics.piToolResult(event.message.toolCallId, event.message.toolName, event.message, event.message.isError)
+    }
     if (event.type === 'message_update' && ['text_delta', 'thinking_delta', 'toolcall_delta'].includes(event.assistantMessageEvent.type)) observeFirstOutput?.()
     if (event.type === 'message_end' && event.message.role === 'assistant') await settlement
     if (event.type === 'turn_end' && event.message.role === 'assistant' && event.message.stopReason === 'toolUse'
@@ -327,22 +355,28 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
     const reservedInput = sharedWindow ? unreportedInputTokens() : estimatedInput
     const maxTokens = Math.min(limits.maxTokens, model.contextWindow - reservedInput)
     if (estimatedInput > limits.maxInputTokens || maxTokens < (api === 'openai-responses' ? 16 : 1)) {
-      await record({ type: 'requestBlocked', kind, code: 'MODEL_CONTEXT_LIMIT' })
-      fatal = new BoundaryError('MODEL_CONTEXT_LIMIT', '洞察请求超出模型容量，请缩小分析范围或选择更大上下文的模型。')
+      const evidence = captureFailure({ code: 'MODEL_CONTEXT_LIMIT', detail: 'Request exceeds the available context window' }, { origin: 'whomi' })
+      diagnostics.log({ sub: 'model', event: 'model.request.blocked', lvl: 'ERROR', ...evidence, data: { kind, estimatedInput, maxTokens, reservedInput,
+        maxInputTokens: limits.maxInputTokens, contextWindow: model.contextWindow } })
+      await record({ type: 'requestBlocked', kind, code: 'MODEL_CONTEXT_LIMIT', ...evidence })
+      fatal = attachFailure(new BoundaryError('MODEL_CONTEXT_LIMIT', '洞察请求超出模型容量，请缩小分析范围或选择更大上下文的模型。'), evidence)
       throw fatal
     }
     const requestId = randomUUID()
     const request = await record({ type: 'requestStart', kind, requestId })
-    const summaryRequest: SummaryRequest = { requestId, complete: false }
+    diagnostics.addSecret(request?.access?.token)
+    const reqNo = diagnostics.begin(kind, request?.reqNo)
+    const observed = new ProviderObservation()
+    const summaryRequest: SummaryRequest = { requestId, reqNo, complete: false }
     if (kind === 'compaction') summaryRequests.push(summaryRequest)
-    else recoveryFailure = undefined
+    else { recoveryFailure = undefined; recoveryEvidence = undefined }
     const startedAt = Date.now()
     let usage: AiUsage = {}
     let firstTokenMs: number | undefined
-    let responseReceived: boolean | undefined
-    let httpStatus: number | undefined
     observeFirstOutput = kind === 'inference' ? () => { firstTokenMs ??= Date.now() - startedAt } : undefined
     async function finish(response?: AssistantMessage, cause?: unknown) {
+      let { responseReceived } = observed
+      const { httpStatus } = observed
       const success = !!response && (response.stopReason === 'stop' || response.stopReason === 'toolUse' || response.stopReason === 'length')
       summaryRequest.complete = success && response?.stopReason !== 'length'
       const reportedStop = response?.stopReason
@@ -362,6 +396,9 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
       usage = { ...usage, startedAt, completedAt: startedAt + durationMs, durationMs, firstTokenMs,
         incomplete: usage.inputTokens === undefined || usage.outputTokens === undefined,
         ...(usage.outputTokens === undefined ? {} : { outputTokensPerSecond: usage.outputTokens * 1000 / Math.max(1, durationMs) }) }
+      const evidence = diagnostics.end(kind, reqNo, observed, response, cause, signal, usage, failureCode, responseReceived)
+      summaryRequest.evidence = evidence
+      const rawStopReason = sanitizeErrorCode(response?.rawStopReason, diagnostics.secrets)
       const spans: InsightReadSpan[] = []
       if (success && kind === 'inference') {
         // 脱敏回退会更换消息角色，成功送出的原文仍按本地工具回执核对。
@@ -377,12 +414,13 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
         }
       }
       await record({ type: 'request', requestId, kind, success, usage, spans, checkpoint: lastCheckpoint,
-        stopReason, failureCode, httpStatus, responseReceived })
+        reqNo, stopReason, rawStopReason, failureCode, httpStatus, responseReceived, ...evidence })
       if (kind === 'inference' && response && success) {
         const input = usage.totalInputTokens ?? (sharedWindow ? reservedInput : unreportedInputTokens())
         reader?.setUsage(input + (usage.outputTokens ?? Buffer.byteLength(JSON.stringify(response.content))), response, requestId)
         lastText = response.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
       }
+      return evidence
     }
     try {
       signal.throwIfAborted()
@@ -390,35 +428,27 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
       const stream = await baseStream({ ...model, maxTokens, ...(access && { baseUrl: access.baseUrl }) }, { ...context, messages }, { ...options, maxTokens,
         ...(access && { apiKey: access.token }),
         // OpenAI 和 Anthropic 的适配器只在成功打开流后调用 onResponse。
-        ...(api === 'google-generative-ai' ? {} : { fetch: async (...args: Parameters<typeof fetch>) => {
-          const response = await (options?.fetch ?? globalThis.fetch)(...args).catch((error: unknown) => {
-            responseReceived = false
-            httpStatus = undefined
-            throw error
-          })
-          httpStatus = response.status
-          responseReceived = true
-          return response
-        } }),
+        ...(api === 'google-generative-ai' ? {} : { fetch: (...args: Parameters<typeof fetch>) => observed.fetch(options?.fetch ?? globalThis.fetch, ...args) }),
         onProviderStreamEvent: async (chunk, selected) => {
-          responseReceived = true
+          observed.stream(chunk)
           usage = protocolUsage(api, chunk, usage)
           await options?.onProviderStreamEvent?.(chunk, selected)
         },
       })
       // Pi consumes the live stream. Its next request waits for this request's durable receipt.
       const receipt = stream.result().then(finish, async error => {
-        await finish(undefined, error)
-        throw insightRequestError(diagnoseInsightFailure(api, error instanceof Error ? error.message : '', responseReceived, httpStatus).failureCode)
+        const evidence = await finish(undefined, error)
+        const mapped = insightRequestError(summaryRequest.failure ?? lastInferenceFailure ?? 'MODEL_REQUEST_FAILED')
+        throw evidence ? attachFailure(mapped, evidence) : mapped
       })
       settlement = Promise.all([settlement, receipt]).then(() => {}).catch(error => { fatal = error })
       return stream
     } catch (error) {
-      await finish(undefined, error)
-      signal.throwIfAborted()
-      throw insightRequestError(diagnoseInsightFailure(api, error instanceof Error ? error.message : '', responseReceived, httpStatus).failureCode)
+      const evidence = await finish(undefined, error)
+      const mapped = signal.aborted ? signal.reason : insightRequestError(summaryRequest.failure ?? lastInferenceFailure ?? 'MODEL_REQUEST_FAILED')
+      throw evidence && mapped instanceof Error ? attachFailure(mapped, evidence) : mapped
     }
   }
-  return { lastText: () => lastText, lastFailure: () => lastInferenceFailure, recoveryFailure: () => recoveryFailure,
+  return { recoveryEvidence: () => recoveryEvidence, lastText: () => lastText, lastFailure: () => lastInferenceFailure, recoveryFailure: () => recoveryFailure,
     isFullyReviewed: () => fullyReviewed !== undefined, flush }
 }

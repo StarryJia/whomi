@@ -1,5 +1,4 @@
 import { expect, test, vi } from 'vitest'
-import { performance } from 'node:perf_hooks'
 import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { createAiService, type RuntimeRunner } from '../../electron/main/ai-service'
 import { createChatgptRunner } from '../../electron/main/chatgpt-responses'
@@ -7,6 +6,9 @@ import { defaultProcessing } from '../../src/shared/settings-contract'
 import type { AiModel, AnalysisTask } from '../../src/shared/ai-contract'
 import { resolveModelLimits } from '../../src/shared/model-limits'
 import { validateAiResult } from '../../src/shared/ai-validation'
+import { BoundaryError } from '../../src/shared/boundary-error'
+import { attachFailure, captureFailure, type LogEvent } from '../../src/shared/log-emitter'
+import type { AiTurn } from '../../src/shared/ai-contract'
 
 test('洞察选择器和准备阶段沿用官方 Responses 支持的思考强度', async () => {
   const model = { id: '1', label: '示例', model: 'gpt-6.1-sol', protocol: 'openai-completions', baseUrl: 'https://api.openai.com/v1',
@@ -28,7 +30,7 @@ test('洞察选择器和准备阶段沿用官方 Responses 支持的思考强度
 
 function captureDiagnostics() {
   return {
-    begin: vi.fn(() => crypto.randomUUID()), bind: vi.fn(), findByTask: vi.fn(async () => null), resume: vi.fn(), discardUnstarted: vi.fn(),
+    begin: vi.fn(() => crypto.randomUUID()), beginAttempt: vi.fn(() => crypto.randomUUID()), bind: vi.fn(), findByTask: vi.fn(async () => null), discardUnstarted: vi.fn(async () => {}),
     event: vi.fn((_id: string, _stage: string, _fields?: Record<string, unknown>) => {}), end: vi.fn(),
   }
 }
@@ -90,7 +92,7 @@ test('同一洞察跨页保持会话，压缩与下一次推理之间优先处�
   expect(insightAccountAccess).toHaveBeenCalledTimes(2)
   expect(diagnostics.discardUnstarted).toHaveBeenCalledWith(diagnostics.begin.mock.results[1].value)
   const operation = diagnostics.begin.mock.results[0].value
-  expect(diagnostics.event.mock.calls.map(call => call[1])).toEqual(expect.arrayContaining(['reading', 'request', 'returned', 'saving']))
+  expect(diagnostics.event.mock.calls.map(call => call[1])).toEqual(expect.arrayContaining(['reading', 'saving']))
   expect(diagnostics.end).toHaveBeenCalledWith(operation, 'failed', expect.objectContaining({ phase: 'saving' }))
   expect(runs).toBe(1)
   expect(completed).toBe(true)
@@ -145,6 +147,46 @@ function turnStorage(model: AiModel = { id: 'm', label: '示例', model: 'm', ba
     throw new Error(method)
   } }
 }
+
+test('对话最终状态写入失败时，事件和重新读取的对话保留同一个模型故障', async () => {
+  const fixture = turnStorage()
+  const logs: LogEvent[] = []
+  const snapshots: AiTurn[] = []
+  let recovered = false
+  const source = captureFailure({ detail: '无权访问模型 tenant-credential', httpStatus: 403 },
+    { origin: 'provider', secrets: ['tenant-credential'], decisionCode: 'MODEL_REQUEST_FAILED' })
+  const service = createAiService({
+    storage: async (method, args) => {
+      if (!recovered && method === 'saveTurn' && (args[1] as Partial<AiTurn>).state === 'failed') throw Object.assign(Error('Disk full'), { code: 'SQLITE_FULL' })
+      return fixture.storage(method, args)
+    },
+    secrets: { encrypt: String, decrypt: String }, log: event => logs.push(event),
+    runtime: { run: async () => {
+      if (!recovered) throw attachFailure(new BoundaryError('MODEL_REQUEST_FAILED'), source)
+      return { text: '完成', usage: {}, checkpoint: 'new' }
+    } },
+  })
+  service.subscribe(event => { if (event.kind === 'turn') snapshots.push({ ...event.snapshot }) })
+  await service.sendTurn({ threadId: '1', requestId: 'request', prompt: '问题', referenceIds: [], modelId: 'm' })
+  await service.idle()
+  const notice = snapshots.at(-1)!
+  expect(notice).toMatchObject({ error: '无权访问模型 [redacted]', state: 'failed' })
+  expect(notice.eventSequence).toBeGreaterThan(snapshots.at(-2)!.eventSequence)
+  expect((await service.getThread('1')).turns).toEqual([notice])
+  expect(logs).toContainEqual(expect.objectContaining({ event: 'persist.failed', causedBy: source.failureId }))
+  await expect(service.testModel('m')).rejects.toMatchObject({ action: notice.error, failureId: source.failureId })
+  recovered = true
+  await service.retryTurn('1')
+  await service.idle()
+  expect((await service.getThread('1')).turns[0]).toMatchObject({ state: 'completed', text: '完成', attempt: 2 })
+  expect(snapshots.filter(turn => turn.state === 'failed')).toHaveLength(1)
+})
+
+test('模型检测不将未知运行时异常作为服务商原因展示', async () => {
+  const service = createAiService({ storage: turnStorage().storage, secrets: { encrypt: String, decrypt: String },
+    runtime: { run: async () => { throw new TypeError('Cannot read an internal field') } } })
+  await expect(service.testModel('m')).rejects.toMatchObject({ action: '发生未知错误' })
+})
 test.each([0, 47_000])('未知套餐模型为普通对话按剩余窗口请求输出，输入样本 %i 个汉字', async characters => {
   const state = turnStorage({ id: 'm', label: '示例', model: 'unknown', baseUrl: 'https://api.openai.com/v1',
     protocol: 'openai-responses', planProvider: 'openai-codex', planAccount: 'test', contextWindow: null, maxTokens: null,
@@ -195,27 +237,20 @@ test.each(['send', 'confirm'] as const)('records %s before the database acknowle
     'failed', { phase: 'prepare', code: 'OPERATION_FAILED' })
   expect(runtime.run).not.toHaveBeenCalled()
 })
-test('a dialogue logs the first response once, the provider counts and the committed result, without message content', async ({ onTestFinished }) => {
+test('a dialogue records the committed result without duplicating model events or sharing message content', async () => {
   const state = turnStorage()
   const diagnostics = captureDiagnostics()
-  let clock = 1_000
-  const timer = vi.spyOn(performance, 'now').mockImplementation(() => clock)
-  onTestFinished(() => timer.mockRestore())
   const service = createAiService({ storage: state.storage, diagnostics,
     runtime: { run: async (_input, options) => {
       options.onText('')
-      clock += 12_000
       options.onText('私密')
-      clock += 28_000
       options.onText('私密回答')
       return { text: '私密回答', usage: { inputTokens: 12, outputTokens: 4 }, checkpoint: '私密断点' }
     } }, secrets: { encrypt: value => value, decrypt: value => value } })
   await service.sendTurn({ threadId: '1', requestId: 'request', prompt: '私密提问', referenceIds: [], modelId: 'm' })
   await service.idle()
   const stages = diagnostics.event.mock.calls.map(call => call[1])
-  expect(stages).toEqual(['queued', 'request', 'firstResponse', 'returned', 'saving', 'saved'])
-  expect(diagnostics.event.mock.calls.find(call => call[1] === 'firstResponse')?.[2]).toMatchObject({ firstTokenMs: 12_000 })
-  expect(diagnostics.event.mock.calls.find(call => call[1] === 'returned')?.[2]).toMatchObject({ attempt: 1, inputTokens: 12, outputTokens: 4, durationMs: 40_000 })
+  expect(stages).toEqual(['queued', 'saving', 'saved'])
   expect(diagnostics.end.mock.calls[0][1]).toBe('success')
   expect(JSON.stringify(diagnostics.event.mock.calls)).not.toMatch(/私密|127\.0\.0|示例/)
   await service.sendTurn({ threadId: '1', requestId: 'request', prompt: '私密提问', referenceIds: [], modelId: 'm' })
@@ -419,4 +454,35 @@ test.each(['半句', ''])('length-limited dialogue remains failed and retryable 
   await service.idle()
   expect(state.turn).toMatchObject({ state: 'failed', text })
   expect(state.turn).not.toHaveProperty('checkpoint', 'must-not-commit')
+})
+
+test.each(['diagnosed', 'failureIdOnly', 'diagnosticOnly', 'lengthOnly', 'completed'] as const)('retains the primary failure when saving usage for a %s result fails', async outcome => {
+  const fixture = turnStorage()
+  const logs: LogEvent[] = []
+  const limit = captureFailure({ detail: 'Model output limit reached' }, { origin: 'runtime', decisionCode: 'MODEL_OUTPUT_LIMIT' })
+  const service = createAiService({
+    storage: async (method, args) => {
+      if (method === 'modelSecret') return { ...await fixture.storage(method, args), encryptedKey: 'fixture-secret' }
+      if (method === 'recordUsage' && (args[0] as { usage: { outputTokens?: number } }).usage.outputTokens === 1000) throw new Error('Disk full: fixture-secret')
+      return fixture.storage(method, args)
+    },
+    log: event => logs.push(event), secrets: { encrypt: String, decrypt: String },
+    runtime: { run: async () => ({ text: '回答', usage: { outputTokens: 1000 }, checkpoint: '',
+      ...(outcome !== 'completed' && { stopReason: 'length' as const }), ...(outcome === 'diagnosed' && limit),
+      ...(outcome === 'failureIdOnly' && { failureId: limit.failureId }), ...(outcome === 'diagnosticOnly' && { err: limit.err }) }) },
+  })
+  await service.sendTurn({ threadId: '1', requestId: 'request', prompt: '问题', referenceIds: [], modelId: 'm' })
+  await service.idle()
+  const primary = logs.find(event => event.event === 'conversation.turn_failed')
+  expect(fixture.turn.state).toBe('failed')
+  if (outcome === 'completed') {
+    expect(primary?.err).toMatchObject({ detail: 'Disk full: [redacted]' })
+    return
+  }
+  if (outcome === 'diagnosed') expect(primary).toMatchObject(limit)
+  if (outcome === 'failureIdOnly') expect(primary?.failureId).toBe(limit.failureId)
+  if (outcome === 'diagnosticOnly') expect(primary?.err).toEqual(limit.err)
+  expect(primary).toMatchObject({ failureId: expect.any(String), err: { decisionCode: 'MODEL_OUTPUT_LIMIT' } })
+  expect(logs.find(event => event.event === 'persist.failed')).toMatchObject({ sub: 'storage', lvl: 'ERROR',
+    err: { detail: 'Disk full: [redacted]' }, causedBy: primary?.failureId, data: { target: 'usage' } })
 })

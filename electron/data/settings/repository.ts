@@ -1,3 +1,4 @@
+import { parsePrivateJson } from '../../../src/shared/log-sanitization'
 import { randomUUID } from 'node:crypto'
 import { defaultPrompts, validatePrompt, type PromptId, type PromptValues } from '../../../src/shared/system-prompts'
 import { readPromptValues, type StoredPromptOverrides } from '../ai/system-prompts'
@@ -24,16 +25,16 @@ CREATE INDEX IF NOT EXISTS settings_models_provider ON settings_models(provider_
 `
 export function createSettingsRepository(store: Store, write: WriterQueue) {
   const db = store.writer, reader = store.reader
-  function setting<T>(key: string, fallback: T): T { const row = reader.prepare('SELECT data FROM app_settings WHERE key=?').get(key) as { data: string } | undefined; return row ? JSON.parse(row.data) as T : structuredClone(fallback) }
+  function setting<T>(key: string, fallback: T): T { const row = reader.prepare('SELECT data FROM app_settings WHERE key=?').get(key) as { data: string } | undefined; return row ? parsePrivateJson(row.data) as T : structuredClone(fallback) }
   function saveSetting(key: string, value: unknown) { db.prepare('INSERT INTO app_settings(key,data) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET data=excluded.data').run(key, JSON.stringify(value)) }
   function providerSecret(id: string): { provider: Provider; encryptedKey: string | null } {
     settingsId(id)
     const row = reader.prepare('SELECT data,encrypted_key FROM settings_providers WHERE id=?').get(id) as ProviderRow | undefined
     if (!row) failSettings('INVALID_PROVIDER', '请重新选择服务商。')
-    return { provider: { protocol: defaultModelProtocol, ...JSON.parse(row.data) as StoredProvider, hasCredential: row.encrypted_key !== null }, encryptedKey: row.encrypted_key }
+    return { provider: { protocol: defaultModelProtocol, ...parsePrivateJson(row.data) as StoredProvider, hasCredential: row.encrypted_key !== null }, encryptedKey: row.encrypted_key }
   }
   function modelRows(providerId?: string): ModelRow[] { return reader.prepare(`SELECT s.model_id,s.provider_id,s.enabled,m.data FROM settings_models s JOIN ai_models m ON m.id=s.model_id${providerId === undefined ? '' : ' WHERE s.provider_id=?'} ORDER BY s.model_id`).all(...(providerId === undefined ? [] : [providerId])) as ModelRow[] }
-  function models(providerId?: string): SettingsModel[] { const metadata = setting<Record<string, Pick<SettingsModel, 'group' | 'maxInputTokens'>>>('modelMetadata', {}); return modelRows(providerId).map(row => ({ protocol: defaultModelProtocol, ...JSON.parse(row.data) as AiModel, ...metadata[row.model_id], providerId: row.provider_id, enabled: row.enabled === 1n })) }
+  function models(providerId?: string): SettingsModel[] { const metadata = setting<Record<string, Pick<SettingsModel, 'group' | 'maxInputTokens'>>>('modelMetadata', {}); return modelRows(providerId).map(row => ({ protocol: defaultModelProtocol, ...parsePrivateJson(row.data) as AiModel, ...metadata[row.model_id], providerId: row.provider_id, enabled: row.enabled === 1n })) }
   function model(id: string): SettingsModel { settingsId(id); const value = models().find(item => item.id === id); if (!value) failSettings('INVALID_MODEL', '请重新选择模型。'); return value }
   function idle(ids: string[]) {
     const query = db.prepare("SELECT 1 FROM ai_analysis_tasks WHERE model_id=? AND state IN ('queued','running') UNION ALL SELECT 1 FROM ai_turns WHERE model_id=? AND state IN ('queued','running') LIMIT 1")
@@ -47,7 +48,7 @@ export function createSettingsRepository(store: Store, write: WriterQueue) {
         if (db.prepare("SELECT 1 FROM app_settings WHERE key='legacyModelsMigrated'").get()) return
         const groups = new Map<string, string>()
         for (const row of db.prepare('SELECT data,encrypted_key FROM ai_models ORDER BY id').all() as ProviderRow[]) {
-          const value = JSON.parse(row.data) as AiModel, group = JSON.stringify([value.baseUrl, value.protocol ?? defaultModelProtocol, row.encrypted_key])
+          const value = parsePrivateJson(row.data) as AiModel, group = JSON.stringify([value.baseUrl, value.protocol ?? defaultModelProtocol, row.encrypted_key])
           let providerId = groups.get(group)
           if (!providerId) {
             providerId = randomUUID(); groups.set(group, providerId)
@@ -61,7 +62,7 @@ export function createSettingsRepository(store: Store, write: WriterQueue) {
     },
     get(): SettingsSnapshot {
       const rows = reader.prepare('SELECT data,encrypted_key FROM settings_providers ORDER BY id').all() as ProviderRow[]
-      return { providers: rows.map(row => ({ protocol: defaultModelProtocol, ...JSON.parse(row.data) as StoredProvider, hasCredential: row.encrypted_key !== null })), models: models(), processing: setting('processing', defaultProcessing), selectedModels: setting('selectedModels', {}), debug: setting('debug', false) }
+      return { providers: rows.map(row => ({ protocol: defaultModelProtocol, ...parsePrivateJson(row.data) as StoredProvider, hasCredential: row.encrypted_key !== null })), models: models(), processing: setting('processing', defaultProcessing), selectedModels: setting('selectedModels', {}), debug: setting('debug', false) }
     },
     accountUsage(service: SubscriptionProviderId, accountId: string): AccountUsage {
       if (!isSubscriptionId(service) || typeof accountId !== 'string' || !accountId.trim() || accountId.length > 512) failSettings('INVALID_PROVIDER')
@@ -91,7 +92,7 @@ export function createSettingsRepository(store: Store, write: WriterQueue) {
       await write(() => db.transaction(() => {
         const row = db.prepare('SELECT data FROM settings_providers WHERE id=?').get(providerId) as { data: string } | undefined
         if (!row && !accountId) return
-        const previous = row ? JSON.parse(row.data) as StoredProvider : undefined
+        const previous = row ? parsePrivateJson(row.data) as StoredProvider : undefined
         const active = !!accountId && (enabled ?? (previous?.planAccount === accountId ? previous.enabled : true))
         if (previous && previous.planAccount === (accountId ?? undefined) && previous.enabled === active) return
         const linked = models(providerId)

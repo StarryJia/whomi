@@ -22,7 +22,7 @@ export function ModelPicker({ api, provider, models, onSynced, onClose, onAdded,
   useEffect(() => {
     let alive = true
     setLoading(true); setError('')
-    sync().then(value => { if (alive) { setCatalog(value); setLoaded(true); setSelectedIds(current => new Set([...current].filter(id => value.some(model => model.id === id)))) } }).catch(cause => { if (alive) setError(errorText(cause, '同步失败，请检查配置后重试。')) }).finally(() => { if (alive) setLoading(false) })
+    sync().then(value => { if (alive) { setCatalog(value); setLoaded(true); setSelectedIds(current => new Set([...current].filter(id => value.some(model => model.id === id)))) } }).catch(cause => { if (alive) setError(errorText(cause)) }).finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [api, provider.id, attempt])
   const local = models.filter(model => model.providerId === provider.id), localIds = new Map(local.map(model => [model.model, model]))

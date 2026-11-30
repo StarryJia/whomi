@@ -1,5 +1,6 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { chatEditor } from './chat-helpers.mjs'
+import { activeJournal, jsonlRecords } from './fixtures/journal.mjs'
 import { createServer } from 'node:http'
 import { copyFile, mkdtemp, mkdir, writeFile, readFile, rm, realpath } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -143,7 +144,9 @@ test('settings persist real models, process outbound chat, preserve drafts and m
     await app.evaluate(({ shell }) => { globalThis.__openedLinks = []; shell.openExternal = async url => { globalThis.__openedLinks.push(url) } })
     await page.getByRole('link', { name: /项目仓库/ }).click()
     await expect.poll(() => app.evaluate(() => globalThis.__openedLinks)).toEqual(['https://github.com/StarryJia/whomi'])
-    await expect(page.getByRole('region', { name: 'Whomi 项目信息' })).toContainText(`版本 ${JSON.parse(await readFile('package.json', 'utf8')).version}`)
+    const runtimeVersion = await app.evaluate(({ app }) => app.getVersion())
+    expect(await page.evaluate(() => window.whomi.appVersion)).toBe(runtimeVersion)
+    await expect(page.getByRole('region', { name: 'Whomi 项目信息' })).toContainText('版本 ' + runtimeVersion)
     await expect(page.getByRole('heading', { name: '调试面板', exact: true })).toBeVisible()
     await page.getByRole('switch', { name: '调试模式', exact: true }).click()
     await page.evaluate(() => { location.hash = 'main-content' })
@@ -152,7 +155,7 @@ test('settings persist real models, process outbound chat, preserve drafts and m
     const readDiagnostics = () => app.evaluate(({ clipboard }) => clipboard.readText())
     await expect.poll(readDiagnostics).toContain('"platform"')
     const diagnosticText = await readDiagnostics()
-    expect(JSON.parse(diagnosticText)).toMatchObject({ version: JSON.parse(await readFile('package.json', 'utf8')).version, platform: process.platform })
+    expect(JSON.parse(diagnosticText)).toMatchObject({ version: runtimeVersion, platform: process.platform })
     expect(diagnosticText).not.toMatch(/test-only-secret|13800138000|example@example\.com/)
     await page.screenshot({ path: join(evidence, '08-about-diagnostics.png') })
     await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.setMinimumSize(320, 320); window.setSize(360, 800) })
@@ -196,6 +199,23 @@ test('settings persist real models, process outbound chat, preserve drafts and m
     expect((await page.evaluate(() => window.whomi.settings.get())).selectedModels).toEqual({ conversation: chatId, analysis: analysisId })
     await page.getByRole('button', { name: '设置', exact: true }).click()
     await page.getByRole('button', { name: '数据存储', exact: true }).click()
+    const logs = await app.evaluate(({ app }, directory) => {
+      const { dirname, join } = process.getBuiltinModule('node:path')
+      return join(app.isPackaged ? dirname(process.execPath) : directory, 'logs')
+    }, directory)
+    await app.evaluate(({ shell }) => { globalThis.openedSettingsLogs = []; shell.openPath = async path => { globalThis.openedSettingsLogs.push(path); return '' } })
+    await page.getByRole('button', { name: '打开错误日志目录', exact: true }).click()
+    const opened = () => app.evaluate(() => globalThis.openedSettingsLogs)
+    await expect.poll(opened).toEqual([logs])
+    await page.getByRole('button', { name: '打开本次运行日志', exact: true }).click()
+    await expect.poll(opened).toHaveLength(2)
+    const bootPath = (await opened())[1]
+    const [manifest, ...exported] = await jsonlRecords(bootPath)
+    expect(manifest).toMatchObject({ event: 'export.manifest', scope: 'boot', boots: [manifest.bootId] })
+    expect(bootPath).toBe(join(logs, 'exports', 'boot-' + manifest.bootId + '.jsonl'))
+    const start = exported.find(row => row.event === 'app.start' && row.bootId === manifest.bootId)
+    expect(start).toMatchObject({ appVersion: runtimeVersion, buildId: expect.any(String) })
+    expect(await activeJournal(logs)).toContainEqual(start)
     await app.evaluate(({ dialog }) => { dialog.showOpenDialog = async () => ({ canceled: true, filePaths: [] }) })
     await page.getByRole('button', { name: '选择保存目录', exact: true }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)

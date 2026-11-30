@@ -4,7 +4,8 @@ import { BoundaryError, localId } from '../../src/shared/desktop-validation'
 import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
 import type { InsightSegmentPlan } from './insight-segmentation'
 import type { InsightTimeCoverage } from './insight-time-coverage'
-import { localLogDirectory } from './app-error-logs'
+import { ensureLogDirectory } from './logging/paths'
+import { captureFailure, type LogSink } from '../../src/shared/log-emitter'
 
 type Metrics = Omit<InsightTimeCoverage, 'correctionPrompt'>
 export type InsightTrace = {
@@ -33,12 +34,13 @@ function metrics(value: Metrics | null): Metrics | null {
   return { buckets, segmentCitationCounts, totalCitations, uncoveredEarlierSegments, needsCorrection }
 }
 
-export function createInsightTraceWriter(directory: string, onError?: (error: unknown) => void | Promise<unknown>) {
+export function createInsightTraceWriter(directory: string, log?: LogSink) {
   return async (trace: InsightTrace): Promise<void> => {
+    let operation = 'write'
     try {
       const { original, temporary } = insightTracePaths(directory, trace.taskId)
-      await localLogDirectory(join(directory, 'ai-runtime'), true)
-      await localLogDirectory(dirname(original), true)
+      ensureLogDirectory(join(directory, 'ai-runtime'))
+      ensureLogDirectory(dirname(original))
       const file = await open(temporary, 'wx', 0o600)
       try {
         try {
@@ -48,14 +50,16 @@ export function createInsightTraceWriter(directory: string, onError?: (error: un
             timeCoverage: { initial: metrics(coverage.initial), correctionTriggered: coverage.correctionTriggered, final: metrics(coverage.final) } }
           await file.writeFile(JSON.stringify(contents, null, 2) + '\n')
         } finally { await file.close() }
+        operation = 'rename'
         await rename(temporary, original)
       } catch (error) {
-        await rm(temporary, { force: true })
+        await rm(temporary, { force: true }).catch(() => {})
         throw error
       }
-    } catch {
-      // 分享的错误日志只接收错误码，聊天内容和本地路径仅留在私有目录。
-      try { await onError?.(new BoundaryError('INSIGHT_TRACE_WRITE_FAILED', '请检查数据目录的可用空间与写入权限。')) } catch {}
+    } catch (error) {
+      const evidence = captureFailure(error, { origin: 'system', decisionCode: 'INSIGHT_TRACE_WRITE_FAILED', secrets: [directory] })
+      try { await log?.({ sub: 'storage', event: 'persist.failed', lvl: 'WARN', ...evidence,
+        data: { operation, target: 'privateTrace' } }) } catch {}
     }
   }
 }

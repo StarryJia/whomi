@@ -1,5 +1,5 @@
 import type { AiApi, AiMethods } from '../shared/ai-contract'
-import { BoundaryError, validateError } from '../shared/desktop-validation'
+import { BoundaryError, boundaryFromResponse } from '../shared/desktop-validation'
 import { validateAiCall, validateAiEvent, validateAiResult } from '../shared/ai-validation'
 
 export function createAiClient(transport: { invoke(method: keyof AiMethods, args: unknown[]): Promise<unknown>; onEvent(listener: (event: unknown) => void): () => void }): AiApi {
@@ -8,11 +8,7 @@ export function createAiClient(transport: { invoke(method: keyof AiMethods, args
   async function invoke(method: keyof AiMethods, args: unknown[]) {
     const response = await transport.invoke(method, args) as { ok: boolean; value?: unknown; error?: unknown }
     if (!response || typeof response !== 'object' || typeof response.ok !== 'boolean') throw new BoundaryError('INVALID_RESPONSE')
-    if (!response.ok) {
-      validateError(response.error)
-      const { code, action, operationId, failureAtMs } = response.error
-      throw new BoundaryError(code, action, operationId, failureAtMs)
-    }
+    if (!response.ok) throw boundaryFromResponse(response.error)
     validateAiResult(method, response.value)
     return response.value
   }

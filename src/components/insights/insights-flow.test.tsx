@@ -339,7 +339,7 @@ it('管理正常读取后可浏览同名报告并在原位改名，失败保留�
   const notice = within(screen.getByRole('region', { name: '异常提醒' }))
   expect(await notice.findByRole('alert')).toHaveTextContent('无法保存报告名称')
   await user.click(notice.getByRole('button', { name: '展开详情' }))
-  expect(notice.getByText('保存失败，请重试。')).toBeVisible()
+  expect(notice.getByText('发生未知错误')).toBeVisible()
   expect(title).toHaveValue('  那次合作  ')
   await user.click(screen.getByRole('button', { name: '保存' }))
   expect(await screen.findByRole('heading', { name: '那次合作', level: 1 })).toBeVisible()
@@ -419,8 +419,8 @@ it('读取或保存本人失败时保留选择，成功后需再次点击洞察�
   const user = userEvent.setup()
   const adapter = { ...baseAdapter, analyze: vi.fn() }
   const listMembers = vi.fn(async () => [{ id: '1', displayName: '小周', accountId: null, confirmedSelf: false, selfHint: true }])
-    .mockRejectedValueOnce({ action: '重新读取成员。' })
-  const confirmSelf = vi.fn(async () => undefined).mockRejectedValueOnce({ action: '重新保存本人。' })
+    .mockRejectedValueOnce({ code: 'MEMBER_MISSING', action: '重新读取成员。' })
+  const confirmSelf = vi.fn(async () => undefined).mockRejectedValueOnce({ code: 'INVALID_MEMBER', action: '重新保存本人。' })
   render(<ConversationReader conversation={{ id: '1', title: '小林', messages: [] }} messageCount={12}
     aiAdapter={adapter} api={{ listMembers, confirmSelf } as unknown as DesktopApi} />)
   await user.click(await screen.findByRole('button', { name: '取消' }))
@@ -596,8 +596,7 @@ it('预算耗尽时仍可在原会话选择新范围，重新选择不会续跑�
   expect(adapter.analyze).not.toHaveBeenCalled()
 })
 
-it('展开洞察异常时保留原会话的进度和恢复操作', async () => {
-  const user = userEvent.setup()
+it('洞察异常首屏显示正文，原会话保留进度和恢复操作', async () => {
   const expired: AnalysisTask = { ...completed, state: 'failed', report: undefined, error: '分析已达用量上限，请缩小范围。' }
   const adapter = { ...baseAdapter, watchAnalysis: async (_id, update) => update(expired) } satisfies ConversationAiAdapter
   render(<ExceptionNoticeProvider><ConversationWorkspace conversationId="1" title="小林" messageCount={12} references={[]}
@@ -606,8 +605,12 @@ it('展开洞察异常时保留原会话的进度和恢复操作', async () => {
   </ConversationWorkspace></ExceptionNoticeProvider>)
 
   const notices = await screen.findByRole('region', { name: '异常提醒' })
-  await user.click(within(notices).getByRole('button', { name: '展开详情' }))
-  expect(within(notices).getByText(expired.error!)).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent('生成失败')
+  expect(screen.getByRole('alert')).toHaveTextContent('洞察 #' + expired.id + ' 生成失败')
+  expect(within(notices).queryByRole('button', { name: /展开|重试/ })).not.toBeInTheDocument()
+  const detail = screen.getByText(expired.error!)
+  expect(notices).toContainElement(detail)
+  expect(detail).toBeVisible()
   expect(screen.getByRole('button', { name: '再次洞察' })).toBeVisible()
 })
 
@@ -627,7 +630,6 @@ it('同一任务连续失败时，从提醒打开各自的操作日志，打开�
   </ExceptionNoticeProvider>
   try {
     const view = render(library(firstId))
-    await user.click(screen.getByRole('button', { name: '展开详情' }))
     const open = screen.getByRole('button', { name: '打开本次操作日志' })
     await user.click(open)
     expect(screen.getByText('请检查默认文本查看应用后重试。')).toBeVisible()
@@ -635,11 +637,9 @@ it('同一任务连续失败时，从提醒打开各自的操作日志，打开�
     expect(screen.queryByText('请检查默认文本查看应用后重试。')).toBeNull()
     await user.click(screen.getByRole('button', { name: '关闭提醒' }))
     view.rerender(library(secondId))
-    await user.click(screen.getByRole('button', { name: '展开详情' }))
     await user.click(screen.getByRole('button', { name: '打开本次操作日志' }))
     await user.click(screen.getByRole('button', { name: '关闭提醒' }))
     await user.click(screen.getByRole('button', { name: '重试' }))
-    await user.click(screen.getByRole('button', { name: '展开详情' }))
     expect(screen.getByText('模型配置已更新，请从会话重新开始洞察。')).toBeVisible()
     await user.click(screen.getByRole('button', { name: '打开本次操作日志' }))
     expect(openInsightLog.mock.calls).toEqual([[firstId], [firstId], [secondId], [resumeId]])
@@ -674,7 +674,6 @@ it('同一次洞察失败关闭后可折叠和重访列表，任务重试后的�
   await act(async () => publish({ kind: 'analysis', snapshot: { ...failed, eventSequence: 6 } }))
   const next = within(await screen.findByRole('region', { name: '异常提醒' }))
   expect(next.getAllByRole('alert')).toHaveLength(1)
-  await user.click(next.getByRole('button', { name: '展开详情' }))
   expect(next.getByText('连接失败，请重试。')).toBeVisible()
   await user.click(next.getByRole('button', { name: '关闭提醒' }))
   await user.click(screen.getByRole('button', { name: '个人总览' }))

@@ -124,7 +124,7 @@ test.each(cases)('$protocol retains unknown usage, rejects service failures and 
   const { directory } = await setup()
   let mode: 'unknown' | 'failure' | 'cancel' = 'unknown'
   const http = await server((_request, response) => {
-    if (mode === 'failure') { response.writeHead(401); response.end(JSON.stringify({ error: { message: 'SYNTHETIC_SERVER_SECRET' } })); return }
+    if (mode === 'failure') { response.writeHead(401); response.end(JSON.stringify({ error: { message: 'Credential expired: SYNTHETIC_SERVER_SECRET', request: { messages: ['PRIVATE_FIXTURE'] } } })); return }
     const values = structuredClone(fixture.events) as Record<string, unknown>[]
     for (const value of values) {
       delete value.usage; delete value.usageMetadata
@@ -136,13 +136,13 @@ test.each(cases)('$protocol retains unknown usage, rejects service failures and 
     events(response, values)
   })
   const model = { id: 'example', label: '示例模型', model: 'example-model', protocol: fixture.protocol, baseUrl: http.base + fixture.prefix, contextWindow: 32000, maxTokens: 1000, version: 1, enabled: true, hasCredential: false } as AiModel
-  const runtime = new PiRuntime(directory), input = { key: fixture.protocol, model, systemPrompt: '示例系统提示', prompt: '示例问题' }
+  const runtime = new PiRuntime(directory), input = { key: fixture.protocol, model, apiKey: 'SYNTHETIC_SERVER_SECRET', systemPrompt: '示例系统提示', prompt: '示例问题' }
   const result = await runtime.run(input, { signal: AbortSignal.timeout(10000), onText() {} })
   expect(result.text).toBe('收到')
   expect(result.usage).toMatchObject({ incomplete: true })
   expect(result.usage.inputTokens).toBeUndefined(); expect(result.usage.outputTokens).toBeUndefined()
   mode = 'failure'
-  await expect(runtime.run(input, { signal: AbortSignal.timeout(10000), onText() {} })).rejects.toMatchObject({ code: 'MODEL_REQUEST_FAILED', message: expect.not.stringContaining('SYNTHETIC_SERVER_SECRET') })
+  await expect(runtime.run(input, { signal: AbortSignal.timeout(10000), onText() {} })).rejects.toMatchObject({ code: 'MODEL_REQUEST_FAILED', message: 'Credential expired: [redacted]', action: 'Credential expired: [redacted]' })
   expect(http.requests).toHaveLength(2)
   mode = 'cancel'
   const controller = new AbortController()
@@ -152,15 +152,15 @@ test.each(cases)('$protocol retains unknown usage, rejects service failures and 
   expect(http.requests).toHaveLength(3)
 }, 20000)
 
-test('the runtime distinguishes an upstream context limit from connection errors without exposing server text', async () => {
+test('the runtime distinguishes an upstream context limit from connection errors and isolates the upstream explanation', async () => {
   const { directory } = await setup()
   const http = await server((_request, response) => {
     response.writeHead(400, { 'content-type': 'application/json' })
-    response.end(JSON.stringify({ error: { code: 'context_length_exceeded', message: 'Your input exceeds the context window of this model. PRIVATE_FIXTURE' } }))
+    response.end(JSON.stringify({ error: { code: 'context_length_exceeded', message: 'Your input exceeds the context window of this model.', body: { input: 'PRIVATE_FIXTURE' } } }))
   })
   const model: AiModel = { id: 'example', label: '容量测试', model: 'fixture', version: 1, baseUrl: http.base + '/v1', enabled: true, hasCredential: false, contextWindow: 32000, maxTokens: 1000 }
   await expect(new PiRuntime(directory).run({ key: 'overflow', model, prompt: '虚构', systemPrompt: '测试' }, { signal: AbortSignal.timeout(10000), onText() {} }))
-    .rejects.toMatchObject({ code: 'MODEL_CONTEXT_LIMIT', action: expect.not.stringContaining('PRIVATE_FIXTURE') })
+    .rejects.toMatchObject({ code: 'MODEL_CONTEXT_LIMIT', action: 'Your input exceeds the context window of this model.' })
   expect(http.requests).toHaveLength(1)
 })
 

@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { constants, type BigIntStats } from 'node:fs'
 import * as fs from 'node:fs/promises'
-import { basename, dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import Database from 'better-sqlite3'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import type { StorageChoice, StorageLocation } from '../../src/shared/settings-contract'
 import { isOperationId } from '../../src/shared/operation-diagnostics'
+import { attachFailure, captureFailure, type LogSink } from '../../src/shared/log-emitter'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
 
 type MigrationObserver = {
   id: string
@@ -14,6 +16,7 @@ type MigrationObserver = {
 
 export type StorageLocationOptions = {
   userDataPath: string
+  log?: LogSink
   blockedDirectories?: readonly string[]
   stopServices(): Promise<void>
   resumeServices(directory: string): Promise<void>
@@ -54,27 +57,35 @@ async function checkedDirectory(path: string) {
   return info
 }
 
-type StorageSelection = { path: string; retainedErrorLogDirectories: string[] }
+type StorageSelection = { path: string }
 
-function retainedDirectory(value: unknown): value is string {
-  return typeof value === 'string' && isAbsolute(value) && !value.includes('\0') && !/^[\\/]{2}/.test(value)
-    && resolve(value) === value && basename(value) === 'logs'
+function storageError(log: LogSink | undefined, event: string, phase: string, error: unknown, boundary: BoundaryError,
+  secrets: string[], opId?: string, causedBy?: string) {
+  const evidence = captureFailure(error, { origin: error instanceof BoundaryError ? 'whomi' : 'system', decisionCode: boundary.code, secrets })
+  const errno = (error as NodeJS.ErrnoException | null)?.errno
+  log?.({ sub: 'storage', lvl: 'ERROR', event, opId, causedBy, ...evidence, data: { phase, ...(typeof errno === 'number' && { errno }) } }, secrets)
+  return attachFailure(boundary, evidence)
 }
 
-export async function resolveStorageSelection(userDataPath: string, onMigration?: (id: string) => void): Promise<StorageSelection> {
+export async function resolveStorageSelection(userDataPath: string, onMigration?: (id: string) => void, log?: LogSink): Promise<StorageSelection> {
+  let phase = 'pointer', opId: string | undefined
+  const directories = [userDataPath]
   try {
     await checkedPath(userDataPath, true)
     await fs.mkdir(userDataPath, { recursive: true })
     await checkedDirectory(userDataPath)
     const pointer = join(userDataPath, pointerName)
     const info = await checkedPath(pointer, true)
-    if (!info) return { path: resolve(userDataPath), retainedErrorLogDirectories: [] }
+    if (!info) return { path: resolve(userDataPath) }
     if (!info.isFile() || info.size > 16_384n) throw new Error('Invalid storage pointer')
-    const data = JSON.parse(await fs.readFile(pointer, 'utf8')) as { version?: unknown; path?: unknown; hasDatabase?: unknown; retainedErrorLogDirectories?: unknown }
+    const data = parsePrivateJson(await fs.readFile(pointer, 'utf8')) as { version?: unknown; path?: unknown; hasDatabase?: unknown }
     if (data.version !== 1 || typeof data.path !== 'string' || typeof data.hasDatabase !== 'boolean') throw new Error('Invalid storage pointer')
-    if ('operationId' in data && isOperationId(data.operationId)) onMigration?.(data.operationId)
+    if ('operationId' in data && isOperationId(data.operationId)) { opId = data.operationId; onMigration?.(opId) }
+    phase = 'directory'
+    directories.push(data.path)
     await checkedDirectory(data.path)
     if (data.hasDatabase) {
+      phase = 'database'
       const databasePath = join(data.path, 'whomi.db'), databaseInfo = await checkedPath(databasePath)
       if (!databaseInfo?.isFile() || databaseInfo.nlink !== 1n || databaseInfo.size < 100n) throw new Error('Invalid database')
       const handle = await fs.open(databasePath, constants.O_RDONLY | constants.O_NOFOLLOW)
@@ -85,9 +96,9 @@ export async function resolveStorageSelection(userDataPath: string, onMigration?
         if (header.toString('ascii') !== 'SQLite format 3\0') throw new Error('Invalid database')
       } finally { await handle.close() }
     }
-    const retained = Array.isArray(data.retainedErrorLogDirectories) ? data.retainedErrorLogDirectories.filter(retainedDirectory) : []
-    return { path: resolve(data.path), retainedErrorLogDirectories: retained }
-  } catch { throw new BoundaryError('STORAGE_UNAVAILABLE', '无法打开保存目录，请恢复目录访问权限后重新打开应用。') }
+    return { path: resolve(data.path) }
+  } catch (error) { throw storageError(log, 'storage.selection.failed', phase, error,
+    new BoundaryError('STORAGE_UNAVAILABLE', '无法打开保存目录，请恢复目录访问权限后重新打开应用。'), directories, opId) }
 }
 
 export async function resolveStorageLocation(userDataPath: string): Promise<string> {
@@ -180,7 +191,7 @@ async function verifyFileContents(entry: Entry, size: bigint, checksum: string) 
   } finally { await handle.close() }
 }
 
-async function cleanupCreated(target: string, targetIdentity: string, created: Entry[]) {
+async function cleanupCreated(target: string, targetIdentity: string, created: Entry[], failed: (error: unknown) => void) {
   for (const entry of [...created].reverse()) {
     try {
       if (identity(await checkedDirectory(target)) !== targetIdentity || !within(target, entry.path)) return
@@ -189,7 +200,7 @@ async function cleanupCreated(target: string, targetIdentity: string, created: E
       // 删除仅限本次创建的条目；额外出现的文件和替换后的目录必须保留。
       if (current.isDirectory()) await fs.rmdir(entry.path)
       else await fs.unlink(entry.path)
-    } catch { /* 保留无法确认所有权或仍含文件的目录。 */ }
+    } catch (error) { failed(error) }
   }
 }
 
@@ -256,13 +267,12 @@ function rebaseCheckpoint(value: string, source: string, target: string, depth =
   return changed ? JSON.stringify(checkpoint) : value
 }
 
-async function publishPointer(userDataPath: string, target: string, retainedErrorLogDirectories: string[], operationId?: string) {
+async function publishPointer(userDataPath: string, target: string, operationId?: string) {
   await checkedDirectory(userDataPath)
   const pointer = join(userDataPath, pointerName), temporary = join(userDataPath, `.storage-location-${randomUUID()}.tmp`)
   try {
     const hasDatabase = Boolean((await checkedPath(join(target, 'whomi.db'), true))?.isFile())
-    const contents = JSON.stringify({ version: 1, path: target, hasDatabase, operationId,
-      ...(retainedErrorLogDirectories.length && { retainedErrorLogDirectories }) }) + '\n'
+    const contents = JSON.stringify({ version: 1, path: target, hasDatabase, operationId }) + '\n'
     if (Buffer.byteLength(contents) > 16_384) throw new Error('Storage pointer too large')
     const handle = await fs.open(temporary, 'wx', 0o600)
     try {
@@ -279,12 +289,11 @@ async function publishPointer(userDataPath: string, target: string, retainedErro
 export function createStorageLocationService(options: StorageLocationOptions) {
   const grants = new Map<string, Grant>(), now = options.now ?? Date.now
   let selection: StorageSelection | undefined, busy = false, restartRequired = false
-  const currentSelection = async () => selection ??= await resolveStorageSelection(options.userDataPath)
+  const currentSelection = async () => selection ??= await resolveStorageSelection(options.userDataPath, undefined, options.log)
   const current = async () => (await currentSelection()).path
   const snapshot = async (): Promise<StorageLocation> => {
-    const { path, retainedErrorLogDirectories } = await currentSelection()
-    return { path, defaultPath: resolve(options.userDataPath), restartRequired,
-      ...(retainedErrorLogDirectories.length && { retainedErrorLogDirectories }) }
+    const { path } = await currentSelection()
+    return { path, defaultPath: resolve(options.userDataPath), restartRequired }
   }
   function requireAvailable() {
     if (restartRequired) throw new BoundaryError('STORAGE_RESTART_REQUIRED', '请重启应用后继续。')
@@ -298,7 +307,11 @@ export function createStorageLocationService(options: StorageLocationOptions) {
       const info = await checkedDirectory(path)
       if (within(source, path) || within(path, source) || (expectedIdentity && identity(info) !== expectedIdentity) || (await fs.readdir(path)).length) invalidPath()
       return info
-    } catch { return invalidPath() }
+    } catch (error) {
+      if (error instanceof BoundaryError) throw error
+      throw attachFailure(new BoundaryError('INVALID_STORAGE_PATH', '请选择当前保存目录之外的空文件夹，不要使用链接目录。'),
+        captureFailure(error, { origin: 'system', decisionCode: 'INVALID_STORAGE_PATH', secrets: [source, path] }))
+    }
   }
   function revokeOwner(owner: number) { for (const [token, grant] of grants) if (grant.owner === owner) grants.delete(token) }
   return {
@@ -310,11 +323,16 @@ export function createStorageLocationService(options: StorageLocationOptions) {
         await checkedDirectory(directory)
         const error = await openPath(directory)
         if (error) throw new Error(error)
-      } catch { throw new BoundaryError('STORAGE_OPEN_FAILED', '无法打开保存目录，请检查目录后重试。') }
+      } catch (error) { throw storageError(options.log, 'storage.open.failed', 'open', error,
+        new BoundaryError('STORAGE_OPEN_FAILED', '无法打开保存目录，请检查目录后重试。'), [directory]) }
     },
     async issueChoice(owner: number, path: string): Promise<StorageChoice> {
       requireAvailable()
-      const source = await current(), info = await destination(path, source)
+      const source = await current()
+      const info = await destination(path, source).catch((error: unknown) => {
+        throw storageError(options.log, 'storage.choice.failed', 'validate', error,
+          error instanceof BoundaryError ? error : new BoundaryError('INVALID_STORAGE_PATH'), [source, path])
+      })
       requireAvailable()
       revokeOwner(owner)
       const token = randomUUID()
@@ -328,12 +346,15 @@ export function createStorageLocationService(options: StorageLocationOptions) {
       if (!grant || grant.owner !== owner || grant.expires <= now()) throw new BoundaryError('INVALID_STORAGE_CHOICE', '请重新选择保存目录。')
       busy = true
       let source: string | undefined, stopAttempted = false
+      let phase = 'validate'
       const created: Entry[] = []
       try {
         source = await current()
         await destination(grant.path, source, grant.identity)
         stopAttempted = true
+        phase = 'stopServices'
         await options.stopServices()
+        phase = 'copy'
         await destination(grant.path, source, grant.identity)
         const entries = await manifest(source)
         if (observer) {
@@ -345,6 +366,7 @@ export function createStorageLocationService(options: StorageLocationOptions) {
           const file = await copyEntry(source, grant.path, entry, created)
           if (file) copies.push(file)
         }
+        phase = 'verify'
         observer?.stage('verify')
         for (const file of copies) {
           await verifyFileContents(file.source, file.source.info.size, file.checksum)
@@ -357,25 +379,30 @@ export function createStorageLocationService(options: StorageLocationOptions) {
         await verifyCreated(grant.path, grant.identity, created, true)
         const copiedNames = new Set(entries.map(entry => entry.path.split(sep)[0]))
         if ((await fs.readdir(grant.path)).some(name => !copiedNames.has(name))) invalidPath()
-        const retained = [...(await currentSelection()).retainedErrorLogDirectories]
-        const oldLogs = join(source, 'logs')
-        // 旧版把错误日志放在数据目录中，迁移后继续按原位置查找。
-        const hasOldLogs = await fs.lstat(oldLogs).then(() => true, error => !missing(error))
-        if (hasOldLogs && !retained.some(path => pathKey(path) === pathKey(oldLogs))) retained.push(oldLogs)
+        phase = 'switchDirectory'
         observer?.stage('switchDirectory')
-        await publishPointer(options.userDataPath, grant.path, retained, observer?.id)
-        selection = { path: grant.path, retainedErrorLogDirectories: retained }
+        await publishPointer(options.userDataPath, grant.path, observer?.id)
+        selection = { path: grant.path }
         restartRequired = true
         grants.clear()
         return await snapshot()
       } catch (error) {
-        await cleanupCreated(grant.path, grant.identity, created)
+        const directories = [grant.path, source ?? options.userDataPath]
+        const primary = storageError(options.log, 'storage.migration.failed', phase, error, error instanceof BoundaryError ? error
+          : new BoundaryError('STORAGE_MIGRATION_FAILED', '迁移未完成，请检查目标目录权限和可用空间后重试。'), directories, observer?.id)
+        await cleanupCreated(grant.path, grant.identity, created, cleanupError => storageError(options.log, 'storage.cleanup.failed', 'rollback', cleanupError,
+          new BoundaryError('STORAGE_CLEANUP_FAILED'), directories, observer?.id, primary.failureId))
         if (stopAttempted && source) {
-          try { await options.resumeServices(source) }
-          catch { restartRequired = true; grants.clear(); throw new BoundaryError('STORAGE_RESTORE_FAILED', '保存目录未更改，请重新打开应用。') }
+          try {
+            await options.resumeServices(source)
+            options.log?.({ sub: 'storage', event: 'storage.recovery.end', opId: observer?.id, causedBy: primary.failureId, data: { result: 'success' } })
+          } catch (restoreError) {
+            restartRequired = true; grants.clear()
+            throw storageError(options.log, 'storage.recovery.failed', 'resumeServices', restoreError,
+              new BoundaryError('STORAGE_RESTORE_FAILED', '保存目录未更改，请重新打开应用。'), directories, observer?.id, primary.failureId)
+          }
         }
-        if (error instanceof BoundaryError) throw error
-        throw new BoundaryError('STORAGE_MIGRATION_FAILED', '迁移未完成，请检查目标目录权限和可用空间后重试。')
+        throw primary
       } finally { busy = false }
     },
   }

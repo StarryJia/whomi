@@ -116,31 +116,35 @@ it('logs one aggregate of unknown type causes without logging source strings', a
     { localType: 987 },
     { localType: 11000, typeName: '类型11000', rawContent: '', content: '[类型11000]' },
   ]
-  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-  try {
-    await parseSynthetic('echotrace', JSON.stringify({
+  const log = vi.fn()
+  await parseSynthetic('echotrace', JSON.stringify({
       exportInfo: { exporter: 'SIWX', wxid: 'synthetic owner' },
       session: { displayName: 'synthetic conversation', wxid: 'synthetic peer', type: '私聊', messageCount: examples.length },
       messages: examples.map((entry, index) => ({
         senderUsername: 'synthetic peer', senderDisplayName: 'synthetic name',
         createTime: 1700000000 + index, content: 'synthetic body', ...entry,
       })),
-    }))
-    expect(warn).toHaveBeenCalledOnce()
-    const [line] = warn.mock.calls[0]
-    expect(line).toMatch(/^\[导入诊断\] /)
-    expect(JSON.parse(line.slice('[导入诊断] '.length))).toEqual({
+  }), { log })
+  expect(log).toHaveBeenCalledOnce()
+  expect(log).toHaveBeenCalledWith({ sub: 'import', event: 'import.unknown_types', lvl: 'WARN', data: {
       format: 'echotrace',
       unknownCount: 7,
       details: [
-        { reason: '应用消息子类型尚未支持', type: 49, subtype: 987, count: 2, firstRecord: 2 },
-        { reason: '缺少应用消息子类型', type: 49, count: 1, firstRecord: 3 },
-        { reason: '应用消息格式无效', type: 49, count: 1, firstRecord: 5 },
-        { reason: '应用消息子类型冲突', type: 49, subtype: 5, alternateSubtype: 62, count: 1, firstRecord: 6 },
-        { reason: '消息类型尚未支持', type: 987, count: 1, firstRecord: 7 },
-        { reason: '导出正文为类型占位', type: 11000, count: 1, firstRecord: 8 },
+        { reason: 'unsupportedApplicationSubtype', type: 49, subtype: 987, count: 2, firstRecord: 2 },
+        { reason: 'missingApplicationSubtype', type: 49, count: 1, firstRecord: 3 },
+        { reason: 'invalidApplicationFormat', type: 49, count: 1, firstRecord: 5 },
+        { reason: 'conflictingApplicationSubtype', type: 49, subtype: 5, alternateSubtype: 62, count: 1, firstRecord: 6 },
+        { reason: 'unsupportedType', type: 987, count: 1, firstRecord: 7 },
+        { reason: 'placeholderBody', type: 11000, count: 1, firstRecord: 8 },
       ],
       otherCount: 0,
-    })
-  } finally { warn.mockRestore() }
+  } })
+})
+
+it('records the original private JSON syntax error without passing the offending text to the sink', async () => {
+  const onFailure = vi.fn()
+  await parseSynthetic('echotrace', '{"messages":[private-chat-fragment]}', { onFailure })
+  expect(onFailure).toHaveBeenCalledOnce()
+  expect(onFailure).toHaveBeenCalledWith(expect.objectContaining({ name: 'SyntaxError', detail: 'Invalid JSON', stack: expect.any(Array) }), 'invalid-format')
+  expect(JSON.stringify(onFailure.mock.calls)).not.toContain('private-chat-fragment')
 })

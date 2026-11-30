@@ -9,6 +9,15 @@ import { settingsChannel, type SettingsApi } from '../../src/shared/settings-con
 import { appExceptionChannel, importDiagnosticsChannel, type ImportDiagnosticsApi } from '../../src/shared/import-diagnostics'
 import { operationDiagnosticsChannel, type OperationDiagnosticsApi } from '../../src/shared/operation-diagnostics-api'
 
+import { createProcessEmitter, validateFailureEvidence } from '../../src/shared/log-emitter'
+import { isLogId } from '../../src/shared/logging-contract'
+import { isRendererErrorEvent, rendererErrorChannel } from '../../src/shared/renderer-logging'
+
+const arg = (name: string) => process.argv.find(value => value.startsWith(name))?.slice(name.length)
+const bootId = arg('--whomi-log-boot='), windowInstance = arg('--whomi-log-instance=')
+const emitRenderer = isLogId(bootId) && isLogId(windowInstance)
+  ? createProcessEmitter({ bootId, proc: 'renderer', procInst: windowInstance + '_' + crypto.randomUUID(), pid: process.pid },
+    record => ipcRenderer.send(rendererErrorChannel, record)) : undefined
 const credential = process.argv.find(value => value.startsWith('--whomi-drop-key='))?.slice('--whomi-drop-key='.length)
 // The credential stays in the isolated preload world; page objects cannot grant paths.
 const api = createDesktopClient({
@@ -38,24 +47,23 @@ const ai = createAiClient({
 const exposedAi = Object.freeze({ ...Object.fromEntries(Object.entries(ai).filter(([name]) => name !== 'onEvent').map(([name, method]) => [name, (...args: unknown[]) => (method as (...args: unknown[]) => Promise<unknown>)(...args).catch((error: unknown) => Promise.reject(serializableError(error)))])), onEvent: ai.onEvent }) as AiMethods & Pick<typeof ai, 'onEvent'>
 const settings = createSettingsClient((method, args) => ipcRenderer.invoke(settingsChannel, { method, args }))
 const exposedSettings = Object.freeze(Object.fromEntries(Object.entries(settings).map(([name, method]) => [name, (...args: unknown[]) =>
-  (method as (...args: unknown[]) => Promise<unknown>)(...args).catch((error: unknown) => Promise.reject(error instanceof BoundaryError ? { code: error.code, action: error.action } : { code: 'OPERATION_FAILED', action: '操作失败，请重试。' }))]))) as unknown as SettingsApi
+  (method as (...args: unknown[]) => Promise<unknown>)(...args).catch((error: unknown) => Promise.reject(serializableError(error)))]))) as unknown as SettingsApi
 // Electron strips custom Error fields across contextBridge; reject only the public record.
 function expose<K extends DesktopMethod | 'acceptDroppedFiles'>(method: K): DesktopApi[K] {
   return ((...args: unknown[]) => (api[method] as (...input: unknown[]) => Promise<unknown>)(...args).catch((error: unknown) => {
-    const failure = error instanceof BoundaryError ? { code: error.code, action: error.action, ...(error.operationId && { operationId: error.operationId }) } : { code: 'OPERATION_FAILED', action: '操作失败，请重试。' }
-    return Promise.reject(failure)
+    return Promise.reject(serializableError(error))
   })) as DesktopApi[K]
 }
 async function diagnosticsCall(channel: string, operation: string, value: unknown) {
-  const response: unknown = await ipcRenderer.invoke(channel, operation, value)
+  const response: unknown = await ipcRenderer.invoke(channel, operation, value).catch((error: unknown) => Promise.reject(serializableError(error)))
   if (response && typeof response === 'object' && 'ok' in response) {
     if (response.ok === true) return
     if (response.ok === false && 'error' in response) {
       validateError(response.error)
-      throw response.error
+      throw serializableError(response.error)
     }
   }
-  throw { code: 'INVALID_RESPONSE', action: '请重新打开应用后重试。' }
+  throw serializableError(new BoundaryError('INVALID_RESPONSE'))
 }
 const importDiagnostics: ImportDiagnosticsApi = Object.freeze({
   report: (value: Parameters<ImportDiagnosticsApi['report']>[0]) => diagnosticsCall(importDiagnosticsChannel, 'report', value),
@@ -63,12 +71,18 @@ const importDiagnostics: ImportDiagnosticsApi = Object.freeze({
 })
 const operationDiagnostics: OperationDiagnosticsApi = {
   conversation(event) { ipcRenderer.send(operationDiagnosticsChannel, event) },
+  openBootLog() { return diagnosticsCall(operationDiagnosticsChannel, 'openBootLog', undefined) },
   openInsightLog(operationId) { return diagnosticsCall(operationDiagnosticsChannel, 'openInsightLog', operationId) },
   async importRefresh(jobId, createdAt, result) {
     await ipcRenderer.invoke(operationDiagnosticsChannel, 'importRefresh', { jobId, createdAt, result })
   },
 }
 contextBridge.exposeInMainWorld('whomi', Object.freeze({
+  appVersion: arg('--whomi-app-version=') || '0.0.0',
+  reportRendererError(event, evidence, operationId) {
+    if (isRendererErrorEvent(event) && validateFailureEvidence(evidence)) emitRenderer?.({ sub: 'ui', lvl: 'ERROR', event,
+      failureId: evidence.failureId, err: evidence.err, ...(isLogId(operationId) && { opId: operationId }) })
+  },
   ai: exposedAi,
   settings: exposedSettings,
   importDiagnostics,
@@ -85,4 +99,4 @@ contextBridge.exposeInMainWorld('whomi', Object.freeze({
   listConversations: expose('listConversations'), readMessages: expose('readMessages'), locateSource: expose('locateSource'),
   listMembers: expose('listMembers'), confirmSelf: expose('confirmSelf'), deleteConversation: expose('deleteConversation'), arrangeConversation: expose('arrangeConversation'), retrySummary: expose('retrySummary'), onImport: api.onImport,
   onConversationDeleted: api.onConversationDeleted,
-} satisfies DesktopApi))
+} satisfies DesktopApi & { readonly appVersion: string }))

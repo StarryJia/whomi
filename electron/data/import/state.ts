@@ -2,6 +2,7 @@ import type { Store } from '../db/open'
 import type { Candidate, ImportCandidateResult, ImportFailurePhase, ImportJobState, ImportSnapshot, ImportResultState } from '../../../src/shared/import-contract'
 import { terminalImportStates } from '../../../src/shared/import-contract'
 import type { ImportIssue } from '../../../src/shared/conversation-model'
+import type { FailureEvidence } from '../../../src/shared/log-emitter'
 import { ImportFailure, issue } from './limits'
 import { isOperationId } from '../../../src/shared/operation-diagnostics'
 export function setJobState(store: Store, jobId: string, phase: ImportJobState) {
@@ -14,10 +15,10 @@ export function saveResult(store: Store, jobId: string, c: Candidate, phase: Imp
   store.writer.prepare(`INSERT INTO import_results(job_id,candidate_id,status,phase,issue_count,error_code,error_action,metadata) VALUES (?,?,?,?,?,?,?,?)
     ON CONFLICT(job_id,candidate_id) DO UPDATE SET status=excluded.status,phase=excluded.phase,issue_count=excluded.issue_count,error_code=excluded.error_code,error_action=excluded.error_action,metadata=excluded.metadata WHERE import_results.status!='committed'`).run(BigInt(jobId),c.candidateId,status,phase,code ? 1:c.issues.length,code ?? null,code ? issue(code).action:null,metadata)
 }
-export function recordImportFailure(store: Store, jobId: string, phase: ImportFailurePhase, ...issues: ImportIssue[]) {
+export function recordImportFailure(store: Store, jobId: string, phase: ImportFailurePhase, issues: ImportIssue[], evidence?: FailureEvidence) {
   store.writer.transaction(() => {
-    store.writer.prepare("UPDATE import_jobs SET metadata=json_set(metadata, '$.failurePhase', ?, '$.issues', json(?)) WHERE id=?")
-      .run(phase, JSON.stringify(issues), BigInt(jobId))
+    store.writer.prepare("UPDATE import_jobs SET metadata=json_set(metadata, '$.failurePhase', ?, '$.issues', json(?), '$.failureEvidence', json(?)) WHERE id=?")
+      .run(phase, JSON.stringify(issues), JSON.stringify(evidence ?? null), BigInt(jobId))
     setJobState(store, jobId, 'failed')
   })()
 }

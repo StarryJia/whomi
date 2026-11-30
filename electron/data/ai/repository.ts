@@ -1,3 +1,5 @@
+import { presentStoredFailure } from '../../../src/shared/failure-presentation'
+import { parsePrivateJson } from '../../../src/shared/log-sanitization'
 import { isOperationId } from '../../../src/shared/operation-diagnostics'
 import { readPromptValues } from './system-prompts'
 import { createMethodologySnapshot, parseMethodologySnapshot, type MethodologySnapshot } from './methodology'
@@ -94,7 +96,7 @@ function text(value: unknown, max = 1024 * 1024): value is string { return typeo
 function key(value: unknown): value is string { return text(value, 256) }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
 function fields(value: unknown, allowed: string[]): asserts value is Record<string, unknown> { if (!object(value) || Object.keys(value).some(field => !allowed.includes(field))) fail('INVALID_ARGUMENT') }
-function parse<T>(value: string): T { return JSON.parse(value) as T }
+function parse<T>(value: string): T { return parsePrivateJson(value) as T }
 function checkpointMethodology(raw: string | null): string | null | undefined {
   if (raw === null) return null
   try { return parseMethodologySnapshot(raw, 'dialogue').fingerprint } catch (error) {
@@ -306,7 +308,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       skippedMessages: Number(row.skipped_messages), usage: aggregate('analysis', String(row.id)), valid, eventSequence: Number(row.event_sequence),
       ...(isOperationId(row.failure_operation_id) && { failureOperationId: row.failure_operation_id }),
       ...(row.failure_at_ms != null && { failureAtMs: Number(row.failure_at_ms) }),
-      ...(row.error ? { error: row.error } : {}), ...(report ? { report: readInsightReport(report.data, row.conversation_id) } : {}),
+      ...(row.error ? { error: presentStoredFailure(row.error) } : {}), ...(report ? { report: readInsightReport(report.data, row.conversation_id) } : {}),
     }
   }
   function turnView(row: TurnViewRow): AiTurn {
@@ -321,7 +323,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         }
       } catch { /* 缺失或损坏的旧模型身份不阻止读取已保存的正文。 */ }
     }
-    return { ...(row.thinking_level ? { thinkingLevel: row.thinking_level } : {}), id: String(row.id), threadId: String(row.thread_id), requestId: row.request_id, prompt: row.prompt, referenceIds: parse<string[]>(row.reference_ids), modelId: row.model_id, ...(modelIdentity ? { modelIdentity } : {}), ...(skill ? { skillId: skill.id } : {}), text: row.text, state: row.state, attempt: Number(row.attempt), usage: aggregate('turn', String(row.id)), eventSequence: Number(row.event_sequence), ...(row.error ? { error: row.error } : {}) }
+    return { ...(row.thinking_level ? { thinkingLevel: row.thinking_level } : {}), id: String(row.id), threadId: String(row.thread_id), requestId: row.request_id, prompt: row.prompt, referenceIds: parse<string[]>(row.reference_ids), modelId: row.model_id, ...(modelIdentity ? { modelIdentity } : {}), ...(skill ? { skillId: skill.id } : {}), text: row.text, state: row.state, attempt: Number(row.attempt), usage: aggregate('turn', String(row.id)), eventSequence: Number(row.event_sequence), ...(row.error ? { error: presentStoredFailure(row.error) } : {}) }
   }
   function assertCurrent(row: AnalysisRow) {
     if (row.prompt_version !== INSIGHT_PROMPT_VERSION) fail('PROMPT_CHANGED', '请重新准备分析。')

@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'vitest'
-import { mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
@@ -8,10 +8,11 @@ import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
 import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
-import { createOperationDiagnostics } from '../../electron/main/operation-diagnostics'
+import { journalFixture } from './journal-fixture'
 import { insightWorkload } from '../../electron/main/pi-insight-capacity'
 import type { InsightReadSpan } from '../../src/shared/insight-reader'
 import type { InsightRuntimeCallbacks } from '../../electron/agent/protocol'
+import type { LogEvent } from '../../src/shared/log-emitter'
 
 const snapshot = { taskId: '7', scope: { kind: 'all' as const }, timezone: 'UTC', sourceStartTimeMs: null, sourceEndTimeMs: null,
   createdAtMs: 0, sources: [{ messageId: '11', revision: 'a'.repeat(64) }] }
@@ -23,9 +24,10 @@ const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
 const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }], limitations: [], judgments: sampleJudgments() }
 
 test('新版任务要求四维均给出置信度，缺一项时先补齐再保存', async () => {
+  const events: LogEvent[] = []
   const prompts: string[] = [], reports = []
   const judgments = sampleJudgments({ SN: { confidence: undefined } })
-  const saved = await generatePiInsight({ ...options, methodology: createMethodologySnapshot('insight'), editablePrompt: '',
+  const saved = await generatePiInsight({ ...options, log: row => events.push(row), methodology: createMethodologySnapshot('insight'), editablePrompt: '',
     checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
       coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
     save: async state => { if (state.report) reports.push(state.report) },
@@ -34,6 +36,9 @@ test('新版任务要求四维均给出置信度，缺一项时先补齐再保�
       return { text: JSON.stringify(prompts.length === 1 ? { ...draft, judgments } : draft), checkpoint: 'done', usage: {} }
     } })
   expect(prompts).toHaveLength(2)
+  expect(events.find(row => row.event === 'insight.validation.failed')).toMatchObject({ lvl: 'ERROR',
+    data: { site: 'report', rule: 'missingConfidence', fieldPath: 'judgments[].confidence', expected: 4, observed: 3 } })
+  expect(events.find(row => row.data?.site === 'reportValidation')?.data).toMatchObject({ action: 'correct', rule: 'missingConfidence' })
   expect(prompts[1]).toContain('人格判断缺少倾向强度')
   expect(reports).toEqual([saved])
   expect(saved.judgments?.map(row => row.confidence)).toEqual(Array(4).fill('insufficient'))
@@ -41,16 +46,16 @@ test('新版任务要求四维均给出置信度，缺一项时先补齐再保�
 
 async function openLog() {
   const root = await mkdtemp(join(tmpdir(), 'whomi-insight-log-'))
-  const log = createOperationDiagnostics(root, '1.0.0')
-  onTestFinished(async () => { await log.close(); await rm(root, { recursive: true, force: true }) })
-  const operation = aiOperation(log, 'insight', 'generate')
+  const f = journalFixture(root)
+  onTestFinished(async () => { await f.journal.close(); await rm(root, { recursive: true, force: true }) })
+  const operation = aiOperation(f.operations, 'insight', 'generate')
   operation.bind(snapshot.taskId, 0)
-  return { operation, contents: () => log.withFile(operation.id!, file => readFile(file, 'utf8')) }
+  return { operation, contents: () => f.operation(operation.id!), log: (event: LogEvent) => f.journal.log({ ...event, opId: operation.id }) }
 }
 
 test('普通操作日志能从容量不足的回查追到重试取得的目标和成功报告', async () => {
-  const { operation, contents } = await openLog()
-  await generatePiInsight({ ...options, operation, save: async () => {}, run: async (_, io) => {
+  const { operation, contents, log } = await openLog()
+  await generatePiInsight({ ...options, operation, log, save: async () => {}, run: async (_, io) => {
     async function infer(id: string, spans: InsightReadSpan[]) {
       await io.record({ type: 'requestStart', requestId: id, kind: 'inference' })
       await io.record({ type: 'request', requestId: id, kind: 'inference', spans, success: true, usage: {}, checkpoint: 'leaf' })
@@ -64,22 +69,20 @@ test('普通操作日志能从容量不足的回查追到重试取得的目标�
     return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
   } })
   operation.end('success')
-  const text = await contents()
-  const reads = text.split('\n').filter(line => line.includes('取文方式='))
-  expect(reads[0]).toContain('请求序号=1')
-  expect(reads[0]).toContain('找到目标=否')
-  expect(reads[1]).toContain('请求序号=2')
-  expect(reads[1]).toContain('上次容量不足的请求序号=1')
-  expect(reads[1]).toContain('找到目标=是')
-  expect(text).toContain('结果=成功')
+  const { records, manifest, text } = await contents()
+  expect(records.filter(row => row.event === 'op.targetRead').map(row => row.data)).toEqual([
+    expect.objectContaining({ requestNumber: 1, found: false, readStatus: 'insufficient_capacity' }),
+    expect.objectContaining({ requestNumber: 2, previousMiss: 1, found: true }),
+  ])
+  expect(manifest.outcome).toBe('success')
   expect(text).not.toContain('fixture-private')
 })
 
 test('续页取得此前容量不足的多个定位目标，每个目标只关联一次', async () => {
-  const { operation, contents } = await openLog()
+  const { operation, contents, log } = await openLog()
   const [base] = await options.read()
   const sources = ['11', '12', '13'].map(id => ({ ...base, id, text: base.text.repeat(20) }))
-  await generatePiInsight({ ...options, operation, snapshot: { ...snapshot, sources: sources.map(({ id, revision }) => ({ messageId: id, revision })) },
+  await generatePiInsight({ ...options, operation, log, snapshot: { ...snapshot, sources: sources.map(({ id, revision }) => ({ messageId: id, revision })) },
     read: async ids => sources.filter(source => ids.includes(source.id)), save: async () => {}, run: async (_, io) => {
       async function infer(requestId: string, spans: InsightReadSpan[] = []) {
         await io.record({ type: 'requestStart', requestId, kind: 'inference' })
@@ -100,18 +103,18 @@ test('续页取得此前容量不足的多个定位目标，每个目标只关�
       await io.read({ cursor: first.page.nextCursor }, 1000, 'repeat')
       return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
     } })
-  const text = await contents()
-  expect(text).toMatch(/按编号定位.*定位序号=3.*找到目标=否.*请求序号=3.*上次容量不足的请求序号=2/)
-  const recovered = text.split('\n').filter(line => line.includes('阶段=已取到此前容量不足的目标'))
-  expect(recovered).toHaveLength(2)
-  expect(recovered[0]).toMatch(/定位序号=2.*请求序号=4.*上次容量不足的请求序号=1/)
-  expect(recovered[1]).toMatch(/定位序号=3.*请求序号=4.*上次容量不足的请求序号=2/)
+  const { records } = await contents()
+  expect(records.filter(row => row.event === 'op.targetRead').map(row => row.data)).toContainEqual(
+    expect.objectContaining({ targetOrdinal: 3, found: false, requestNumber: 3, previousMiss: 2 }))
+  expect(records.filter(row => row.event === 'op.targetRecovered').map(row => row.data)).toEqual([
+    { targetOrdinal: 2, requestNumber: 4, previousMiss: 1 }, { targetOrdinal: 3, requestNumber: 4, previousMiss: 2 },
+  ])
 })
 
 test('本地容量预检阻止压缩时，本次失败记录不引用前一条成功回执', async () => {
-  const { operation, contents } = await openLog()
+  const { operation, contents, log } = await openLog()
   const updates: Record<string, unknown>[] = []
-  await expect(generatePiInsight({ ...options, operation, onDiagnostic: fields => updates.push(fields), save: async () => {},
+  await expect(generatePiInsight({ ...options, operation, log, onDiagnostic: fields => updates.push(fields), save: async () => {},
     run: async (_, io) => {
       await io.record({ type: 'requestStart', kind: 'inference', requestId: 'prior' })
       await io.record({ type: 'request', kind: 'inference', requestId: 'prior', success: true, stopReason: 'toolUse',
@@ -120,15 +123,14 @@ test('本地容量预检阻止压缩时，本次失败记录不引用前一条�
       throw new Error('本地容量不足')
     } })).rejects.toThrow('本地容量不足')
   expect(updates.at(-1)).toEqual({ phase: 'compaction', kind: 'compaction', code: 'MODEL_CONTEXT_LIMIT' })
-  const line = (await contents()).split('\n').find(row => row.includes('请求未发出'))
-  expect(line).toContain('MODEL_CONTEXT_LIMIT')
-  expect(line).not.toMatch(/请求序号|服务状态码|收到服务响应/)
+  const row = (await contents()).records.find(record => record.event === 'op.requestBlocked')
+  expect(row?.data).toEqual({ phase: 'compaction', kind: 'compaction', code: 'MODEL_CONTEXT_LIMIT' })
 })
 
 test('普通操作日志分别记录压缩结束原因和摘要是否保存，即使用量相同', async () => {
-  const { operation, contents } = await openLog()
+  const { operation, contents, log } = await openLog()
   const diagnostics: Record<string, unknown>[] = []
-  await expect(generatePiInsight({ ...options, operation, onDiagnostic: fields => diagnostics.push(fields),
+  await expect(generatePiInsight({ ...options, operation, log, onDiagnostic: fields => diagnostics.push(fields),
     save: async () => {}, run: async (_, io) => {
       for (const [id, reason, saved] of [['a', 'length', false], ['b', 'stop', true], ['c', undefined, false]] as const) {
         await io.record({ type: 'requestStart', requestId: id, kind: 'compaction' })
@@ -142,17 +144,11 @@ test('普通操作日志分别记录压缩结束原因和摘要是否保存，�
       throw new Error('模拟服务拒绝')
     } })).rejects.toThrow('模拟服务拒绝')
   expect(diagnostics.at(-1)).toMatchObject({ phase: 'reading', requestNumber: 4, code: 'INSIGHT_REQUEST_INCOMPATIBLE', responseReceived: true, httpStatus: 400 })
-  const text = await contents()
-  const rows = text.split('\n').filter(line => line.includes('结束原因='))
-  expect(rows[0]).toContain('结束原因=达到输出上限')
-  expect(rows[1]).toContain('结束原因=正常结束')
-  expect(rows[2]).toContain('结束原因=原因未知')
-  const summaries = text.split('\n').filter(line => line.includes('摘要已保存='))
-  expect(summaries).toHaveLength(3)
-  expect(summaries[0]).toMatch(/请求序号=1.*摘要已保存=否/)
-  expect(summaries[1]).toMatch(/请求序号=2.*摘要已保存=是/)
-  expect(text).toContain('错误码=INSIGHT_REQUEST_INCOMPATIBLE')
-  expect(text).toMatch(/处理建议=.*调整模型接口或参数设置.*重新开始洞察/)
+  expect(diagnostics.filter(fields => fields.summarySaved !== undefined).map(fields =>
+    [fields.requestNumber, fields.stopReason, fields.summarySaved])).toEqual([[1, 'length', false], [2, 'stop', true], [3, 'unknown', false]])
+  const { records } = await contents()
+  expect(records.find(row => row.event === 'insight.runtime.failed')).toMatchObject({ lvl: 'ERROR' })
+  expect(records.filter(row => row.event === 'op.summary')).toEqual([])
 })
 
 test.each([true, false])('交稿后压缩时，报告校验与保存沿用推理请求序号（稿件有效=%s）', async valid => {
@@ -185,18 +181,17 @@ test.each([true, false])('交稿后压缩时，报告校验与保存沿用推理
 })
 
 test('断点恢复后原文仍未送阅时，保护记录未读数量和实际触发值', async () => {
-  const { operation, contents } = await openLog()
+  const { operation, contents, log } = await openLog()
   const checkpoint: PiInsightCheckpoint = {
     version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'leaf', processing: defaultProcessing,
     coverage: { coveredMessageIds: [], partial: {} }, requests: 16, stalled: 16, input: 200, output: 50,
   }
-  await expect(generatePiInsight({ ...options, operation, checkpoint, save: async () => {}, run: async (_, io) => {
+  await expect(generatePiInsight({ ...options, operation, log, checkpoint, save: async () => {}, run: async (_, io) => {
     await io.record({ type: 'requestStart', requestId: 'next', kind: 'inference' })
     throw new Error('unexpected request')
   } })).rejects.toMatchObject({ code: 'INSIGHT_NO_PROGRESS', action: expect.stringContaining('还有1条原文未读完') })
-  const text = await contents()
-  expect(text).toContain('恢复前累计请求数=16')
-  expect(text).toMatch(/触发阅读停滞保护.*尚有未读原文，阅读未推进.*数量=16.*限额=16.*累计已读=0/)
+  const { records } = await contents()
+  expect(records.find(row => row.event === 'op.stalled')?.data).toMatchObject({ count: 16, limit: 16, readCount: 0 })
 })
 
 test('官方模型按接口匹配容量，跨服务同名模型使用估值，保留手填长度', async () => {
@@ -264,10 +259,10 @@ test('提前交稿和坏引用可在同一会话修正，重试保存沿用已�
 })
 
 test.each([1, 2, 20])('完整送阅后循环核查 %i 处，只有新增范围才推进', async distinct => {
-  const { operation, contents } = await openLog()
+  const { operation, contents, log } = await openLog()
   const refs = Array.from({ length: 20 }, (_, i) => ({ messageId: String(11 + i), revision: 'a'.repeat(64) }))
   const diagnostics: Record<string, unknown>[] = []
-  const run = generatePiInsight({ ...options, operation, snapshot: { ...snapshot, sources: refs }, onDiagnostic: fields => diagnostics.push(fields),
+  const run = generatePiInsight({ ...options, operation, log, snapshot: { ...snapshot, sources: refs }, onDiagnostic: fields => diagnostics.push(fields),
     read: async ids => ids.map(id => ({ id, revision: refs[0].revision, text: '合成原文。', senderName: '本人', isSelf: true, sentAtMs: 0, replyToMessageId: null })),
     save: async () => {}, run: async (_input, io) => {
       const page = await io.read({}, 10000)
@@ -277,13 +272,13 @@ test.each([1, 2, 20])('完整送阅后循环核查 %i 处，只有新增范围�
       await io.record({ type: 'request', requestId: 'summary', kind: 'compaction', spans: page.spans, success: true, usage: {}, checkpoint: 'summary' })
       await start('failed')
       await io.record({ type: 'request', requestId: 'failed', kind: 'inference', spans: page.spans, success: false, usage: {}, checkpoint: 'summary' })
-      expect(await start('first')).toBeUndefined()
+      expect(await start('first')).toEqual({ reqNo: 3 })
       expect(await io.record({ type: 'request', requestId: 'first', kind: 'inference', spans: page.spans, success: true, usage: {}, checkpoint: 'all' })).toEqual({ fullyReviewed: refs.length })
       expect(await io.record({ type: 'checkpoint', checkpoint: 'all' })).toEqual({ fullyReviewed: refs.length })
       for (let i = 0; i < refs.length; i++) {
         const review = await io.read({ messageId: refs[i % distinct].messageId, before: 0, after: 0 }, 500)
         const id = 'review' + i
-        expect(await start(id)).toEqual({ fullyReviewed: refs.length })
+        expect(await start(id)).toEqual({ reqNo: 4 + i, fullyReviewed: refs.length })
         await io.record({ type: 'request', requestId: id, kind: 'inference', spans: review.spans, success: true, usage: {}, checkpoint: 'all' })
       }
       return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
@@ -291,16 +286,15 @@ test.each([1, 2, 20])('完整送阅后循环核查 %i 处，只有新增范围�
   if (distinct < refs.length) {
     await expect(run).rejects.toMatchObject({ code: 'INSIGHT_NO_PROGRESS', action: expect.stringContaining('回查') })
     expect(diagnostics.at(-1)).toMatchObject({ phase: 'checking', rule: 'noNewReviewRange', count: 16, limit: 16, readCount: 20 })
-    const text = await contents()
-    expect(text).toMatch(/触发阅读停滞保护.*已读完，回查未增加范围.*数量=16.*限额=16/)
-    expect(text).toContain('处理建议=请继续洞察')
+    const { records } = await contents()
+    expect(records.find(row => row.event === 'op.stalled')?.data).toMatchObject({ rule: 'noNewReviewRange', count: 16, limit: 16, readCount: 20 })
   } else {
     await expect(run).resolves.toMatchObject({ aboutYou: section })
     operation.end('success')
-    const text = await contents()
-    expect(text).toMatch(/按编号定位.*任务阶段=回查.*定位序号=20.*找到目标=是/)
-    expect(text).toContain('结果=成功')
-    expect(text).not.toContain('触发阅读停滞保护')
+    const { manifest, records } = await contents()
+    expect(manifest.outcome).toBe('success')
+    expect(records.filter(row => row.data?.site === 'readingProgress' && row.data.reviewing && row.data.action === 'advance')).toHaveLength(20)
+    expect(records.some(row => row.event === 'op.stalled')).toBe(false)
   }
 })
 

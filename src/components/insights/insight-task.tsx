@@ -1,7 +1,8 @@
-import { useEffect, useEffectEvent, useId, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, CircleAlert, Pause } from 'lucide-react'
 import type { AnalysisTask, AnalysisUsage } from '../../shared/ai-contract'
 import type { OperationFailure } from '../../shared/operation-diagnostics'
+import { presentDiagnosticFailure, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
 import { defaultInsightTitle } from '../../shared/conversation-insights'
 import { thinkingLevelLabel } from '../conversation-ai/model-selector'
 import { ExceptionNotice, useUnresolvedExceptionNotices } from '../ui/exception-notices'
@@ -27,24 +28,75 @@ export function useInsightTaskFailureNotices(tasks: readonly AnalysisTask[]) {
   })
 }
 
-function OpenInsightLog({ operationId }: { operationId: string }) {
+function InsightFailureBody({ text, operationId, failedAt }: { text: string; operationId?: string; failedAt?: number | null }) {
+  const body = useRef<HTMLParagraphElement>(null)
+  const clampedHeight = useRef(0)
+  const bodyId = useId()
+  const [expanded, setExpanded] = useState(false)
+  const [overflows, setOverflows] = useState<boolean | null>(null)
+  const [copyState, setCopyState] = useState<'idle' | 'pending' | 'copied' | 'failed'>('idle')
   const [opening, setOpening] = useState(false)
   const [error, setError] = useState('')
   const open = window.whomi?.operationDiagnostics?.openInsightLog
-  if (!open) return null
+  const time = failedAt != null ? new Date(failedAt) : undefined
+  const long = overflows ?? (text.length > 180 || text.split(/\r\n|[\n\r]/).length > 3)
+  useLayoutEffect(() => {
+    const element = body.current
+    if (!element) return
+    const measure = () => {
+      let limit = element.clientHeight
+      if (limit === 0) {
+        setOverflows(null)
+        return
+      }
+      if (expanded) {
+        const threeLines = Math.round(parseFloat(getComputedStyle(element).lineHeight) * 3)
+        limit = Number.isFinite(threeLines) && threeLines > 0 ? threeLines : clampedHeight.current
+        if (limit === 0) return
+      }
+      const clipped = element.scrollHeight > limit
+      if (!expanded && clipped) clampedHeight.current = limit
+      setOverflows(clipped)
+      if (expanded && !clipped) setExpanded(false)
+    }
+    measure()
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
+    observer?.observe(element)
+    window.addEventListener('resize', measure)
+    return () => { observer?.disconnect(); window.removeEventListener('resize', measure) }
+  }, [text, expanded])
+  useEffect(() => {
+    if (copyState !== 'copied') return
+    const timer = window.setTimeout(() => setCopyState('idle'), 2000)
+    return () => window.clearTimeout(timer)
+  }, [copyState])
+  const copy = async () => {
+    setCopyState('pending')
+    try { await navigator.clipboard.writeText(text); setCopyState('copied') }
+    catch { setCopyState('failed') }
+  }
   const openLog = async () => {
+    if (!open || !operationId) return
     setOpening(true)
     setError('')
     try { await open(operationId) }
-    catch (cause) {
-      setError(cause && typeof cause === 'object' && 'action' in cause && typeof cause.action === 'string'
-        ? cause.action : '无法打开本次操作日志，请重试。')
-    } finally { setOpening(false) }
+    catch (cause) { setError(presentDiagnosticFailure(cause)) }
+    finally { setOpening(false) }
   }
-  return <>
-    <button type="button" className="insight-open-log" disabled={opening} onClick={() => void openLog()}>打开本次操作日志</button>
+  return <div className="insight-notice-body">
+    <p ref={body} id={bodyId} className="insight-notice-message" data-expanded={expanded}>{text}</p>
+    {long && <button className="insight-notice-link" type="button" aria-expanded={expanded} aria-controls={bodyId}
+      onClick={() => setExpanded(value => !value)}>{expanded ? '收起' : '展开全文'}</button>}
+    {time && Number.isFinite(time.getTime()) && <time dateTime={time.toISOString()}>{time.toLocaleString('zh-CN', { hour12: false })}</time>}
+    <div className="insight-notice-actions">
+      <button type="button" className="insight-notice-link" disabled={copyState === 'pending'} aria-live="polite" onClick={() => void copy()}>
+        {copyState === 'copied' ? '已复制' : '复制错误'}
+      </button>
+      {operationId && <button type="button" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>打开本次操作日志</button>}
+    </div>
+    {copyState === 'failed' && <span role="alert">复制失败，可选中正文手动复制。</span>}
     {error && <span role="alert">{error}</span>}
-  </>
+  </div>
 }
 
 export function InsightFailureNotice({ task, actionFailure, className }: {
@@ -54,12 +106,9 @@ export function InsightFailureNotice({ task, actionFailure, className }: {
   const failureAtMs = actionFailure ? actionFailure.operation?.failureAtMs : task.failureAtMs
   const failureOperationId = actionFailure ? actionFailure.operation?.operationId : task.failureOperationId
   const noticeKey = actionFailure ? `insight-action:${task.id}:${failureOperationId ?? ''}:${failureAtMs ?? actionFailure.attempt}` : insightTaskFailureKey(task)
-  const detail = useMemo(() => <>
-    <span>{error}</span>
-    {failureAtMs != null && <span className="insight-failure-time">{new Date(failureAtMs).toLocaleString('zh-CN', { hour12: false })}</span>}
-    {failureOperationId && <OpenInsightLog key={failureOperationId} operationId={failureOperationId} />}
-  </>, [error, failureAtMs, failureOperationId])
-  return <ExceptionNotice title={`洞察 ${insightTaskNumber(task)} ${actionFailure ? '操作失败' : '生成失败'}`} detail={detail}
+  const body = useMemo(() => <InsightFailureBody key={noticeKey + ':' + error} text={error?.trim() ? error : UNKNOWN_ERROR_MESSAGE}
+    failedAt={failureAtMs} operationId={failureOperationId} />, [noticeKey, error, failureAtMs, failureOperationId])
+  return <ExceptionNotice title={`洞察 ${insightTaskNumber(task)} ${actionFailure ? '操作失败' : '生成失败'}`} body={body}
     noticeKey={noticeKey} className={className} />
 }
 

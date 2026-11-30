@@ -1,5 +1,5 @@
 import type { DesktopApi, DesktopMethod } from '../shared/desktop-api'
-import { BoundaryError, validateArguments, validateError, validateResult, validateSnapshot } from '../shared/desktop-validation'
+import { BoundaryError, validateArguments, boundaryFromResponse, validateResult, validateSnapshot } from '../shared/desktop-validation'
 
 export type DesktopTransport = {
   invoke(method: DesktopMethod, args: unknown[]): Promise<unknown>
@@ -12,8 +12,7 @@ export function createDesktopClient(transport: DesktopTransport): DesktopApi {
     if (!response || typeof response !== 'object' || !('ok' in response)) throw new BoundaryError('INVALID_RESPONSE')
     if (response.ok === false && 'error' in response) {
       if (Object.keys(response).some(key => key !== 'ok' && key !== 'error')) throw new BoundaryError('INVALID_RESPONSE')
-      validateError(response.error)
-      throw new BoundaryError(response.error.code, response.error.action, response.error.operationId)
+      throw boundaryFromResponse(response.error)
     }
     if (response.ok !== true || !('value' in response) || Object.keys(response).some(key => key !== 'ok' && key !== 'value')) throw new BoundaryError('INVALID_RESPONSE')
     validateResult(method, response.value)

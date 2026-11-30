@@ -1,3 +1,4 @@
+import type { LogEvent } from '../../src/shared/log-emitter'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createServer, type ServerResponse } from 'node:http'
 import fs from 'node:fs'
@@ -160,7 +161,8 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
   it('综合回查拒绝空参数，按消息编号读取时最多分配 4000 词元', async () => {
     const lookup = { messageId: '1', before: 20, after: 20 }
     const continuation = { messageId: '1', offset: 120 }
-    const calls = [{}, lookup, continuation]
+    const logs: LogEvent[] = []
+    const calls = [{ before: 'PRIVATE_TOOL_ARGUMENT' }, lookup, continuation]
     answer = response => {
       const turn = requests.length
       finishResponse(response, turn <= calls.length
@@ -170,7 +172,13 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const read = vi.fn().mockResolvedValue({ page: { status: 'ok', nextCursor: null, transcript: '周三散步。' }, spans: [] })
     await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }),
       insightSession: { mode: 'synthesis', processing: defaultProcessing } },
-    { ...options(), insight: { read, record: async () => {} } })
+    { ...options(), log: e => logs.push(e), insight: { read, record: async () => {} } })
+    const tools = logs.filter(e => e.event === 'tool.end')
+    expect(tools).toHaveLength(3)
+    expect(tools[0]).toMatchObject({ lvl: 'ERROR', callNo: 1, reqNo: 1, failureId: expect.any(String),
+      data: { phase: 'validate', rule: 'schemaValidation', isError: true }, err: { origin: 'tool', detail: expect.stringContaining('messageId') } })
+    expect(tools[1]).toMatchObject({ callNo: 2, data: { availableTokens: 4000, resultStatus: 'ok', isError: false } })
+    expect(JSON.stringify(logs)).not.toMatch(/PRIVATE_TOOL_ARGUMENT|Received arguments:|周三散步/)
     expect(requests[0]).toMatchObject({ tools: [{ name: 'read_messages', parameters: {
       required: ['messageId'], additionalProperties: false, properties: {
         messageId: { type: 'string', minLength: 1 }, before: { type: 'integer', minimum: 0, maximum: 20 },
@@ -205,15 +213,46 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     [503, 'service_unavailable', 'The service is temporarily unavailable.', 'INSIGHT_SERVICE_UNAVAILABLE'],
     [503, 'server_error', 'Scheduled maintenance.', 'INSIGHT_SERVICE_UNAVAILABLE'],
   ] as const)('区分服务实际响应 %i/%s 并仅交付可分享的原因', async (status, code, message, expected) => {
-    const privateData = 'sk-private-example user@example.org 合成聊天片段 https://example.org/?key=secret'
+    const privateData = 'sk-private-example user@example.org https://example.org/?key=secret\nRequest body: {"messages":["合成聊天片段"]}'
     answer = response => jsonError(response, status, code, message + ' ' + privateData)
     const events: InsightRuntimeEvent[] = []
     const error = await new PiRuntime(directory).run({ ...input(model), purpose: 'insight', insightSession: { processing: defaultProcessing } },
       { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } }).catch(error => error)
-    expect(error).toMatchObject({ code: expected, action: expect.any(String) })
-    expect(events.filter(e => e.type === 'request')).toMatchObject([{ responseReceived: true, httpStatus: status, failureCode: expected }])
+    expect(error).toMatchObject({ code: expected, action: message + ' [redacted] [redacted] https://example.org/?key=[redacted]' })
+    expect(events.filter(e => e.type === 'request')).toMatchObject([{ responseReceived: true, httpStatus: status, failureCode: expected,
+      failureId: error.failureId, err: { origin: 'provider', providerCode: code, decisionCode: expected, detail: expect.stringContaining(message) } }])
     expect(JSON.stringify([error, events])).not.toMatch(/sk-private-example|user@example|合成聊天片段|key=secret/)
   }, 20000)
+
+  it.each([
+    ['http', 'Unrecognized billing interval', 'new_provider_code'],
+    ['stream', '暂不支持该推理强度', 'upstream/502 bad_gw'],
+  ])('keeps provider evidence at the first %s error with refreshed credentials scrubbed', async (transport, detail, code) => {
+    const credential = 'fresh-private-credential'
+    const logs: LogEvent[] = []
+    const events: InsightRuntimeEvent[] = []
+    const message = detail + ' ' + credential
+    answer = response => transport === 'http' ? jsonError(response, 503, code, message)
+      : frames(response, { type: 'response.failed', response: { status: 'failed', error: { code, message } } })
+    const error = await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }), opId: 'operation', taskId: 'task',
+      insightSession: { mode: 'segment', processing: defaultProcessing } }, { ...options(), log: event => logs.push(event),
+      insight: { read: vi.fn(), record: async event => { events.push(event); if (event.type === 'requestStart') return { reqNo: 41, access: { token: credential, baseUrl: model.baseUrl } } } } })
+      .catch(error => error)
+    expect(logs).toMatchObject([{ event: 'model.request.start', reqNo: 41 }, { event: 'model.request.end', lvl: 'ERROR', reqNo: 41,
+      taskId: 'task', opId: 'operation', failureId: error.failureId, err: { origin: 'provider', detail: detail + ' [redacted]',
+        httpStatus: transport === 'http' ? 503 : 200, [transport === 'http' ? 'providerCode' : 'rawCode']: code } }])
+    expect(error.action).toBe(detail + ' [redacted]')
+    expect(events.at(-1)).toMatchObject({ type: 'request', failureId: error.failureId, err: error.err })
+    expect(JSON.stringify([logs, events, error])).not.toContain(credential)
+  })
+
+  it('reports a failed HTTP status without inventing provider text', async () => {
+    answer = response => { response.writeHead(503); response.end() }
+    const error = await new PiRuntime(directory).run(input(model), options()).catch(error => error)
+    expect(error).toMatchObject({ err: { responseReceived: true, httpStatus: 503, detailState: 'absent' } })
+    expect(error.err.detail).toBeUndefined()
+    expect(error.action).toBe('模型服务返回 HTTP 503')
+  })
 
   it.each([
     ['insufficient_quota', 'The server is overloaded.', 'INSIGHT_QUOTA_EXCEEDED'],
@@ -277,7 +316,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const events: InsightRuntimeEvent[] = []
     const run = new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }), purpose: 'insight',
       insightSession: { processing: defaultProcessing } }, { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } })
-    await expect(run).rejects.toMatchObject({ code: 'INSIGHT_REASONING_UNSUPPORTED', action: expect.stringContaining('思考强度') })
+    await expect(run).rejects.toMatchObject({ code: 'INSIGHT_REASONING_UNSUPPORTED', action: "Unsupported value: 'none'. Supported values are low, medium, high." })
     expect(events.filter(e => e.type === 'request')).toMatchObject([{ responseReceived: true, httpStatus: 400, failureCode: 'INSIGHT_REASONING_UNSUPPORTED' }])
   }, 20000)
 
@@ -315,7 +354,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const error = await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'google-generative-ai' }), purpose: 'insight',
       insightSession: { processing: defaultProcessing } }, { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } })
       .catch(error => error)
-    expect(error).toMatchObject({ code: 'INSIGHT_AUTH_FAILED', action: expect.stringContaining('密钥') })
+    expect(error).toMatchObject({ code: 'INSIGHT_AUTH_FAILED', action: 'Request rejected: [redacted]' })
     const receipt = events.find(e => e.type === 'request')
     expect(receipt).toMatchObject({ responseReceived: true, failureCode: 'INSIGHT_AUTH_FAILED' })
     expect(receipt?.httpStatus).toBeUndefined()
@@ -757,7 +796,9 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const controller = new AbortController()
     let displayed = ''
     let updates = 0
-    await expect(new PiRuntime(directory).run(input(model), { signal: controller.signal, onText: text => { displayed = text; if (++updates === 2) controller.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
+    const logs: LogEvent[] = []
+    await expect(new PiRuntime(directory).run(input(model), { log: e => logs.push(e), signal: controller.signal, onText: text => { displayed = text; if (++updates === 2) controller.abort() } })).rejects.toMatchObject({ name: 'AbortError' })
+    expect(logs.at(-1)).toMatchObject({ event: 'model.request.end', err: { decisionCode: 'AI_STOPPED' } })
     expect(displayed).toBe('部分文字')
     expect(requests).toHaveLength(1)
   }, 20000)
@@ -771,13 +812,20 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     await expect(new PiRuntime(directory).run(input(model), options())).rejects.toMatchObject({ code: 'MODEL_REQUEST_FAILED', usage: { inputTokens: 8, outputTokens: 2 } })
     expect(requests).toHaveLength(1)
   }, 20000)
+  it('keeps HTTP 200 stream termination without a finish reason unknown', async () => {
+    answer = response => frames(response, { choices: [{ index: 0, delta: { content: 'PRIVATE_FIXTURE' }, finish_reason: null }] })
+    const error = await new PiRuntime(directory).run(input(model), options()).catch(error => error)
+    expect(error).toMatchObject({ code: 'MODEL_REQUEST_FAILED', action: '发生未知错误', err: { httpStatus: 200, origin: 'runtime' } })
+    expect(error.action).not.toContain('PRIVATE_FIXTURE')
+  })
+
   it('marks length-limited output explicitly while retaining partial text and actual usage', async () => {
     answer = response => {
       response.writeHead(200, { 'Content-Type': 'text/event-stream' })
       response.end(`data: ${JSON.stringify({ id: 'example', choices: [{ index: 0, delta: { content: '{"events":[' }, finish_reason: 'length' }], usage: { prompt_tokens: 500, completion_tokens: 1000, total_tokens: 1500 } })}\n\ndata: [DONE]\n\n`)
     }
     const result = await new PiRuntime(directory).run(input(model), options())
-    expect(result).toMatchObject({ stopReason: 'length', text: '{"events":[', usage: { totalInputTokens: 500, outputTokens: 1000 } })
+    expect(result).toMatchObject({ stopReason: 'length', err: { stopReason: 'length', decisionCode: 'MODEL_OUTPUT_LIMIT' }, text: '{"events":[', usage: { totalInputTokens: 500, outputTokens: 1000 } })
   }, 20000)
 
 })
@@ -811,7 +859,7 @@ describe('洞察请求限制分类', () => {
     ['google-generative-ai', JSON.stringify({ error: { code: 429, status: 'RESOURCE_EXHAUSTED', message: 'Quota exceeded.' } }), undefined],
   ] as const)('%s 缺少具体限制原因时保留未知状态', (api, error, status) => {
     expect(diagnoseInsightFailure(api, error, true, status).failureCode).toBe('INSIGHT_REQUEST_LIMITED')
-    expect(insightFailureAction('INSIGHT_REQUEST_LIMITED')).toContain('原因未确认')
+    expect(insightFailureAction('INSIGHT_REQUEST_LIMITED')).toBe('发生未知错误')
   })
 
   it.each([

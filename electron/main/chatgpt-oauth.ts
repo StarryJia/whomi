@@ -1,6 +1,8 @@
 import { createRemoteJWKSet, customFetch, jwtVerify } from 'jose'
 import { setTimeout as delay } from 'node:timers/promises'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
+import { accountError, authRequestSecrets, authResponseError } from './auth-diagnostics'
 
 export const planScopes = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
 export const canUsePlan = (scope: unknown) => typeof scope === 'string' && scope.split(/\s+/).includes('chatgpt.tokens.use.direct')
@@ -9,29 +11,29 @@ type Metadata = { authorization_endpoint: string; token_endpoint: string; jwks_u
 type Json = Record<string, unknown>
 
 // 仅使用 OpenAI 的公开注册和 Responses 路径，不把令牌转发到用户自定义地址。
-export function createOpenAiAuthClient(request: typeof fetch, issuer = 'https://auth.openai.com') {
+export function createOpenAiAuthClient(request: typeof fetch, issuer = 'https://auth.openai.com', onRetry?: (error: Error) => void) {
   let metadata: Metadata | undefined
   let keys: ReturnType<typeof createRemoteJWKSet> | undefined
   async function send(url: string, init: RequestInit, signal?: AbortSignal) {
     const timeout = AbortSignal.timeout(30_000)
     try {
       return await request(url, { ...init, redirect: 'error', signal: signal ? AbortSignal.any([timeout, signal]) : timeout })
-    } catch {
+    } catch (error) {
       if (signal?.aborted) throw signal.reason
-      throw networkError()
+      throw accountError(networkError(), error, authRequestSecrets(init))
     }
   }
   async function json(response: Response): Promise<Json> {
     try {
-      const value: unknown = await response.json()
+      const value = parsePrivateJson(await response.text())
       if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
       return value as Json
-    } catch { throw networkError() }
+    } catch (error) { throw accountError(networkError(), error) }
   }
   async function discovery(signal?: AbortSignal) {
     if (metadata) return metadata
     const response = await send(issuer + '/.well-known/openid-configuration', {}, signal)
-    if (!response.ok) throw networkError()
+    if (!response.ok) throw await authResponseError(networkError(), response)
     const record = await json(response)
     if (record.issuer !== issuer) throw networkError()
     for (const field of ['authorization_endpoint', 'token_endpoint', 'jwks_uri', 'revocation_endpoint']) {
@@ -45,11 +47,11 @@ export function createOpenAiAuthClient(request: typeof fetch, issuer = 'https://
   async function exchange(params: URLSearchParams, signal?: AbortSignal) {
     const endpoints = await discovery(signal)
     const response = await send(endpoints.token_endpoint, { method:'POST', body:params }, signal)
-    const value = await json(response)
     if (!response.ok) {
-      if (value.error === 'invalid_grant') throw new BoundaryError('CHATGPT_RECONNECT', 'ChatGPT 登录已失效，请重新登录。')
-      throw networkError()
+      throw await authResponseError(value => value.error === 'invalid_grant'
+        ? new BoundaryError('CHATGPT_RECONNECT', 'ChatGPT 登录已失效，请重新登录。') : networkError(), response, authRequestSecrets({ body: params }))
     }
+    const value = await json(response)
     if (typeof value.access_token !== 'string' || !value.access_token ||
       typeof value.expires_in !== 'number' || !Number.isFinite(value.expires_in) || value.expires_in <= 0 ||
       typeof value.token_type !== 'string' || value.token_type.toLowerCase() !== 'bearer') throw networkError()
@@ -69,7 +71,7 @@ export function createOpenAiAuthClient(request: typeof fetch, issuer = 'https://
       if (!payload.sub || (nonce !== undefined && payload.nonce !== nonce) ||
         (payload.azp !== undefined && payload.azp !== clientId) || (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== clientId)) throw Error()
       return {subject:payload.sub, ...(typeof payload.email === 'string' ? {email:payload.email} : {})}
-    } catch { throw new BoundaryError('CHATGPT_IDENTITY', '无法验证 ChatGPT 账户，请重新登录。') }
+    } catch (error) { throw accountError(new BoundaryError('CHATGPT_IDENTITY', '无法验证 ChatGPT 账户，请重新登录。'), error, [id, nonce ?? '']) }
   }
   async function revoke(clientId: string, refresh: string, signal?: AbortSignal) {
     const endpoints = await discovery(signal)
@@ -77,11 +79,20 @@ export function createOpenAiAuthClient(request: typeof fetch, issuer = 'https://
     const revokeOnce = () => send(endpoints.revocation_endpoint, {method:'POST',body:new URLSearchParams({
       client_id:clientId,token:refresh,token_type_hint:'refresh_token',
     })}, signal)
-    const first = await revokeOnce().catch(() => undefined)
+    const first = await revokeOnce().catch(error => {
+      if (signal?.aborted) throw signal.reason
+      onRetry?.(error)
+      return undefined
+    })
     if (first?.ok) return
-    if (first && first.status < 500) throw networkError()
+    if (first) {
+      const error = await authResponseError(networkError(), first, [refresh])
+      if (first.status < 500) throw error
+      onRetry?.(error)
+    }
     await delay(300, undefined, {signal})
-    if (!(await revokeOnce()).ok) throw networkError()
+    const second = await revokeOnce()
+    if (!second.ok) throw await authResponseError(networkError(), second, [refresh])
   }
   return {discovery, exchange, verifyId, revoke, send, json}
 }

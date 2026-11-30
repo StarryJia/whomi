@@ -46,6 +46,7 @@ export interface ClarificationEntry {
   answer?: ClarificationAnswer
   receipt?: ClarificationReceipt
   error?: 'submit' | 'withdraw'
+  errorDetail?: string
   failedAnswer?: ClarificationAnswer
   withdrawn?: ClarificationWithdrawal
 }

@@ -1,10 +1,18 @@
 import type { ImportFailurePhase } from '../../../src/shared/import-contract'
+import { captureFailure, type LogSink } from '../../../src/shared/log-emitter'
 
 export const importLimits = Object.freeze({ maxDepth: 16, maxEntries: 10000, streamFileBytes: 2 * 1024 ** 3,
   boundedFileBytes: 32 * 1024 ** 2, recordBytes: 8 * 1024 ** 2, batchRecords: 500,
   batchBytes: 8 * 1024 ** 2, previewPage: 50, probeBytes: 65536, diskReserveBytes: 256 * 1024 ** 2 })
 export class ImportFailure extends Error {
   constructor(readonly code: string, readonly phase?: ImportFailurePhase) { super(code) }
+}
+export function logImportFailure(log: LogSink | undefined, error: unknown, phase: ImportFailurePhase,
+  decisionCode: string, jobId?: string, opId?: string, event = 'import.failed', causedBy?: string) {
+  if (!log) return
+  const evidence = captureFailure(error, { origin: error instanceof ImportFailure ? 'whomi' : 'system', decisionCode })
+  log({ sub: 'import', event, lvl: 'ERROR', taskId: jobId || undefined, opId, ...evidence, causedBy, data: { phase } })
+  return evidence
 }
 export function checkSignal(signal: AbortSignal) { if (signal.aborted) throw new ImportFailure('CANCELLED') }
 export function fileLimit(mode: 'stream' | 'bounded') { return mode === 'stream' ? importLimits.streamFileBytes : importLimits.boundedFileBytes }

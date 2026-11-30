@@ -74,3 +74,11 @@ test('source changes clear old numbers and require explicit reconnection', async
   await user.click(screen.getByRole('button', { name: '断开' }))
   expect(screen.getByRole('button', { name: '连接本机 Codex 用量' })).toHaveFocus()
 })
+
+test('a denied quota displays the provider reason with the reconnect action', async () => {
+  setup(vi.fn().mockResolvedValue({ state: 'unavailable', reason: 'login-required', detail: 'Workspace access denied' }))
+  await screen.findByRole('button', { name: '重新连接本机 Codex' })
+  expect(screen.getByText('Workspace access denied', { selector: 'p' })).toBeVisible()
+  expect(screen.getByRole('status')).toHaveTextContent('Workspace access denied')
+  expect(screen.getByText(/请在 Codex 中使用 ChatGPT 重新登录/)).toBeVisible()
+})

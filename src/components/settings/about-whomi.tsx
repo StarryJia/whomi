@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Copy } from 'lucide-react'
-import packageMetadata from '../../../package.json'
 import symbol from '../../../assets/branding/whomi-symbol.png'
 import wordmark from '../../../assets/branding/whomi-wordmark.png'
 import type { Diagnostics, SettingsApi } from '../../shared/settings-contract'
@@ -20,13 +19,13 @@ export function AboutWhomi({ api, debug, onDebug, onBusy }: { api: SettingsApi; 
     if (!debug) return
     let active = true
     setLoading(true); setError('')
-    api.getDiagnostics().then(result => { if (active) setDiagnostics(result) }).catch(cause => { if (active) setError(errorText(cause, '诊断信息读取失败，请重试。')) }).finally(() => { if (active) setLoading(false) })
+    api.getDiagnostics().then(result => { if (active) setDiagnostics(result) }).catch(cause => { if (active) setError(errorText(cause)) }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [api, debug, attempt])
   async function changeDebug(next: boolean) {
     setBusy(true); onBusy(true); setDebugError(''); setFailedDebug(null)
     try { await api.setDebug(next); onDebug(next) }
-    catch (cause) { setDebugError(errorText(cause, '保存失败，请重试。')); setFailedDebug(next) }
+    catch (cause) { setDebugError(errorText(cause)); setFailedDebug(next) }
     finally { setBusy(false); onBusy(false) }
   }
   async function copy() {
@@ -35,7 +34,7 @@ export function AboutWhomi({ api, debug, onDebug, onBusy }: { api: SettingsApi; 
     catch { setError('复制失败，请选中诊断信息后手动复制。') }
   }
   return <div className="aw-page"><header className="aw-page-heading"><h1 tabIndex={-1}>关于 Whomi</h1></header>
-    <section className="aw-identity" aria-label="Whomi 项目信息"><img className="aw-symbol" src={symbol} alt="Whomi 图形标识" /><span className="aw-wordmark"><img src={wordmark} alt="Whomi" /></span><p className="aw-version">版本 {packageMetadata.version}</p><p className="aw-introduction">从对话中找出你不曾注意的细节</p></section>
+    <section className="aw-identity" aria-label="Whomi 项目信息"><img className="aw-symbol" src={symbol} alt="Whomi 图形标识" /><span className="aw-wordmark"><img src={wordmark} alt="Whomi" /></span><p className="aw-version">版本 {window.whomi ? window.whomi.appVersion : import.meta.env.VITE_WHOMI_PREVIEW_VERSION}</p><p className="aw-introduction">从对话中找出你不曾注意的细节</p></section>
     <section className="aw-information" aria-label="项目信息"><a className="aw-information-row" href="https://github.com/StarryJia/whomi" target="_blank" rel="noopener noreferrer"><span>项目仓库</span><span className="aw-link-value">StarryJia/whomi <ArrowUpRight size={16} /></span></a>
     </section>
     {debug !== undefined && <section className="aw-debug" aria-labelledby="settings-debug-title"><h2 id="settings-debug-title">调试面板</h2><div className="aw-debug-control"><span>调试模式</span><Switch label="调试模式" checked={debug} disabled={busy} onChange={() => void changeDebug(!debug)} /></div>

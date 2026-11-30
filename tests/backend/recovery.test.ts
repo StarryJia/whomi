@@ -1,11 +1,12 @@
 import { expect,test,beforeAll,afterAll } from 'vitest'
 import { fork } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtemp,writeFile,readFile,readdir,rm,symlink,rmdir,unlink } from 'node:fs/promises'
+import { mkdtemp,writeFile,readFile,rm,symlink,rmdir,unlink } from 'node:fs/promises'
 import { dirname,join,resolve } from 'node:path'
 import { tmpdir } from 'node:os'
 import { recoverImports } from '../../electron/data/import/recovery'
-import { createImportDiagnostics } from '../../electron/main/import-diagnostics'
+import { createJournalImportDiagnostics } from '../../electron/main/logging/import-diagnostics'
+import { journalFixture, readJournalRecords } from './journal-fixture'
 import type { PersistedImportFailure, StoredImportDiagnostic } from '../../src/shared/import-diagnostics'
 import { operationRetentionMs } from '../../src/shared/operation-diagnostics'
 import { openStore } from '../../electron/data/db/open'
@@ -79,7 +80,10 @@ test('startup and a restored failure page retain the original expiry and never r
   const directory = await mkdtemp(join(tmpdir(), 'whomi-import-replay-'))
   const databasePath = join(directory, 'whomi.db')
   let store = openStore(databasePath)
-  const logs = join(directory, 'import-errors')
+  const logs = join(directory, 'logs')
+  const active = join(logs, 'whomi.jsonl')
+  await writeFile(logs, 'blocked')
+  let { journal } = journalFixture(directory)
   try {
     const recentlyEnded = Date.now() - operationRetentionMs + 86_400_000
     const expired = Date.now() - operationRetentionMs - 86_400_000
@@ -91,35 +95,37 @@ test('startup and a restored failure page retain the original expiry and never r
     let dispatch = connect()
     const lookup = async (id: string) => await dispatch('getImportDiagnosticFailure', id) as PersistedImportFailure
     const outstanding = async () => await dispatch('unresolvedImportDiagnostics', null) as StoredImportDiagnostic[]
-    const reporter = () => createImportDiagnostics(directory, '1.0.0', async () => '', undefined, undefined, {
+    const reporter = () => createJournalImportDiagnostics(journal, async () => '', async id => getSnapshot(store, id), {
       find: lookup, acknowledge: async receipt => { await dispatch('acknowledgeImportDiagnostic', receipt) },
     })
     const [recent] = await outstanding()
     expect((await outstanding()).map(item => item.diagnostic.jobId)).toEqual(['2'])
-    await writeFile(logs, 'blocked')
     await expect(reporter().report(recent.diagnostic)).rejects.toMatchObject({ code: 'IMPORT_LOG_WRITE_FAILED' })
     expect(await outstanding()).toEqual([recent])
     await unlink(logs)
     const original = await lookup('2')
     await reporter().report(recent.diagnostic)
-    const [filename] = await readdir(logs)
-    expect(filename).toMatch(new RegExp('^' + recentlyEnded + '-'))
-    expect(JSON.parse(await readFile(join(logs, filename), 'utf8')).recordedAt).toBe(new Date(recentlyEnded).toISOString())
-    await unlink(join(logs, filename))
+    expect(await readJournalRecords(active)).toContainEqual(expect.objectContaining({ event: 'import.failure',
+      data: expect.objectContaining({ failedAt: recentlyEnded, receiptId: expect.any(String) }) }))
+    await journal.close()
+    await unlink(active)
     for (let restart = 0; restart < 2; restart++) {
       store.close()
       store = openStore(databasePath)
       dispatch = connect()
+      journal = journalFixture(directory).journal
       expect(await outstanding()).toEqual([])
       const log = reporter()
       await log.report((await lookup('1')).diagnostic)
       await log.report(recent.diagnostic)
-      expect(await readdir(logs)).toEqual([])
+      await journal.close()
+      expect((await readJournalRecords(active)).filter(row => row.event === 'import.failure')).toEqual([])
     }
     store.writer.prepare("UPDATE import_jobs SET metadata=json_set(metadata,'$.failurePhase','cancel') WHERE id=2").run()
     await dispatch('acknowledgeImportDiagnostic', original.receipt)
     expect((await outstanding()).map(item => item.diagnostic.phase)).toEqual(['cancel'])
   } finally {
+    await journal.close()
     store.close()
     await rm(directory, { recursive: true, force: true })
   }

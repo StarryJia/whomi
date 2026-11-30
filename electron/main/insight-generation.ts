@@ -4,6 +4,9 @@ import type {
   InsightCitation, InsightInline, InsightJudgment, InsightParagraph, InsightReport, InsightSnapshot, InsightSourceMessage, InsightSourceRef,
 } from '../../src/shared/conversation-insights'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
+import { InsightValidationError, logInsightFailure, valueShape } from './insight-diagnostics'
 import { dimensionKeys } from '../../src/shared/conversation-insights'
 import { buildInsightPrompt, INSIGHT_PROMPT_VERSION, type InsightPrompts } from '../data/ai/insight-prompts'
 import type { RuntimeInput, RuntimeResult, RuntimeRunner } from './ai-service'
@@ -23,6 +26,7 @@ const maximumNotesPerBatch = 48
 const maximumEvidenceNotes = 24
 
 export type InsightGenerationDeps = {
+  log?: LogSink
   run: RuntimeRunner['run']
   read: (ids: readonly string[]) => Promise<InsightSourceMessage[]>
   prepareNotes?: (value: unknown, key: string) => unknown
@@ -138,12 +142,14 @@ export function parseInsightCompressedFacts(value: unknown, nodes: ReturnType<ty
 const codeOf = (error: unknown) => (error as { code?: unknown })?.code
 const unique = (ids: readonly string[]) => [...new Set(ids)]
 
-function invalidOutput(): never {
-  throw new BoundaryError('INVALID_INSIGHT_OUTPUT', '洞察结果格式错误，请继续生成。')
+function invalidOutput(rule = 'invalidShape', fieldPath = '$', expected: string | number = 'valid shape', observed: string | number = 'invalid'): never {
+  throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '洞察结果格式错误，请继续生成。',
+    { site: 'modelOutput', rule, fieldPath, expected, observed })
 }
 
-function invalidEvidence(): never {
-  throw new BoundaryError('INVALID_EVIDENCE', '洞察引用的原文无法验证，请重新生成。')
+function invalidEvidence(rule = 'unverifiedSource', fieldPath = 'sourceIds', expected: string | number = 'verified source', observed: string | number = 'unverified'): never {
+  throw new InsightValidationError('INVALID_EVIDENCE', '洞察引用的原文无法验证，请重新生成。',
+    { site: 'evidence', rule, fieldPath, expected, observed })
 }
 
 function invalidCheckpoint(): never {
@@ -154,38 +160,44 @@ function outputLimit(): BoundaryError {
   return new BoundaryError('MODEL_OUTPUT_LIMIT', '洞察结果超出输出上限，请使用输出容量更大的模型重新生成。')
 }
 
-function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidOutput()
+function object(value: unknown, path = '$'): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return invalidOutput('objectRequired', path, 'object', valueShape(value))
   return value as Record<string, unknown>
 }
 
 function outputObject(response: RuntimeResult) {
-  if (response.stopReason === 'length') throw outputLimit()
+  if (response.stopReason === 'length') {
+    const error = outputLimit()
+    throw validateFailureEvidence(response) ? attachFailure(error, { failureId: response.failureId, err: response.err, providerDetail: response.providerDetail }) : error
+  }
   const text = response.text.trim().replace(/^```(?:json)?\s*\n([\s\S]*?)\n```$/i, '$1')
   let value: unknown
-  try { value = JSON.parse(text) } catch { return invalidOutput() }
+  try { value = parsePrivateJson(text) } catch { return invalidOutput('jsonSyntax', '$', 'valid JSON', 'invalid JSON') }
   return object(value)
 }
 
-function array<T>(value: unknown, maximum: number, parse: (item: unknown) => T): T[] {
-  if (!Array.isArray(value) || value.length > maximum) return invalidOutput()
-  return value.map(parse)
+function array<T>(value: unknown, maximum: number, parse: (item: unknown) => T, path = '$'): T[] {
+  if (!Array.isArray(value)) return invalidOutput('arrayRequired', path, 'array', valueShape(value))
+  if (value.length > maximum) return invalidOutput('arrayLimit', path, maximum, value.length)
+  return value.map(item => parse(item))
 }
 
-function string(value: unknown, maximum: number): string {
-  if (typeof value !== 'string' || !value.trim() || value.length > maximum) return invalidOutput()
+function string(value: unknown, maximum: number, path = '$'): string {
+  if (typeof value !== 'string' || !value.trim() || value.length > maximum) {
+    return invalidOutput('boundedTextRequired', path, 'nonempty text up to ' + maximum, typeof value === 'string' ? value.length : valueShape(value))
+  }
   return value
 }
 
-function sourceIds(value: unknown, allowed: ReadonlySet<string>, required = false): string[] {
-  const ids = unique(array(value, 200, item => string(item, 256)))
-  if (required && !ids.length) return invalidOutput()
-  if (ids.some(id => !allowed.has(id))) return invalidEvidence()
+function sourceIds(value: unknown, allowed: ReadonlySet<string>, required = false, path = 'sourceIds'): string[] {
+  const ids = unique(array(value, 200, item => string(item, 256, path + '[]'), path))
+  if (required && !ids.length) return invalidOutput('sourceRequired', path, 'at least one source', 0)
+  if (ids.some(id => !allowed.has(id))) return invalidEvidence('sourceOutOfScope', path)
   return ids
 }
 
-function explanations(value: unknown): string[] {
-  return array(value, 24, item => string(item, 3000))
+function explanations(value: unknown, path = 'explanations'): string[] {
+  return array(value, 24, item => string(item, 3000, path + '[]'), path)
 }
 
 function parseEvidenceNotes(
@@ -313,63 +325,68 @@ export function parseReport(
   writtenEvidence: ReadonlySet<string>, selfIds: ReadonlySet<string>, checks: readonly InsightCheck[] | null,
 ): InsightReport {
   const body = outputObject(response)
-  if (body.format !== undefined && body.format !== INSIGHT_PROMPT_VERSION) return invalidOutput()
+  if (body.format !== undefined && body.format !== INSIGHT_PROMPT_VERSION) return invalidOutput('formatVersion', 'format', INSIGHT_PROMPT_VERSION, 'unsupported')
   const citations = array(body.citations, 200, (value): InsightCitation => {
-    const citation = object(value)
+    const citation = object(value, 'citations[]')
     const fragments = array(citation.fragments, 50, fragment => ({
-      sources: sourceIds(object(fragment).messageIds, writtenEvidence, true).map(id => refs.get(id)!),
-    }))
-    if (!fragments.length) return invalidOutput()
-    return { id: string(citation.id, 128), conversationId, fragments }
-  })
+      sources: sourceIds(object(fragment, 'citations[].fragments[]').messageIds, writtenEvidence, true, 'citations[].fragments[].messageIds').map(id => refs.get(id)!),
+    }), 'citations[].fragments')
+    if (!fragments.length) return invalidOutput('emptyFragments', 'citations[].fragments', 'nonempty', 0)
+    return { id: string(citation.id, 128, 'citations[].id'), conversationId, fragments }
+  }, 'citations')
   const citationIds = new Set(citations.map(citation => citation.id))
   const usedCitations = new Set<string>()
-  if (citationIds.size !== citations.length) return invalidOutput()
-  const parseSection = (value: unknown): InsightParagraph[] => array(value, 100, item => {
-    const paragraph = object(item)
+  if (citationIds.size !== citations.length) return invalidOutput('duplicateCitation', 'citations[].id', citations.length, citationIds.size)
+  const parseSection = (value: unknown, path: string): InsightParagraph[] => array(value, 100, item => {
+    const paragraph = object(item, path + '[]')
+    const inlinePath = path + '[].content[]'
     const content = array(paragraph.content, 100, (inline): InsightInline => {
-      const part = object(inline)
-      const text = string(part.text, 12000)
+      const part = object(inline, inlinePath)
+      const text = string(part.text, 12000, inlinePath + '.text')
       if (part.citationId === undefined) return { text }
-      const citationId = string(part.citationId, 128)
-      if (!citationIds.has(citationId)) return invalidEvidence()
+      const citationId = string(part.citationId, 128, inlinePath + '.citationId')
+      if (!citationIds.has(citationId)) return invalidEvidence('unknownCitation', inlinePath + '.citationId')
       usedCitations.add(citationId)
       return { text, citationId }
-    })
-    if (!content.length) return invalidOutput()
-    return { ...(paragraph.heading !== undefined && { heading: string(paragraph.heading, 200) }), content }
-  })
-  const aboutYou = parseSection(body.aboutYou)
-  const relationship = parseSection(body.relationship)
-  if (body.safetyLead !== undefined && typeof body.safetyLead !== 'boolean') return invalidOutput()
-  if (body.safetyLead && (!aboutYou.length || body.safetyNotice !== undefined)) return invalidOutput()
-  const safetyNotice = body.safetyNotice === undefined ? undefined : string(body.safetyNotice, 1000)
-  if (usedCitations.size !== citationIds.size) return invalidOutput()
-  if (checks === null && (!aboutYou.length || !relationship.length || !usedCitations.size)) return invalidOutput()
+    }, path + '[].content')
+    if (!content.length) return invalidOutput('emptyParagraph', path + '[].content', 'nonempty', 0)
+    return { ...(paragraph.heading !== undefined && { heading: string(paragraph.heading, 200, path + '[].heading') }), content }
+  }, path)
+  const aboutYou = parseSection(body.aboutYou, 'aboutYou')
+  const relationship = parseSection(body.relationship, 'relationship')
+  if (body.safetyLead !== undefined && typeof body.safetyLead !== 'boolean') return invalidOutput('booleanRequired', 'safetyLead', 'boolean', valueShape(body.safetyLead))
+  if (body.safetyLead && (!aboutYou.length || body.safetyNotice !== undefined)) return invalidOutput('invalidSafetyLead', 'safetyLead')
+  const safetyNotice = body.safetyNotice === undefined ? undefined : string(body.safetyNotice, 1000, 'safetyNotice')
+  if (usedCitations.size !== citationIds.size) return invalidOutput('unusedCitation', 'citations', citationIds.size, usedCitations.size)
+  if (checks === null && (!aboutYou.length || !relationship.length || !usedCitations.size)) {
+    return invalidOutput('missingReportSection', !aboutYou.length ? 'aboutYou' : !relationship.length ? 'relationship' : 'citations', 'nonempty', 0)
+  }
   const findings = (checks ?? []).flatMap(check => check.finding ? [check.finding] : [])
   const supports = checks === null ? writtenEvidence : new Set(findings.flatMap(finding => finding.supportingIds))
   const counterexamples = checks === null ? writtenEvidence : new Set(findings.flatMap(finding => finding.counterexampleIds))
   const emptyLists = checks === null ? { supportingIds: [], counterexampleIds: [], alternativeExplanations: [], limitations: [] } : {}
   const judgments = array(body.judgments ?? [], 100, (value): InsightJudgment => {
-    const judgment: Record<string, unknown> = { ...emptyLists, ...object(value) }
+    const judgment: Record<string, unknown> = { ...emptyLists, ...object(value, 'judgments[]') }
     const dimension = dimensionKeys.find(key => key === judgment.dimension)
     const direction = judgment.direction
-    if (!dimension || (direction !== null && (typeof direction !== 'string' || ![...dimension].includes(direction)))) return invalidOutput()
+    if (!dimension) return invalidOutput('invalidDimension', 'judgments[].dimension', 'known dimension', 'unrecognized')
+    if (direction !== null && (typeof direction !== 'string' || ![...dimension].includes(direction))) return invalidOutput('invalidDirection', 'judgments[].direction', dimension, 'unrecognized')
     const confidence = judgment.confidence
     if (confidence !== undefined && (confidence !== 'clear' && confidence !== 'mild' && confidence !== 'insufficient' ||
-        (confidence === 'insufficient') !== (direction === null))) return invalidOutput()
-    const supportingIds = sourceIds(judgment.supportingIds, supports, checks !== null || direction !== null)
-    const counterexampleIds = sourceIds(judgment.counterexampleIds, counterexamples)
-    if ((supportingIds.length > 0 && !supportingIds.some(id => selfIds.has(id))) ||
-      supportingIds.some(id => counterexampleIds.includes(id))) return invalidEvidence()
+        (confidence === 'insufficient') !== (direction === null))) return invalidOutput('invalidConfidence', 'judgments[].confidence')
+    const supportingIds = sourceIds(judgment.supportingIds, supports, checks !== null || direction !== null, 'judgments[].supportingIds')
+    const counterexampleIds = sourceIds(judgment.counterexampleIds, counterexamples, false, 'judgments[].counterexampleIds')
+    if (supportingIds.length > 0 && !supportingIds.some(id => selfIds.has(id))) return invalidEvidence('selfSourceRequired', 'judgments[].supportingIds')
+    if (supportingIds.some(id => counterexampleIds.includes(id))) return invalidEvidence('overlappingSources', 'judgments[].counterexampleIds')
     const excerpts = new Map<string, string[]>()
     if (checks === null && judgment.excerpts !== undefined) {
       const cited = new Set([...supportingIds, ...counterexampleIds])
-      for (const part of array(judgment.excerpts, 400, object)) {
-        const messageId = string(part.messageId, 256)
-        const excerpt = string(part.text, 240)
+      for (const part of array(judgment.excerpts, 400, item => object(item, 'judgments[].excerpts[]'), 'judgments[].excerpts')) {
+        const messageId = string(part.messageId, 256, 'judgments[].excerpts[].messageId')
+        const excerpt = string(part.text, 240, 'judgments[].excerpts[].text')
         const phrases = excerpts.get(messageId) ?? []
-        if (!cited.has(messageId) || phrases.includes(excerpt)) return invalidEvidence()
+        if (!cited.has(messageId)) return invalidEvidence('uncitedExcerpt', 'judgments[].excerpts[].messageId')
+        if (phrases.includes(excerpt)) return invalidEvidence('duplicateExcerpt', 'judgments[].excerpts[].text')
         phrases.push(excerpt)
         excerpts.set(messageId, phrases)
       }
@@ -380,17 +397,18 @@ export function parseReport(
       return phrases ? { ...ref, excerpts: phrases } : ref
     }
     return {
-      dimension, direction, ...(confidence !== undefined && { confidence }), text: string(judgment.text, 3000),
+      dimension, direction, ...(confidence !== undefined && { confidence }), text: string(judgment.text, 3000, 'judgments[].text'),
       supportingSources: supportingIds.map(source),
       counterexampleSources: counterexampleIds.map(source),
-      alternativeExplanations: explanations(judgment.alternativeExplanations), limitations: explanations(judgment.limitations),
+      alternativeExplanations: explanations(judgment.alternativeExplanations, 'judgments[].alternativeExplanations'), limitations: explanations(judgment.limitations, 'judgments[].limitations'),
     } as InsightJudgment
-  })
+  }, 'judgments')
   if (checks === null && (judgments.length !== dimensionKeys.length ||
       new Set(judgments.map(item => item.dimension)).size !== dimensionKeys.length)) {
-    throw new BoundaryError('INVALID_INSIGHT_OUTPUT', '请补齐精力来源、理解信息、做决定和安排方式四项分析。')
+    throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '请补齐精力来源、理解信息、做决定和安排方式四项分析。',
+      { site: 'report', rule: 'missingDimensions', fieldPath: 'judgments[].dimension', expected: dimensionKeys.length, observed: new Set(judgments.map(item => item.dimension)).size })
   }
-  const limitations = body.limitations === undefined ? [] : explanations(body.limitations)
+  const limitations = body.limitations === undefined ? [] : explanations(body.limitations, 'limitations')
   if (checks?.some(check => check.state === 'inconclusive')) limitations.push('部分观察缺少新增依据，仍无法确认。')
   return { format: INSIGHT_PROMPT_VERSION, ...(safetyNotice !== undefined && { safetyNotice }), ...(body.safetyLead && { safetyLead: true }),
     aboutYou, relationship, citations, limitations, judgments }
@@ -491,6 +509,9 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
   let lastAccountedAt: number
   const state = input.checkpoint ? structuredClone(input.checkpoint)
     : createInsightCheckpoint(snapshot.taskId, model, { ...input.prompts }, { ...input.limits })
+  function decision(stage: InsightStage, site: string, action: 'correct' | 'terminate' | 'shrink' | 'retry' | 'accept', failureId?: string) {
+    deps.log?.({ sub: 'insight', event: 'insight.decision', reqNo: state.callsReserved, failureId, data: { stage, site, action } })
+  }
   if (state.version !== 1 || state.taskId !== snapshot.taskId || state.modelId !== model.id || state.modelVersion !== model.version
     || state.prompts.version !== INSIGHT_PROMPT_VERSION || state.attempts.length !== state.callsReserved) return invalidCheckpoint()
   if (state.sourceTextVersion === undefined) {
@@ -526,6 +547,14 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
   async function save() {
     updateElapsed()
     await deps.saveCheckpoint(state, lastAccountedAt)
+  }
+
+  async function saveAfterFailure(stage: InsightStage, error: unknown, failureId: string, target = 'insightCheckpoint') {
+    try { await save() }
+    catch (secondary) {
+      logInsightFailure(deps.log, 'persist.failed', secondary, { target, stage }, failureId)
+      throw error
+    }
   }
 
   async function checkActive() {
@@ -624,6 +653,7 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
     } catch (error) {
       if (codeOf(error) !== 'MODEL_TIMEOUT') throw error
       await checkActive()
+      decision(stage, 'modelTimeout', 'retry', captureFailure(error).failureId)
       deps.onRetryPlanned?.(false, error)
       return dispatch(stage, payload, check, true)
     }
@@ -657,7 +687,8 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
     } catch (error) {
       attempt.status = 'failed'
       attempt.usage ??= (error as { usage?: AiUsage })?.usage
-      await save()
+      const primary = logInsightFailure(deps.log, 'insight.runtime.failed', error, { stage, attempt: state.callsReserved })
+      await saveAfterFailure(stage, error, primary, 'requestReceipt')
       deps.signal.throwIfAborted()
       if (timeout.aborted) throw budgetError('maxElapsedMs')
       throw error
@@ -698,7 +729,7 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
     if (!state.pendingRead) {
       const packed = await packInsightSources({
         messages, cursor: state.cursor, availableTokens: budget.availableTokens - candidateReserve - memoryReserve,
-        count: text => measure(readingPayload(JSON.parse(text))),
+        count: text => measure(readingPayload(parsePrivateJson(text) as InsightSourcePart[])),
       })
       state.pendingRead = { from: state.cursor, to: packed.nextCursor, depth: 0, repairs: 0 }
       await save()
@@ -758,21 +789,26 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
     try {
       reading = parseReading(await call('reading', payload), [...payload.messages, ...payload.relatedMessages], payload.knownCandidates, payload.openThreads)
     } catch (error) {
+      if (error instanceof InsightValidationError) error.atAttempt(layout.repairs > 0)
+      const failureId = logInsightFailure(deps.log, 'insight.reading.failed', error, { stage: 'reading', attempt: state.callsReserved })
       if (codeOf(error) === 'MODEL_CONTEXT_LIMIT' && layout.depth < maxShrinkDepth) {
         const to = shrinkInsightSources(messages, layout.from, layout.to)
-        if (!to) throw insightCapacityError(true)
+        decision('reading', 'readingCapacity', to ? 'shrink' : 'terminate', failureId)
+        if (!to) throw attachFailure(insightCapacityError(true), captureFailure(error))
         state.pendingRead = { ...layout, to, depth: layout.depth + 1, repairs: 0 }
         deps.onRetryPlanned?.(true, error)
-        await save()
+        await saveAfterFailure('reading', error, failureId)
         continue
       }
       if (mayRepair(error, layout.repairs) && remainingInsightBudget(state).calls > 1) {
         layout.repairs++
+        decision('reading', 'readingValidation', 'correct', failureId)
         deps.onRetryPlanned?.(false, error)
-        await save()
+        await saveAfterFailure('reading', error, failureId)
         continue
       }
-      if (codeOf(error) === 'MODEL_CONTEXT_LIMIT') throw insightCapacityError(true)
+      decision('reading', 'readingValidation', 'terminate', failureId)
+      if (codeOf(error) === 'MODEL_CONTEXT_LIMIT') throw attachFailure(insightCapacityError(true), captureFailure(error))
       throw error
     }
     for (const id of batch.completedMessageIds) {
@@ -896,12 +932,16 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
           navigation.nextRoots.push(navigation.nodes.length)
           navigation.nodes.push(summary)
         } catch (error) {
+          if (error instanceof InsightValidationError) error.atAttempt(navigation.repairs > 0)
+          const failureId = logInsightFailure(deps.log, 'insight.compaction.failed', error, { stage: 'reading', attempt: state.callsReserved })
           if (mayRepair(error, navigation.repairs) && remainingInsightBudget(state).calls > 1) {
             navigation.repairs++
+            decision('reading', 'compactMemory', 'correct', failureId)
             deps.onRetryPlanned?.(false, error)
-            await save()
+            await saveAfterFailure('reading', error, failureId)
             continue
           }
+          decision('reading', 'compactMemory', 'terminate', failureId)
           throw error
         }
       }
@@ -936,7 +976,7 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
       if (!check.pendingThrough && !check.pendingNavigation) {
         const packed = await packInsightSources({
           messages: evidence, cursor: check.pendingCursor, availableTokens: budget.availableTokens,
-          count: text => measure(checkPayload(JSON.parse(text))),
+          count: text => measure(checkPayload(parsePrivateJson(text) as InsightSourcePart[])),
         })
         check.pendingThrough = packed.nextCursor
         await save()
@@ -971,22 +1011,27 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
           [...payload.observations, ...payload.navigationPage?.nodes ?? []], payload.navigationPage, payload.evidenceNotes,
         )
       } catch (error) {
+        if (error instanceof InsightValidationError) error.atAttempt(check.repairs > 0)
+        const failureId = logInsightFailure(deps.log, 'insight.checking.failed', error, { stage: 'checking', attempt: state.callsReserved })
         if (codeOf(error) === 'MODEL_CONTEXT_LIMIT') {
           const smaller = check.pendingThrough && check.shrinkDepth < maxShrinkDepth
             && shrinkInsightSources(evidence, check.pendingCursor, check.pendingThrough)
-          if (!smaller) throw insightCapacityError(true)
+          decision('checking', 'checkingCapacity', smaller ? 'shrink' : 'terminate', failureId)
+          if (!smaller) throw attachFailure(insightCapacityError(true), captureFailure(error))
           check.pendingThrough = smaller
           check.shrinkDepth++
           deps.onRetryPlanned?.(true, error)
-          await save()
+          await saveAfterFailure('checking', error, failureId)
           continue
         }
         if (mayRepair(error, check.repairs) && check.rounds < state.limits.maxRoundsPerCheck && remainingInsightBudget(state).calls > 1) {
           check.repairs++
+          decision('checking', 'checkingValidation', 'correct', failureId)
           deps.onRetryPlanned?.(false, error)
-          await save()
+          await saveAfterFailure('checking', error, failureId)
           continue
         }
+        decision('checking', 'checkingValidation', 'terminate', failureId)
         throw error
       }
       check.repairs = 0
@@ -1036,15 +1081,20 @@ async function generateInsightReport(input: InsightGenerationInput, deps: Insigh
     try {
       report = parseReport(response, input.conversationId, refs, writtenEvidence, selfIds, state.checks)
     } catch (error) {
+      if (error instanceof InsightValidationError) error.atAttempt(state.writingRepairs > 0)
+      const failureId = logInsightFailure(deps.log, 'insight.validation.failed', error, { stage: 'writing' })
       if (mayRepair(error, state.writingRepairs) && remainingInsightBudget(state).calls > 0) {
         state.writingRepairs++
+        decision('writing', 'reportValidation', 'correct', failureId)
         deps.onRetryPlanned?.(false, error)
-        await save()
+        await saveAfterFailure('writing', error, failureId)
         continue
       }
+      decision('writing', 'reportValidation', 'terminate', failureId)
       throw error
     }
     state.report = report
+    decision('writing', 'reportValidation', 'accept')
     await save()
     return report
   }

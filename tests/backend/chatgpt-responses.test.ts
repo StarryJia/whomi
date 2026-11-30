@@ -55,8 +55,8 @@ test.each([
   ['subscription_sharing_route_not_supported',403,'CHATGPT_UNSUPPORTED'],
   ['subscription_sharing_unsupported_capability',400,'CHATGPT_UNSUPPORTED'],
   ['chatpass_v2_scope_not_authorized',403,'CHATGPT_ACCESS'],
-] as const)('the same plan error %s has one actionable recovery across HTTP and both streaming failure formats', async (code,status,expected) => {
-  const upstream = {code,message:'private-upstream-message'}
+] as const)('plan error %s retains its control code and redacted provider explanation across HTTP and streaming', async (code,status,expected) => {
+  const upstream = {code, message:'请求被拒绝，凭据 synthetic 已失效。'}
   const responses = [Response.json({error:upstream},{status}),stream([{type:'response.failed',response:{status:'failed',error:upstream}}]),
     stream([{type:'error',...upstream}]),new Response('event: error\ndata: '+JSON.stringify(upstream)+'\n\n',{headers:{'content-type':'text/event-stream'}})]
   const actions = []
@@ -68,13 +68,13 @@ test.each([
     actions.push((error as BoundaryError).action)
   }
   expect(new Set(actions).size).toBe(1)
-  expect(actions[0]).not.toContain(upstream.message)
+  expect(actions[0]).toBe('请求被拒绝，凭据 [redacted] 已失效。')
 })
 
 test.each([[401,'CHATGPT_ACCESS'],[403,'CHATGPT_INELIGIBLE'],[429,'CHATGPT_LIMIT'],[503,'CHATGPT_UNAVAILABLE']] as const)(
   'direct admission status %s is actionable without an error object', async(status,code)=>{
-    const runner=createChatgptRunner(async ()=>'synthetic',async()=>Response.json({detail:'private-policy-text'},{status}))
-    await expect(runner.run(input,{signal:new AbortController().signal,onText:()=>{}})).rejects.toMatchObject({code})
+    const runner=createChatgptRunner(async ()=>'synthetic',async()=>Response.json({},{status}))
+    await expect(runner.run(input,{signal:new AbortController().signal,onText:()=>{}})).rejects.toMatchObject({code, action: '模型服务返回 HTTP ' + status})
   })
 
 test('local action errors survive a streaming callback failure',async()=>{

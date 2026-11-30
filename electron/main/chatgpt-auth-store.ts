@@ -2,6 +2,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
+import { accountError } from './auth-diagnostics'
 
 export type AuthVault = { encrypt(value: string): string; decrypt(value: string): string }
 export type Registration = { clientId: string; subject?: string; email?: string; needsConsent?: true }
@@ -20,28 +22,35 @@ export function encryptedRecord<T>(directory: string, vault: AuthVault, name: st
     if (current !== undefined) return current
     let encrypted: string
     try { encrypted = readFileSync(path, 'utf8') } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new BoundaryError('ACCOUNT_STORAGE', '无法读取账户连接，请检查本地目录权限。')
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw accountError(new BoundaryError('ACCOUNT_STORAGE', '无法读取账户连接，请检查本地目录权限。'), error, [path])
       current = initial()
       return current
     }
     try {
-      const record = decode(JSON.parse(vault.decrypt(encrypted)))
+      const record = decode(parsePrivateJson(vault.decrypt(encrypted)))
       current = record
       return record
-    } catch {
-      throw new BoundaryError('ACCOUNT_STORAGE', '无法解密账户连接，请在原 Windows 账户中重试。')
+    } catch (error) {
+      throw accountError(new BoundaryError('ACCOUNT_STORAGE', '无法解密账户连接，请在原 Windows 账户中重试。'), error, [path, encrypted])
     }
   }
   function save(next: T) {
     const temporary = path + '.' + randomUUID() + '.tmp'
+    const secrets: string[] = [temporary, path]
     try {
       mkdirSync(directory, { recursive: true, mode: 0o700 })
-      writeFileSync(temporary, vault.encrypt(JSON.stringify(next)), { flag: 'wx', mode: 0o600 })
+      const plaintext = JSON.stringify(next, (_key, value: unknown) => {
+        if (typeof value === 'string' && value.length) secrets.push(value)
+        return value
+      })
+      secrets.push(plaintext)
+      const encrypted = vault.encrypt(plaintext)
+      secrets.push(encrypted)
+      writeFileSync(temporary, encrypted, { flag: 'wx', mode: 0o600 })
       renameSync(temporary, path)
       current = next
     } catch (error) {
-      if (error instanceof BoundaryError) throw error
-      throw new BoundaryError('ACCOUNT_STORAGE', '无法保存账户连接，请检查本地目录权限。')
+      throw accountError(error instanceof BoundaryError ? error : new BoundaryError('ACCOUNT_STORAGE', '无法保存账户连接，请检查本地目录权限。'), error, secrets)
     } finally {
       try { rmSync(temporary, {force: true}) } catch { /* 清理不影响已提交的凭据。 */ }
     }

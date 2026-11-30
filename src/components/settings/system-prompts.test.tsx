@@ -65,7 +65,7 @@ test('保存失败保留草稿，重试成功后再次打开为保存值', async
   await user.click(await screen.findByRole('button', { name: '编辑AI 对话' }))
   fireEvent.change(screen.getByRole('textbox'), { target: { value: '用简短句子回答。' } })
   await user.click(screen.getByRole('button', { name: /^保存$/ }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('磁盘写入失败')
+  expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
   expect(screen.getByRole('textbox')).toHaveValue('用简短句子回答。')
   await user.click(screen.getByRole('button', { name: /^保存$/ }))
   await waitFor(() => expect(screen.queryByRole('textbox')).not.toBeInTheDocument())

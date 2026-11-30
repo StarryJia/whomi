@@ -1,22 +1,35 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { createServer } from 'node:http'
-import { cp, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { cp, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { activeJournal, operationSlice } from './fixtures/journal.mjs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { meetingChat } from './fixtures/pi-insight-model.mjs'
 
-test('同一洞察任务两次被拒绝时，从提醒打开对应尝试的脱敏日志', async ({}, info) => {
-  test.setTimeout(120_000)
-  const privateValues = ['sk-test-issue46', 'sample46@example.invalid', '合成聊天片段四十六', 'https://example.invalid/v1?key=private46']
-  const failures = [
-    { code: 'INSIGHT_TOOL_REASONING_CONFLICT', reason: 'Function tools with reasoning are not supported on Chat Completions. Use Responses or set reasoning_effort to none.', action: /读取工具.*思考参数/ },
-    { code: 'INSIGHT_REASONING_UNSUPPORTED', reason: "Unsupported value: 'none' for reasoning_effort. Supported values are low, medium, high.", action: /思考强度/ },
+test('洞察失败首屏显示服务原因或未知错误，并可复制和打开每次尝试的日志', async ({}, info) => {
+  test.setTimeout(240_000)
+  const apiKey = 'only-for-this-desktop-test'
+  const chat = meetingChat(8)
+  chat.messages = chat.messages.slice(0, 8)
+  const cases = [
+    { status: 400, detail: 'Function tools with reasoning are not supported on Chat Completions.' },
+    { status: 400, detail: 'Request rejected: unsupported parameter reasoning_effort' },
+    { status: 403, detail: '当前套餐额度已用完' },
+    { status: 400, detail: Array.from({ length: 8 }, (_, i) => '第 ' + (i + 1) + ' 项：' + '所选模型不支持这个参数。'.repeat(6)).join('\n') },
+    { status: 503, expected: '模型服务返回 HTTP 503' },
+    { status: 200, expected: '发生未知错误' },
   ]
-  let attempt = 0
+  let attempt = 0, echo
   const server = createServer((request, response) => {
     request.resume()
-    response.writeHead(400, { 'Content-Type': 'application/json' })
-    response.end(JSON.stringify({ error: { code: 'invalid_request_error', message: [failures[attempt].reason, ...privateValues].join(' ') } }))
+    const { status, detail } = cases[attempt]
+    if (status === 200) {
+      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      response.end('data: ' + JSON.stringify({ id: 'partial', object: 'chat.completion.chunk', choices: [{ index: 0, delta: { role: 'assistant' }, finish_reason: null }] }) + '\n\n')
+    } else {
+      response.writeHead(status, { 'Content-Type': 'application/json' })
+      response.end(JSON.stringify({ error: detail ? { code: 'future.provider_code', message: detail + '\nReceived arguments:\n' + echo } : {} }))
+    }
   })
   const root = await realpath(tmpdir())
   const directory = await realpath(await mkdtemp(join(root, 'whomi-runtime-issue46-')))
@@ -28,18 +41,24 @@ test('同一洞察任务两次被拒绝时，从提醒打开对应尝试的脱�
   try {
     await new Promise((done, reject) => server.once('error', reject).listen(0, '127.0.0.1', done))
     const file = join(directory, '合成会话.json')
-    const chat = meetingChat(8)
-    chat.messages = chat.messages.slice(0, 8)
+    const privateValues = [apiKey, 'sk-test-issue46', 'sample46@example.invalid', 'https://example.invalid/v1?key=private46', file, directory, 'Received arguments:', ...chat.messages.map(item => item.content)]
+    echo = JSON.stringify(privateValues)
+    const assertPrivate = value => {
+      for (const secret of privateValues) {
+        expect(value).not.toContain(secret)
+        if (secret.includes('\\')) expect(value).not.toContain(secret.replaceAll('\\', '/'))
+      }
+    }
     await writeFile(file, JSON.stringify(chat))
     await writeFile(join(directory, 'probe.cjs'), 'module.exports = () => async () => true')
     app = await launch()
     page = await app.firstWindow()
-    await page.evaluate(async baseUrl => {
+    await page.evaluate(async ({ baseUrl, apiKey }) => {
       const api = window.whomi.settings
-      const provider = await api.saveProvider({ name: '受控模型服务', baseUrl, apiKey: 'synthetic-only', enabled: true })
+      const provider = await api.saveProvider({ name: '受控模型服务', baseUrl, apiKey, enabled: true })
       const model = await api.saveModel({ providerId: provider.id, model: 'example', label: '测试模型', contextWindow: 16000, maxTokens: 2000, enabled: true })
       await api.selectModel('analysis', model.id)
-    }, 'http://127.0.0.1:' + server.address().port + '/v1')
+    }, { baseUrl: 'http://127.0.0.1:' + server.address().port + '/v1', apiKey })
     await app.close()
     app = await launch()
     page = await app.firstWindow()
@@ -59,49 +78,57 @@ test('同一洞察任务两次被拒绝时，从提醒打开对应尝试的脱�
     await expect(identity).toHaveCount(0)
     await button('会话洞察').click()
     const attempts = []
-    for (const [index, failure] of failures.entries()) {
+    const logs = join(directory, 'logs')
+    for (const [index, failure] of cases.entries()) {
       attempt = index
       await button(index === 0 ? '开始洞察' : '重试').click()
       const notice = page.getByRole('region', { name: '异常提醒' })
-      await notice.getByRole('button', { name: '展开详情' }).click()
-      await expect(notice).toContainText(failure.action)
+      const expected = failure.detail ?? failure.expected
+      const detail = notice.locator('.insight-notice-message')
+      await expect(detail).toBeVisible({ timeout: 40_000 })
+      await expect.poll(() => detail.textContent()).toBe(expected)
       const task = await page.evaluate(async () => (await window.whomi.ai.listAnalyses())[0])
-      expect(task).toMatchObject({ state: 'failed', analyzedMessages: 0, totalMessages: 8, failureAtMs: expect.any(Number), failureOperationId: expect.any(String) })
-      await notice.getByRole('button', { name: '打开本次操作日志' }).click()
+      expect(task).toMatchObject({ state: 'failed', error: expected, failureAtMs: expect.any(Number), failureOperationId: expect.any(String) })
+      await expect(notice.getByRole('alert')).toHaveText('洞察 #' + task.id + ' 生成失败')
+      await expect(notice.getByRole('button', { name: /重试|展开详情/ })).toHaveCount(0)
+      if (index === 1) {
+        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 640))
+        await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([960, 640])
+      }
+      const copy = notice.getByRole('button', { name: '复制错误' })
+      const open = notice.getByRole('button', { name: '打开本次操作日志' })
+      for (const element of [detail, copy, open]) await expect(element).toBeInViewport()
+      if (expected.length > 180) {
+        expect(await detail.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true)
+        await notice.getByRole('button', { name: '展开全文' }).click()
+        expect(await detail.evaluate(node => node.scrollHeight <= node.clientHeight + 1)).toBe(true)
+        await notice.getByRole('button', { name: '收起', exact: true }).click()
+      }
+      assertPrivate(await notice.innerText())
+      await copy.click()
+      await expect(notice.getByRole('button', { name: '已复制' })).toBeVisible()
+      // Windows 剪贴板会把多行纯文本的换行符规范为 \r\n。
+      expect((await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n')).toBe(expected)
+      await expect.poll(async () => (await activeJournal(logs)).some(r => r.opId === task.failureOperationId && r.event === 'op.end')).toBe(true)
+      await open.click()
       const opened = () => app.evaluate(() => globalThis.openedInsightLogs)
       await expect.poll(opened).toHaveLength(index + 1)
       const path = (await opened())[index]
-      expect(dirname(path)).toBe(join(directory, 'logs', 'operations'))
-      const contents = await readFile(path, 'utf8')
-      expect(contents).toContain('操作编号：' + task.failureOperationId)
-      expect(contents).toContain('任务编号=' + task.id)
-      expect(contents).toContain('结果：失败')
-      expect(contents).toContain(failure.code)
-      expect(contents).toContain('收到服务响应=是')
-      expect(contents).toContain('服务状态码=400')
-      const logRoot = join(directory, 'logs')
-      const records = async () => Promise.all((await readdir(logRoot)).filter(name => name.includes('-insight-' + task.id + '-') && name.endsWith('.json'))
-        .map(async name => JSON.parse(await readFile(join(logRoot, name), 'utf8'))))
-      await expect.poll(records).toContainEqual(expect.objectContaining({ taskId: task.id, operationId: task.failureOperationId, code: failure.code }))
-      const json = JSON.stringify(await records())
-      for (const value of privateValues) {
-        expect(contents).not.toContain(value)
-        expect(json).not.toContain(value)
-        await expect(notice).not.toContainText(value)
-      }
-      await info.attach('attempt-' + (index + 1) + '.txt', { path, contentType: 'text/plain' })
-      if (index === 1) {
-        await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 640))
-        await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960)
-      }
-      await expect(notice.getByRole('button', { name: '打开本次操作日志' })).toBeInViewport()
-      await page.screenshot({ path: info.outputPath(index === 0 ? 'first-refusal.png' : 'second-refusal-narrow.png'), animations: 'disabled' })
+      expect(path).toBe(join(logs, 'exports', 'operation-' + task.failureOperationId + '.jsonl'))
+      const rows = await operationSlice(path, task.failureOperationId, 'failed')
+      const lastModel = rows.findLast(r => r.opId === task.failureOperationId && r.event === 'model.request.end')
+      expect(lastModel).toMatchObject({ proc: 'agent', lvl: 'ERROR', err: { httpStatus: failure.status, responseReceived: true } })
+      if (failure.detail) expect(lastModel.err).toMatchObject({ detail: failure.detail, providerCode: 'future.provider_code' })
+      const records = await activeJournal(logs)
+      expect(records).toContainEqual(expect.objectContaining({ failureId: lastModel.failureId, event: 'model.request.end' }))
+      for (const visible of [records, rows]) assertPrivate(JSON.stringify(visible).replaceAll('\\\\', '\\'))
+      await info.attach('attempt-' + (index + 1) + '.jsonl', { path, contentType: 'application/x-ndjson' })
+      await page.screenshot({ path: info.outputPath('failure-' + (index + 1) + '.png'), animations: 'disabled' })
       attempts.push({ id: task.id, operationId: task.failureOperationId, path })
       await notice.getByRole('button', { name: '关闭提醒' }).click()
     }
-    expect(attempts[1].id).toBe(attempts[0].id)
-    expect(attempts[1].operationId).not.toBe(attempts[0].operationId)
-    expect(attempts[1].path).not.toBe(attempts[0].path)
+    expect(new Set(attempts.map(item => item.id)).size).toBe(1)
+    expect(new Set(attempts.map(item => item.operationId)).size).toBe(cases.length)
     await page.evaluate(async () => {
       const settings = window.whomi.settings
       const { models, selectedModels } = await settings.get()
@@ -111,20 +138,17 @@ test('同一洞察任务两次被拒绝时，从提醒打开对应尝试的脱�
     })
     await button('重试').click()
     const notice = page.getByRole('region', { name: '异常提醒' })
-    await notice.getByRole('button', { name: '展开详情' }).click()
     await expect(notice).toContainText('模型配置已更新')
     await notice.getByRole('button', { name: '打开本次操作日志' }).click()
-    await expect.poll(() => app.evaluate(() => globalThis.openedInsightLogs)).toHaveLength(3)
-    const path = await app.evaluate(() => globalThis.openedInsightLogs[2])
-    const contents = await readFile(path, 'utf8')
-    expect(attempts.map(item => item.path)).not.toContain(path)
-    expect(contents).toContain('阶段=准备恢复洞察')
-    expect(contents).toContain('MODEL_CHANGED')
-    expect(contents).toContain('任务编号=' + attempts[1].id)
-    await info.attach('resume-preparation.txt', { path, contentType: 'text/plain' })
-    const previous = await page.evaluate(id => window.whomi.ai.getAnalysis(id), attempts[1].id)
-    expect(previous).toMatchObject({ state: 'failed', failureOperationId: attempts[1].operationId })
-    expect(previous.error).toMatch(failures[1].action)
+    await expect.poll(() => app.evaluate(() => globalThis.openedInsightLogs)).toHaveLength(cases.length + 1)
+    const path = await app.evaluate(() => globalThis.openedInsightLogs.at(-1))
+    const id = basename(path, '.jsonl').slice('operation-'.length)
+    const rows = await operationSlice(path, id, 'failed')
+    expect(attempts.map(item => item.operationId)).not.toContain(id)
+    expect(rows).toContainEqual(expect.objectContaining({ opId: id, event: 'insight.prepare_failed', err: expect.objectContaining({ code: 'MODEL_CHANGED' }) }))
+    await info.attach('resume-preparation.jsonl', { path, contentType: 'application/x-ndjson' })
+    const previous = await page.evaluate(taskId => window.whomi.ai.getAnalysis(taskId), attempts[0].id)
+    expect(previous).toMatchObject({ state: 'failed', failureOperationId: attempts.at(-1).operationId, error: cases.at(-1).expected })
   } catch (error) {
     if (page && !page.isClosed()) await page.screenshot({ path: info.outputPath('failure.png') }).catch(() => {})
     throw error

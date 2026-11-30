@@ -1,6 +1,7 @@
 import type { AiModel, AiUsage } from '../../src/shared/ai-contract'
 import type { InsightJudgmentSource, InsightReport, InsightSnapshot, InsightSourceMessage } from '../../src/shared/conversation-insights'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import type { LogSink } from '../../src/shared/log-emitter'
 import type { ProcessingSettings } from '../../src/shared/settings-contract'
 import { maxSynthesisContextMessages } from '../../src/shared/insight-reader'
 import { insightWorkload, type InsightCapacity, type InsightProtection } from './pi-insight-capacity'
@@ -16,6 +17,7 @@ import type { InsightSegmentPlan } from './insight-segmentation'
 import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
 import type { InsightTrace, InsightTraceWriter } from './insight-trace'
 import { setTimeout as wait } from 'node:timers/promises'
+import { InsightValidationError, logInsightFailure } from './insight-diagnostics'
 
 export const overloadBackoffMs = [2000, 8000] as const
 const noProgressLimit = 16
@@ -45,6 +47,7 @@ export type PiInsightCheckpoint = {
 export type InsightReceipt = { requestId: string; usage: AiUsage }
 type Diagnostic = { phase: string } & Record<string, unknown>
 export type PiInsightOptions = {
+  log?: LogSink
   synthesis?: { segments: readonly InsightSegmentPlan[]; evidenceCards: readonly InsightEvidenceCardRecord[] }
   segments?: readonly InsightSegmentPlan[]
   trace?: InsightTraceWriter
@@ -66,7 +69,8 @@ export type PiInsightOptions = {
 export function verifyInsightExcerpts(sources: readonly InsightSourceMessage[], excerpts: readonly InsightJudgmentSource[]) {
   const texts = new Map(sources.map(source => [source.id, source.text]))
   if (excerpts.some(ref => ref.excerpts?.some(phrase => !texts.get(ref.messageId)?.includes(phrase)))) {
-    throw new BoundaryError('INVALID_EVIDENCE', '请逐字引用对应消息中的短句，避开脱敏标记。')
+    throw new InsightValidationError('INVALID_EVIDENCE', '请逐字引用对应消息中的短句，避开脱敏标记。',
+      { site: 'report', rule: 'verbatimExcerpt', fieldPath: 'judgments[].excerpts', expected: true, observed: false })
   }
 }
 
@@ -153,7 +157,6 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       signal.throwIfAborted()
       const result = await read(request, capacity)
       const ids = result.spans.map(span => span.messageId)
-      const seen = new Set(state.coverage.coveredMessageIds)
       const requestNumber = originatingRequestId ? requestNumbers.get(originatingRequestId) : undefined
       const targetOrdinal = request.messageId ? ordinals.get(request.messageId) : undefined
       const found = targetOrdinal === undefined ? undefined : ids.includes(request.messageId!)
@@ -162,12 +165,9 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         state.capacityMisses ??= {}
         state.capacityMisses[targetOrdinal] = requestNumber
       }
-      operation.event('read', { action: request.messageId ? 'locate' : request.cursor ? 'continue' : 'first',
-        phase: readPhase(), targetOrdinal, found, requestNumber, previousMiss, readStatus: result.page.status,
-        before: request.before, after: request.after, nextCursor: result.page.status === 'ok' ? result.page.nextCursor : undefined,
-        fromOffset: result.spans[0]?.start, endOffset: result.spans.at(-1)?.end,
-        count: ids.length, ordinals: ids.length ? [ordinals.get(ids[0]), ordinals.get(ids.at(-1)!)] : [], repeated: ids.filter(id => seen.has(id)).length,
-        hasMore: result.page.status === 'ok' && result.page.nextCursor !== null })
+      if (targetOrdinal && (result.page.status === 'insufficient_capacity' || previousMiss !== undefined)) {
+        operation.event('targetRead', { phase: readPhase(), targetOrdinal, found, requestNumber, previousMiss, readStatus: result.page.status })
+      }
       const misses = state.capacityMisses
       if (misses) {
         for (const id of ids) {
@@ -197,7 +197,6 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       }
       if (event.type === 'summary') {
         const requestNumber = requestNumbers.get(event.requestId)
-        operation.event('summary', { requestNumber, summarySaved: event.saved })
         if (requestNumber !== undefined && diagnostic.requestNumber === requestNumber) {
           diagnose({ ...diagnostic, summarySaved: event.saved })
         }
@@ -235,8 +234,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         const fields = { phase: event.kind === 'compaction' ? 'compaction' : phase, requestNumber: state.requests, kind: event.kind }
         diagnose(fields)
         await options.save(state, { requestId: event.requestId, usage: { incomplete: true } })
-        operation.event('request', fields)
-        return readingStatus()
+        return { ...readingStatus(), reqNo: state.requests }
       }
       if (!calls.delete(event.requestId)) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '请继续洞察以恢复进度。')
       const requestNumber = requestNumbers.get(event.requestId)
@@ -250,11 +248,16 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         const reviewing = before.coveredMessageIds.length === refs.size
         const previous = reviewing ? state.reviewCoverage! : before
         const next = reviewing ? addInsightCoverage(previous, event.spans.filter(span => span.review)) : state.coverage
-        newRange = previous.coveredMessageIds.length !== next.coveredMessageIds.length || JSON.stringify(previous.partial) !== JSON.stringify(next.partial)
+        const partialAdvanced = JSON.stringify(previous.partial) !== JSON.stringify(next.partial)
+        const correctedBefore = correctedStages.has('reading')
+        newRange = previous.coveredMessageIds.length !== next.coveredMessageIds.length || partialAdvanced
         state.stalled = newRange ? 0 : state.stalled + 1
         if (newRange && !reviewing) correctedStages.delete('reading')
         if (reviewing) state.reviewCoverage = next
         else if (covered() === refs.size) state.reviewCoverage = { coveredMessageIds: [], partial: {} }
+        options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: requestNumber, data: { site: 'readingProgress',
+          action: newRange ? 'advance' : 'wait', coveredBefore: before.coveredMessageIds.length, coveredAfter: covered(),
+          partialAdvanced, reviewing, correctedBefore, correctedAfter: correctedStages.has('reading'), stalledCount: state.stalled } })
       }
       state.input += event.usage.totalInputTokens ?? ((event.usage.inputTokens ?? 0) + (event.usage.cacheReadTokens ?? 0) + (event.usage.cacheWriteTokens ?? 0))
       state.output += event.usage.outputTokens ?? 0
@@ -266,7 +269,6 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         readCount: covered(), newRange, stalledCount: newRange === undefined ? undefined : state.stalled,
         inputTokens: event.usage.totalInputTokens ?? event.usage.inputTokens, outputTokens: event.usage.outputTokens }
       diagnose(fields)
-      operation.event(event.success ? 'returned' : 'requestFailed', fields)
       return readingStatus()
     },
   }
@@ -310,20 +312,34 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     } catch (error) {
       signal.throwIfAborted()
       const cause = error as { code?: string; retryable?: boolean } | null
+      const failureId = logInsightFailure(options.log, 'insight.runtime.failed', error, { mode: insightSession.mode ?? 'direct' })
       // 回查页和旧稿可能占满已存会话。重新送入全部证据卡仍能核对每个时段。
       if (options.synthesis && resumeLeaf && cause?.code === 'MODEL_CONTEXT_LIMIT' && !rebuiltSynthesis) {
         rebuiltSynthesis = true
         state.checkpoint = null
-        await options.save(state)
-        operation.event('retry', { phase: 'writing', code: cause.code }, { retry: true })
+        const facts = { site: 'rebuiltSynthesis', action: 'rebuild', hadCheckpoint: true, rebuiltBefore: false,
+          rebuiltAfter: true, cardsRetained: evidenceCards.length }
+        try { await options.save(state) }
+        catch (secondary) {
+          logInsightFailure(options.log, 'persist.failed', secondary, { ...facts, target: 'synthesisCheckpoint' }, failureId)
+          options.log?.({ sub: 'insight', event: 'insight.decision', failureId, data: { ...facts, checkpointSaveResult: 'failed' } })
+          throw error
+        }
+        options.log?.({ sub: 'insight', event: 'insight.decision', failureId, data: { ...facts, checkpointSaveResult: 'saved' } })
+        operation.event('retry', { phase: 'writing', code: cause.code })
         continue
+      }
+      if (options.synthesis && cause?.code === 'MODEL_CONTEXT_LIMIT') {
+        options.log?.({ sub: 'insight', event: 'insight.decision', failureId, data: { site: 'rebuiltSynthesis', action: 'terminate',
+          hadCheckpoint: Boolean(resumeLeaf), rebuiltBefore: rebuiltSynthesis, rebuiltAfter: rebuiltSynthesis,
+          cardsRetained: evidenceCards.length, checkpointSaveResult: 'notAttempted' } })
       }
       if (cause?.retryable === false) throw error
       const code = cause?.code
       if (code !== 'INSIGHT_PROVIDER_OVERLOADED' && code !== 'INSIGHT_SERVICE_UNAVAILABLE') throw error
       const delay = overloadBackoffMs[retries]
       if (delay === undefined || !state.checkpoint) throw error
-      operation.event('retry', { attempt: ++retries, requestNumber: diagnostic.requestNumber, code }, { retry: true })
+      operation.event('retry', { attempt: ++retries, requestNumber: diagnostic.requestNumber, code })
       await wait(delay, undefined, { signal })
       continue
     }
@@ -333,12 +349,14 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     state.checkpoint = result.checkpoint
     await options.save(state)
     try {
-      if (covered() !== refs.size) throw new BoundaryError('ANALYSIS_INCOMPLETE', '还有原文未提交分析，请继续洞察。')
+      if (covered() !== refs.size) throw new InsightValidationError('ANALYSIS_INCOMPLETE', '还有原文未提交分析，请继续洞察。',
+        { site: 'report', rule: 'incompleteCoverage', fieldPath: 'coverage.coveredMessageIds', expected: refs.size, observed: covered() })
       const allowed = new Set(state.coverage.coveredMessageIds)
       const report = parseReport(result, options.conversationId, refs, allowed, allowed, null)
       const judgments = report.judgments ?? []
       if (usesReportV7 && judgments.some(item => item.confidence === undefined)) {
-        throw new BoundaryError('INVALID_INSIGHT_OUTPUT', '人格判断缺少倾向强度，请继续生成。')
+        throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '人格判断缺少倾向强度，请继续生成。',
+          { site: 'report', rule: 'missingConfidence', fieldPath: 'judgments[].confidence', expected: judgments.length, observed: judgments.filter(item => item.confidence !== undefined).length })
       }
       const supporting = judgments.flatMap(item => item.supportingSources.map(source => source.messageId))
       const excerpts = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources]).filter(source => source.excerpts?.length)
@@ -348,32 +366,46 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         verifyInsightExcerpts(sources, excerpts)
         const selfIds = new Set(sources.filter(source => source.isSelf).map(source => source.id))
         if (judgments.some(item => item.supportingSources.length > 0 && !item.supportingSources.some(source => selfIds.has(source.messageId)))) {
-          throw new BoundaryError('INVALID_EVIDENCE', '洞察中的本人观察缺少本人发言，请继续核查。')
+          throw new InsightValidationError('INVALID_EVIDENCE', '洞察中的本人观察缺少本人发言，请继续核查。',
+            { site: 'report', rule: 'selfSourceRequired', fieldPath: 'judgments[].supportingIds', expected: true, observed: false })
         }
       }
       const { correctionPrompt, ...metrics } = analyzeInsightTimeCoverage(snapshot, report, segments, evidenceCards.map(card => card.data))
       state.timeCoverage ??= { initial: null, correctionTriggered: false, final: null }
+      const initial = !state.timeCoverage.initial
       state.timeCoverage.initial ??= metrics
-      const coverageCorrection = [correctionPrompt, usesReportV7 && paragraphCitationCorrection(report)].filter(Boolean).join('\n')
+      const paragraphCorrection = usesReportV7 && paragraphCitationCorrection(report)
+      const coverageCorrection = [correctionPrompt, paragraphCorrection].filter(Boolean).join('\n')
+      const coverageFacts = { ...metrics, timeCorrection: Boolean(correctionPrompt), paragraphCitationCorrection: Boolean(paragraphCorrection) }
+      if (initial) options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: lastSuccessfulInferenceNumber,
+        data: { ...coverageFacts, site: 'initialTimeCoverage', action: coverageCorrection && !state.timeCoverage.correctionTriggered ? 'correct' : 'accept' } })
       if (coverageCorrection && !state.timeCoverage.correctionTriggered) {
         state.timeCoverage.correctionTriggered = true
         state.pendingTimeCorrection = correction = coverageCorrection
-        operation.event('initialTimeCoverage', { ...metrics, correctionTriggered: true })
         await options.save(state)
         await refreshTrace()
         continue
       }
       state.timeCoverage.final = metrics
+      options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: lastSuccessfulInferenceNumber,
+        data: { ...coverageFacts, site: 'finalTimeCoverage', action: 'accept', correctionTriggered: state.timeCoverage.correctionTriggered } })
       delete state.pendingTimeCorrection
-      operation.event('finalTimeCoverage', { ...metrics, correctionTriggered: state.timeCoverage.correctionTriggered })
       state.report = report
       await options.save(state)
       await refreshTrace()
       return state.report
     } catch (error) {
       const stage = covered() < refs.size ? 'reading' : 'writing'
-      if (!(error instanceof BoundaryError) || !['ANALYSIS_INCOMPLETE', 'INVALID_INSIGHT_OUTPUT', 'INVALID_EVIDENCE', 'MODEL_OUTPUT_LIMIT'].includes(error.code) ||
-          correctedStages.has(stage) || state.report) throw error
+      if (error instanceof InsightValidationError) error.atAttempt(correctedStages.has(stage))
+      const failureId = logInsightFailure(options.log, state.report ? 'persist.failed' : 'insight.validation.failed', error,
+        { stage, ...(state.report && { target: 'completedReportCheckpoint' }) })
+      const correctedBefore = correctedStages.has(stage)
+      const correctable = error instanceof BoundaryError && ['ANALYSIS_INCOMPLETE', 'INVALID_INSIGHT_OUTPUT', 'INVALID_EVIDENCE', 'MODEL_OUTPUT_LIMIT'].includes(error.code)
+      const correct = correctable && !correctedBefore && !state.report
+      options.log?.({ sub: 'insight', event: 'insight.decision', failureId, reqNo: lastSuccessfulInferenceNumber, data: {
+        site: 'reportValidation', action: correct ? 'correct' : 'terminate', stage, correctedBefore, correctedAfter: correctedBefore || correct,
+        ...(error instanceof InsightValidationError && { rule: error.validation.rule }) } })
+      if (!correct) throw error
       correctedStages.add(stage)
       correction = stage === 'reading' ? '尚有未读原文，请用 resumeCursor 继续取文后完成报告。'
         : '请修正后重新提交完整报告。' + error.message + '请保留两节正文和可定位的引用。' +

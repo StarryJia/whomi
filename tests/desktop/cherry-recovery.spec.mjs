@@ -155,7 +155,7 @@ test('Cherry restores terminal and interrupted turns and shows real aggregate us
         await expect(answer.getByRole('button', { name: '重试回答' })).toBeVisible()
         if (key === 'failed') await expect(answer).toContainText(restored.error)
         else await expect(answer).toContainText(before.turn.text)
-        if (key === 'running') await expect(answer).toContainText('回答中断')
+        if (key === 'running') await expect(answer).toContainText('发生未知错误')
       }
       expect(requests).toHaveLength(3)
     })

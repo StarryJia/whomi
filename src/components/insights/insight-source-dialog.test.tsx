@@ -179,7 +179,7 @@ test('点击第二段引文直接定位原句，只标记这条来源消息中�
 })
 test('records the actual missing highlight separately from a successful citation read', async () => {
   const saved = window.whomi, conversation = vi.fn()
-  window.whomi = { ...saved, operationDiagnostics: { conversation, importRefresh: vi.fn(), openInsightLog: vi.fn() } } as NonNullable<typeof saved>
+  window.whomi = { ...saved, operationDiagnostics: { conversation, importRefresh: vi.fn(), openBootLog: vi.fn(), openInsightLog: vi.fn() } } as NonNullable<typeof saved>
   try {
     render(<InsightSourceDialog {...props(vi.fn(async () => source(['10'], ['99'])))} />)
     expect(await screen.findByText('原文10')).toBeVisible()
@@ -198,7 +198,7 @@ test('only exact evidence is highlighted, and a failed next fragment keeps the c
   expect(screen.queryByRole('button', { name: '回到引用' })).not.toBeInTheDocument()
   expect(screen.getByRole('button', { name: '上一段' })).toBeDisabled()
   fireEvent.click(screen.getByRole('button', { name: '下一段' }))
-  expect(await screen.findByRole('alert')).toHaveTextContent('读取失败')
+  expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
   expect(screen.getByText('1 / 2')).toBeInTheDocument()
   expect(screen.getByText('原文10')).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))

@@ -1,3 +1,4 @@
+import { captureFailure, attachFailure, type LogEvent } from '../../src/shared/log-emitter'
 import { describe, expect, it, vi } from 'vitest'
 import { createDesktopRouter, isTrustedCaller } from '../../electron/main/ipc'
 import { createSourceGrants } from '../../electron/main/source-grants'
@@ -134,4 +135,26 @@ describe('desktop boundary', () => {
       router.releaseWindow(1)
     } finally { vi.useRealTimers() }
   })
+})
+
+it('separates desktop validation, unauthorized jobs and downstream storage failures', async () => {
+  const logs: LogEvent[] = []
+  const cause = new Error('disk unavailable')
+  const evidence = captureFailure(cause, { origin: 'system' })
+  const router = createDesktopRouter({ grants: createSourceGrants(), log: event => logs.push(event), request: async method => {
+    if (method === 'getImport') return { privateResult: 'private body' }
+    throw attachFailure(cause, evidence)
+  } })
+  router.ownJob(1, '7')
+  await expect(router.invoke(2, 'getImport', ['7'])).rejects.toHaveProperty('code', 'INVALID_JOB')
+  await expect(router.invoke(1, 'getImport', ['7'])).rejects.toHaveProperty('code', 'INVALID_RESPONSE')
+  router.publish({ privateResult: 'private event' })
+  await expect(router.invoke(1, 'private method', ['private arg'])).rejects.toHaveProperty('code', 'INVALID_METHOD')
+  await expect(router.invoke(1, 'cancelImport', ['7'])).rejects.toBe(cause)
+  expect(logs.map(event => [event.data?.method, event.data?.reason])).toEqual([
+    ['getImport', 'invalidOwner'], ['getImport', 'invalidResult'], ['publish', 'invalidEvent'],
+    ['unknown', 'invalidArgs'], ['cancelImport', 'serviceFailed'],
+  ])
+  expect(logs.at(-1)).toMatchObject({ event: 'ipc.call.failed', failureId: evidence.failureId })
+  expect(JSON.stringify(logs)).not.toContain('private')
 })
