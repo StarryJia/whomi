@@ -1,3 +1,6 @@
+import { ipcRejected } from '../../electron/main/logging/ipc-diagnostics'
+import { attachFailure, captureFailure, type LogEvent } from '../../src/shared/log-emitter'
+import { aiChannels, type AiEvent } from '../../src/shared/ai-contract'
 import { expect, test } from 'vitest'
 import { createAiRouter } from '../../electron/main/ai-router'
 import type { AiMethods, AnalysisTask } from '../../src/shared/ai-contract'
@@ -95,4 +98,30 @@ test('准备快照只能由原窗口释放，释放后不影响其他窗口的�
   await expect(router.invoke(2, 'discardAnalysisPreparation', ['token-1'])).rejects.toHaveProperty('code', 'INVALID_OWNER')
   await expect(router.invoke(1, 'discardAnalysisPreparation', ['token-1'])).resolves.toBeUndefined()
   expect([...pending]).toEqual(['token-2'])
+})
+
+test('records validation, ownership and service rejections at their source without logging payloads', async () => {
+  const logs: LogEvent[] = []
+  const log = (event: LogEvent) => { logs.push(event) }
+  const cause = new Error('storage busy')
+  const root = captureFailure(cause, { origin: 'system' })
+  const router = createAiRouter({
+    getReport: async () => { throw attachFailure(cause, root) },
+    listAnalyses: async () => ({ payload: 'private result' }),
+  } as unknown as AiMethods, log)
+  router.publish({ kind: 'private event' } as unknown as AiEvent)
+  await expect(router.invoke(1, 'private method', [])).rejects.toHaveProperty('code', 'INVALID_METHOD')
+  await expect(router.invoke(1, 'sendTurn', ['private payload'])).rejects.toHaveProperty('code', 'INVALID_ARGUMENT')
+  await expect(router.invoke(2, 'stopTurn', ['10'])).rejects.toHaveProperty('code', 'INVALID_OWNER')
+  const rejected = await router.invoke(1, 'listAnalyses', []).catch(error => error)
+  ipcRejected(log, aiChannels.call, 'invoke', 'renderer.main', 'INVALID_RESPONSE', rejected)
+  await expect(router.invoke(1, 'getReport', ['1'])).rejects.toBe(cause)
+  expect(logs.map(event => [event.data?.method, event.data?.reason])).toEqual([
+    ['publish', 'invalidEvent'], ['unknown', 'invalidArgs'], ['sendTurn', 'invalidArgs'], ['stopTurn', 'invalidOwner'],
+    ['listAnalyses', 'invalidResult'], ['getReport', 'serviceFailed'],
+  ])
+  expect(logs[0]).toMatchObject({ event: 'ipc.rejected', data: { channel: aiChannels.event, direction: 'main.renderer' } })
+  expect(logs[4]).toMatchObject({ event: 'ipc.rejected', data: { channel: aiChannels.call, direction: 'main.renderer' } })
+  expect(logs[5]).toMatchObject({ event: 'ipc.call.failed', lvl: 'ERROR', failureId: root.failureId, err: { detail: 'storage busy' } })
+  expect(JSON.stringify(logs)).not.toContain('private')
 })

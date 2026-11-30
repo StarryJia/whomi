@@ -10,22 +10,26 @@ import { sourceKey } from './siwx-normalizer'
 import type { UnknownTypeDetail } from './siwx-normalizer'
 import type { SiwxCompatibility } from './types'
 import { withSnapshot } from './snapshot-fs'
+import { sanitizeDiagnosticError } from '../../../src/shared/log-sanitization'
+import type { LogData } from '../../../src/shared/logging-contract'
 
 function diagnosticType(value: number | undefined) {
   return value !== undefined && Number.isSafeInteger(value) && value >= 0 && value < 2 ** 32 ? value : undefined
 }
 
-function unknownTypeLog(format: string) {
-  const details = new Map<string, UnknownTypeDetail & { count: number; firstRecord: number }>()
+function unknownTypeLog(format: string, log: ParserInput['log']) {
+  const details = new Map<string, LogData & { count: number; firstRecord: number }>()
   let unknownCount = 0, otherCount = 0
   return {
     record(message: ParsedMessage, detail?: UnknownTypeDetail) {
       unknownCount++
       const typeCode = message.sourceType
       const type = typeCode && /^\d{1,10}$/.test(typeCode) ? Number(typeCode) : undefined
-      const safeDetail = { reason: detail?.reason ?? '消息类型无法识别',
-        type: diagnosticType(detail ? detail.type : type), subtype: diagnosticType(detail?.subtype),
-        alternateSubtype: diagnosticType(detail?.alternateSubtype) }
+      const safeDetail: LogData = { reason: detail?.reason ?? 'unknownType' }
+      for (const [key, n] of Object.entries({ type: detail ? detail.type : type, subtype: detail?.subtype, alternateSubtype: detail?.alternateSubtype })) {
+        const checked = diagnosticType(n)
+        if (checked !== undefined) safeDetail[key] = checked
+      }
       const key = JSON.stringify(safeDetail)
       const existing = details.get(key)
       if (existing) existing.count++
@@ -33,9 +37,23 @@ function unknownTypeLog(format: string) {
       else otherCount++
     },
     write() {
-      if (unknownCount) console.warn('[导入诊断] ' + JSON.stringify({ format, unknownCount, details: [...details.values()], otherCount }))
+      if (unknownCount) log?.({ sub: 'import', lvl: 'WARN', event: 'import.unknown_types', data: { format, unknownCount, details: [...details.values()], otherCount } })
     },
   }
+}
+
+const reported = new WeakSet<ParseFailure>()
+function parserFailure(input: ParserInput, error: unknown, code: string, ordinal?: number) {
+  const failure = error instanceof ParseFailure && error.code === code ? error : new ParseFailure(code, ordinal)
+  if (input.onFailure && !input.signal.aborted && !reported.has(failure)) {
+    // Vendor parsers may quote an entire private input in a plain Error.
+    const { name, code: nativeCode, stack, omittedFrames, detail } = sanitizeDiagnosticError(error, [input.entry])
+    const safeDetail = error instanceof SyntaxError || error instanceof ParseFailure
+    input.onFailure({ name, code: nativeCode ?? code, stack, omittedFrames, detail: safeDetail ? detail : 'Import parser failed',
+      detailState: safeDetail && !(error instanceof SyntaxError) ? 'present' : 'redacted' }, code)
+    reported.add(failure)
+  }
+  return failure
 }
 
 function issue(input: ParserInput, code: string, severity: 'blocking' | 'warning' = 'blocking', ordinal?: number): ParseEvent {
@@ -96,14 +114,14 @@ async function* bounded(module: FormatModule, input: ParserInput): AsyncGenerato
       checkCancelled(input)
       if (event.type === 'meta') meta = event.data
       if (event.type === 'messages') messages.push(...event.data)
-      if (event.type === 'error') throw new ParseFailure('upstream-error')
+      if (event.type === 'error') throw parserFailure(input, event.data, 'upstream-error')
       if (event.type === 'done') done = true
     }
     if (!done) throw new ParseFailure('incomplete-parse')
     const chat = conversation(id, source.root, meta, source.chatIndex)
     yield { type: 'conversation', value: chat }
     const members = new Set<string>()
-    const typeLog = unknownTypeLog(id)
+    const typeLog = unknownTypeLog(id, input.log)
     if (id === 'chatlab') yield* declaredMemberEvents(source.root.members ?? [], chat, id, members)
     if (id === 'instagram-native') yield* declaredMemberEvents(source.root.participants.map((row: Raw) => ({
       platformId: decodeInstagram(row.name), accountName: decodeInstagram(row.name),
@@ -148,14 +166,18 @@ async function* bounded(module: FormatModule, input: ParserInput): AsyncGenerato
 async function* jsonl(module: FormatModule, input: ParserInput): AsyncGenerator<ParseEvent> {
   let root: Raw | undefined, chat: ParsedConversation | undefined, ordinal = 0, done = false
   const queued: Raw[] = [], declared: Raw[] = [], members = new Set<string>()
-  const typeLog = unknownTypeLog(module.feature.id)
+  const typeLog = unknownTypeLog(module.feature.id, input.log)
+  let lineFailure: ParseFailure | undefined
   async function* checkedLines() {
     for await (const line of lines(input)) {
       const trimmed = line.replace(/^\uFEFF/, '').trim()
       if (!trimmed || trimmed.startsWith('#')) continue
       let raw: Raw
       try { raw = parseJson(trimmed) }
-      catch { throw new ParseFailure('invalid-record', ordinal) }
+      catch (error) {
+        lineFailure = parserFailure(input, error, 'invalid-record', ordinal)
+        throw lineFailure
+      }
       if (!root) {
         if (raw?._type !== 'header' || !raw.meta || !['0.0.1', '0.0.2'].includes(raw.chatlab?.version)) throw new ParseFailure('invalid-header')
         root = raw
@@ -183,7 +205,7 @@ async function* jsonl(module: FormatModule, input: ParserInput): AsyncGenerator<
         yield* messageEvents(input, normalized, raw, chat, module.feature.id, members)
       }
     }
-    if (event.type === 'error') throw new ParseFailure('upstream-error')
+    if (event.type === 'error') throw lineFailure ?? parserFailure(input, event.data, 'upstream-error')
     if (event.type === 'done') done = true
   }
   if (!done || !chat || queued.length) throw new ParseFailure('incomplete-parse')
@@ -214,7 +236,8 @@ export function adapt(module: FormatModule): ParserAdapter {
         checkCancelled(input)
         yield* withSnapshot(input, () => stream ? jsonl(module, input) : bounded(module, input))
       } catch (error) {
-        const failure = error instanceof ParseFailure ? error : new ParseFailure(input.signal.aborted ? 'cancelled' : 'invalid-format')
+        const failure = error instanceof ParseFailure ? parserFailure(input, error, error.code, error.ordinal)
+          : parserFailure(input, error, input.signal.aborted ? 'cancelled' : 'invalid-format')
         yield issue(input, failure.code, 'blocking', failure.ordinal)
       }
     },

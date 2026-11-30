@@ -2,7 +2,8 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { execFile } from 'node:child_process'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { access as fileAccess, copyFile, cp, mkdir, mkdtemp, readFile, readdir, realpath, rm, rmdir, stat, unlink, writeFile } from 'node:fs/promises'
+import { access as fileAccess, copyFile, cp, mkdir, mkdtemp, readdir, realpath, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { activeJournal, jsonlRecords, operationSlice } from './fixtures/journal.mjs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,7 +71,7 @@ test('Windows data storage and import use installation logs across data changes 
     await expect(page.getByRole('region', { name: '关于 Whomi', exact: true }).getByRole('button', { name: /日志/ })).toHaveCount(0)
     await button('数据存储').click()
     const storage = page.getByRole('region', { name: '数据存储', exact: true })
-    await expect(storage.getByRole('button', { name: /^打开.*日志/ })).toHaveCount(1)
+    await expect(storage.getByRole('button', { name: '打开本次运行日志', exact: true })).toBeVisible()
     await expect(storage.getByRole('button', { name: '打开错误日志目录', exact: true })).toBeVisible()
   }
   const lastOpen = () => app.evaluate(() => globalThis.logOpens.at(-1))
@@ -108,7 +109,10 @@ test('Windows data storage and import use installation logs across data changes 
     await openStorage()
     await button('打开错误日志目录').click()
     await confirmFolder(logs)
-    expect(await readdir(logs)).toEqual(['operations'])
+    const runtimeVersion = await app.evaluate(({ app }) => app.getVersion())
+    const journal = await activeJournal(logs)
+    expect(journal[0]).toMatchObject({ event: 'journal.segment', appVersion: runtimeVersion, buildId: expect.any(String) })
+    expect(journal).toContainEqual(expect.objectContaining({ event: 'app.start', appVersion: runtimeVersion, buildId: journal[0].buildId }))
     if (packaged) expect(await app.evaluate(() => process.execPath)).toBe(executablePath)
     await app.evaluate(() => globalThis.__whomiRuntimeProbe.request('probe.logConversation', null))
     await app.close(); app = undefined
@@ -117,9 +121,6 @@ test('Windows data storage and import use installation logs across data changes 
     const previousDataLogs = join(data, 'logs')
     await mkdir(previousDataLogs)
     await writeFile(join(previousDataLogs, 'older-model.json'), '{}')
-    await mkdir(join(profile, 'import-errors'))
-    await writeFile(join(profile, 'import-errors', '1700000000000-12345678-1234-4123-8123-123456789012-none.txt'),
-      JSON.stringify({ recordedAt: '2023-11-14T22:13:20.000Z', version: '0.1.10', phase: 'parse', code: 'INVALID_FORMAT' }))
     await launch()
     expect(await page.evaluate(() => window.whomi.listConversations({}))).toMatchObject({ items: [{ id: '1' }] })
     const modelId = await page.evaluate(async ({ url, key }) => {
@@ -148,44 +149,42 @@ test('Windows data storage and import use installation logs across data changes 
       }
     }, taskId)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), taskId), { timeout: 20_000 })
-      .toMatchObject({ state: 'failed', analyzedMessages: 1, error: expect.stringContaining('已达到洞察预算') })
+      .toMatchObject({ state: 'failed', analyzedMessages: 1, error: '本次洞察的输出词元数已达到上限（32768）。请缩短日期范围后重新生成。' })
     await button('导入会话').click()
     await button('选择文件').click()
     const failure = page.getByRole('region', { name: '导入失败' })
     await expect(failure).toBeVisible()
     const importJob = await page.evaluate(() => localStorage.getItem('whomi:import-job'))
     await failure.getByRole('button', { name: '查看错误日志' }).click()
-    await expect.poll(lastOpen).toMatchObject({ path: expect.stringMatching(/operations.*\.txt$/), result: '' })
-    const directLog = (await lastOpen()).path
-    expect(dirname(directLog)).toBe(join(logs, 'operations'))
+    const { operationId } = await page.evaluate(id => window.whomi.getImport(id), importJob)
+    const directLog = join(logs, 'exports', 'operation-' + operationId + '.jsonl')
+    await expect.poll(lastOpen).toEqual({ path: directLog, result: '' })
+    const imported = await operationSlice(directLog, operationId, 'failed')
+    expect(imported.some(row => row.taskId === importJob && row.event === 'import.failure')).toBe(true)
     await writeFile(info.outputPath('log-locations.json'), JSON.stringify({ executablePath, install, profile, data, logs, directLog }, null, 2))
-    expect(await readFile(directLog, 'utf8')).toContain('任务编号=' + importJob)
     await app.close(); app = undefined
     await launch()
     await openStorage()
     await button('打开错误日志目录').click()
     await confirmFolder(logs)
-    const names = await readdir(logs)
-    const model = await readFile(join(logs, names.find(name => name.includes('-model-'))), 'utf8')
-    const insight = await readFile(join(logs, names.find(name => name.includes('-insight-' + taskId + '-'))), 'utf8')
-    const importLog = await readFile(directLog, 'utf8')
-    expect(JSON.parse(model)).toMatchObject({ area: 'model', phase: 'testModel', recordedAt: expect.any(String) })
-    expect(JSON.parse(insight)).toMatchObject({ taskId, phase: 'writing', code: 'INSIGHT_BUDGET_EXHAUSTED',
-      analyzedMessages: 1, budget: { name: 'maxOutputTokens', limit: 32_768 } })
-    expect(importLog).toContain('错误码=')
-    expect(model + insight + importLog).not.toContain(privateMarker)
+    const records = await activeJournal(logs)
+    expect(records).toContainEqual(expect.objectContaining({ sub: 'model', event: 'model.test_failed', lvl: 'ERROR' }))
+    const insightFailure = records.find(row => row.event === 'insight.failed' && row.taskId === taskId)
+    expect([insightFailure?.err?.code, insightFailure?.err?.decisionCode]).toContain('INSIGHT_BUDGET_EXHAUSTED')
+    expect(insightFailure.err.stack).toContainEqual(expect.objectContaining({
+      mapState: 'mapped', file: expect.stringMatching(/^electron\/main\/insight-(?:checkpoint|generation)\.ts$/), line: expect.any(Number), column: expect.any(Number),
+    }))
+    expect(insightFailure.data).toMatchObject({ phase: 'writing', readCount: 1, budget: 'maxOutputTokens', limit: 32_768 })
+    expect(JSON.stringify([...records, ...imported])).not.toContain(privateMarker)
     await expect(page.getByText(previousDataLogs, { exact: false })).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('storage-install-logs.png') })
-    const archivedErrors = join(previousDataLogs, 'import-errors')
-    await mkdir(archivedErrors)
-    const legacyName = (await readdir(join(logs, 'import-errors'))).find(name => name.endsWith('-' + importJob + '.txt'))
-    expect(legacyName).toBeTruthy()
-    const legacyPath = join(logs, 'import-errors', legacyName)
-    const legacyContents = await readFile(legacyPath, 'utf8')
-    const archivedLog = join(archivedErrors, legacyName)
-    await copyFile(legacyPath, archivedLog)
-    await unlink(legacyPath)
-    await unlink(directLog)
+    await button('打开本次运行日志').click()
+    await expect.poll(async () => basename((await lastOpen()).path)).toMatch(/^boot-.+\.jsonl$/)
+    const bootPath = (await lastOpen()).path
+    const [boot, ...bootRows] = await jsonlRecords(bootPath)
+    expect(bootPath).toBe(join(logs, 'exports', 'boot-' + boot.bootId + '.jsonl'))
+    expect(boot).toMatchObject({ event: 'export.manifest', scope: 'boot', outcome: 'running', complete: false })
+    expect(bootRows.some(row => row.event === 'db.ready' && row.bootId === boot.bootId)).toBe(true)
     await app.close(); app = undefined
     await access('Block')
     restoreAccess = true
@@ -193,30 +192,22 @@ test('Windows data storage and import use installation logs across data changes 
     const startupWarning = page.getByRole('listitem').filter({ has: page.getByRole('alert', { name: '' }).filter({ hasText: '未能保存错误日志' }) })
     await expect(startupWarning).toBeVisible()
     await startupWarning.getByRole('button', { name: '展开详情' }).click()
-    await expect(startupWarning.getByText(/无法写入安装日志目录/)).toContainText(logs)
+    await expect(startupWarning.getByText('请检查日志目录的写入权限和磁盘可用空间。')).toBeVisible()
     await startupWarning.getByRole('button', { name: '关闭提醒' }).click()
-    await button('导入会话').click()
-    await page.getByRole('region', { name: '导入失败' }).getByRole('button', { name: '查看错误日志' }).click()
-    await expect.poll(lastOpen).toEqual({ path: archivedLog, result: '' })
-    expect(await readFile(archivedLog, 'utf8')).toBe(legacyContents)
     await openStorage()
     await expect(writeFile(join(logs, 'blocked-probe.tmp'), '')).rejects.toMatchObject({ code: expect.stringMatching(/^(EACCES|EPERM)$/) })
     await expect(page.evaluate(() => window.whomi.importDiagnostics.report({ phase: 'parse', code: 'INVALID_RECORD' }))).rejects.toThrow()
     await expect(page.evaluate(id => window.whomi.settings.testModel(id), modelId)).rejects.toThrow()
-    const opens = () => app.evaluate(() => globalThis.logOpens.length)
-    const before = await opens()
     await button('打开错误日志目录').click()
-    await expect(page.getByText(/^无法写入安装日志目录 /).first()).toContainText(logs)
-    expect(await opens()).toBe(before)
-    expect((await readdir(previousDataLogs)).sort()).toEqual(['import-errors', 'older-model.json'])
-    expect(await readdir(archivedErrors)).toEqual([legacyName])
+    await confirmFolder(logs)
+    await expect(page.getByRole('status').filter({ hasText: /[1-9]\d* 条错误日志未保存/ })).toBeVisible()
+    expect(await readdir(previousDataLogs)).toEqual(['older-model.json'])
     if (install !== profile) expect(await readdir(profile)).not.toContain('logs')
     await page.screenshot({ path: info.outputPath('storage-install-permission.png') })
     await access('Restore')
     restoreAccess = false
     await button('打开错误日志目录').click()
     await confirmFolder(logs)
-    await expect(page.getByRole('status').filter({ hasText: /[1-9]\d* 条错误日志未保存/ })).toBeVisible()
     await app.evaluate(({ BrowserWindow }) => {
       const window = BrowserWindow.getAllWindows()[0]
       window.setMinimumSize(320, 320)
@@ -231,7 +222,9 @@ test('Windows data storage and import use installation logs across data changes 
     })).toBe(true)
     await page.screenshot({ path: info.outputPath('storage-install-narrow.png') })
     await page.evaluate(() => window.whomi.importDiagnostics.report({ phase: 'parse', code: 'INVALID_RECORD' }))
-    expect(await readdir(join(logs, 'import-errors'))).toContainEqual(expect.stringMatching(/-none\.txt$/))
+    const recovered = await activeJournal(logs)
+    expect(recovered.some(row => row.event === 'journal.write_recovered' && row.data.missedRecords > 0)).toBe(true)
+    expect(recovered.some(row => row.event === 'import.failure' && row.err?.code === 'INVALID_RECORD')).toBe(true)
   } catch (error) {
     await page?.screenshot({ path: info.outputPath('failure.png') }).catch(() => {})
     throw error
@@ -283,21 +276,13 @@ test('startup reports where to find logs when the selected data disk is unavaila
       return result.stderr
     }
     expect(await capture('startup-log')).toContain('Whomi test startup failed: STORAGE_UNAVAILABLE ' + logs)
-    const entries = await readdir(logs)
-    const entry = entries.find(name => name.includes('-startup-'))
-    expect(JSON.parse(await readFile(join(logs, entry), 'utf8'))).toMatchObject({ area: 'startup', phase: 'initialize', code: 'STORAGE_UNAVAILABLE' })
-    const folder = join(logs, 'operations')
-    const files = await readdir(folder)
-    expect(files).toHaveLength(1)
-    const operation = await readFile(join(folder, files[0]), 'utf8')
-    expect(operation).toContain('打开数据库')
-    expect(operation).toContain('STORAGE_UNAVAILABLE')
-    expect(operation).not.toContain(offline)
-    await writeFile(info.outputPath('startup-operation.txt'), operation)
-    await unlink(join(folder, files[0]))
-    await rmdir(folder)
-    await unlink(join(logs, entry))
-    await rmdir(logs)
+    const records = await activeJournal(logs)
+    const startup = records.find(row => row.event === 'app.start_failed')
+    expect(startup).toMatchObject({ sub: 'app', lvl: 'ERROR', err: { decisionCode: 'STORAGE_UNAVAILABLE' } })
+    expect(records.some(row => row.opId === startup.opId && row.event === 'op.end' && row.data.outcome === 'failed')).toBe(true)
+    expect(JSON.stringify(records).replaceAll('\\\\', '\\')).not.toContain(offline)
+    await cp(join(logs, 'whomi.jsonl'), info.outputPath('startup.jsonl'))
+    await rename(logs, join(profile, 'first-boot-logs'))
     await writeFile(logs, 'fixture blocks log directory creation')
     expect(await capture('log-directory-unavailable')).toContain('Whomi test startup failed: STORAGE_UNAVAILABLE ERROR_LOG_UNWRITABLE')
   } finally {
@@ -318,7 +303,7 @@ test('data storage opens installation logs with the data service offline', async
     await expect(button('设置')).toBeVisible()
     await app.evaluate(async ({ shell }) => {
       shell.openPath = async path => { globalThis.openedLogFolder = path; return '' }
-      process.emit('uncaughtExceptionMonitor', new Error('PRIVATE_RUNTIME_FIXTURE'), 'uncaughtException')
+      process.emit('uncaughtExceptionMonitor', new Error('Synthetic runtime error for sample46@example.invalid'), 'uncaughtException')
       await globalThis.__whomiRuntimeProbe.close()
     })
     await button('设置').click()
@@ -326,11 +311,13 @@ test('data storage opens installation logs with the data service offline', async
     await expect(button('重新读取设置')).toBeVisible()
     await button('打开错误日志目录').click()
     await expect.poll(() => app.evaluate(() => globalThis.openedLogFolder)).toBe(join(profile, 'logs'))
-    const names = await readdir(join(profile, 'logs'))
-    expect(names.some(name => name.includes('-data-'))).toBe(true)
-    const main = await readFile(join(profile, 'logs', names.find(name => name.includes('-main-'))), 'utf8')
-    expect(JSON.parse(main)).toMatchObject({ area: 'main', phase: 'uncaughtException', code: 'MAIN_PROCESS_ERROR' })
-    expect(main).not.toContain('PRIVATE_RUNTIME_FIXTURE')
+    const records = await activeJournal(join(profile, 'logs'))
+    expect(records).toContainEqual(expect.objectContaining({ proc: 'data', event: 'db.ready' }))
+    const fatal = records.find(row => row.event === 'process.uncaught_exception')
+    expect(fatal).toMatchObject({ sub: 'process', proc: 'main', lvl: 'FATAL', err: { origin: 'runtime', detail: expect.stringContaining('Synthetic runtime error') },
+      data: { origin: 'uncaughtException' } })
+    expect(fatal.err.stack.length).toBeGreaterThan(0)
+    expect(JSON.stringify(fatal)).not.toContain('sample46@example.invalid')
     await expect(button('打开错误日志目录')).toBeEnabled()
     await page.screenshot({ path: info.outputPath('storage-without-data.png') })
   } catch (error) {

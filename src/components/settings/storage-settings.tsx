@@ -1,14 +1,16 @@
 import { useEffect, useState } from 'react'
-import { ExternalLink, FolderOpen } from 'lucide-react'
+import { ExternalLink, FileText, FolderOpen } from 'lucide-react'
 import type { SettingsApi, StorageChoice, StorageLocation } from '../../shared/settings-contract'
 import { SettingHelp } from './setting-help'
-import { errorText, Modal } from './common'
+import { Modal } from './common'
+import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { ExceptionNotice } from '../ui/exception-notices'
 
 export function StorageSettings({ api, canManageData, onBusy, onRestartRequired }: { api: SettingsApi; canManageData: boolean; onBusy: (busy: boolean) => void; onRestartRequired: (required: boolean) => void }) {
   const [location, setLocation] = useState<StorageLocation | null>(null)
   const [choice, setChoice] = useState<StorageChoice | null>(null)
-  const [pending, setPending] = useState<'open' | 'logs' | 'choose' | 'relocate' | 'restart' | null>(null)
+  const [pending, setPending] = useState<'open' | 'logs' | 'runLog' | 'choose' | 'relocate' | 'restart' | null>(null)
+  const openBootLog = window.whomi?.operationDiagnostics?.openBootLog
   const busy = pending !== null
   const [error, setError] = useState('')
   const [logError, setLogError] = useState('')
@@ -19,7 +21,7 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     if (!canManageData) return
     let active = true
     setError('')
-    api.getStorage().then(value => { if (active) { setLocation(value); onRestartRequired(value.restartRequired) } }).catch(cause => { if (active) setError(errorText(cause, '保存目录读取失败，请重试。')) })
+    api.getStorage().then(value => { if (active) { setLocation(value); onRestartRequired(value.restartRequired) } }).catch(cause => { if (active) setError(presentDiagnosticFailure(cause)) })
     return () => { active = false }
   }, [api, canManageData, attempt, onRestartRequired])
   useEffect(() => { onBusy(busy); return () => onBusy(false) }, [busy, onBusy])
@@ -27,20 +29,23 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     if (busy) return
     setPending('open'); setError('')
     try { await api.openStorageDirectory() }
-    catch (cause) { setError(errorText(cause, '无法打开保存目录，请检查目录后重试。')) }
+    catch (cause) { setError(presentDiagnosticFailure(cause)) }
     finally { setPending(null) }
   }
-  async function openLogs() {
+  async function openLogs(run = false) {
     if (busy) return
-    setPending('logs'); setLogError('')
-    try { setMissedRecords((await api.openErrorLogDirectory()).missedRecords ?? 0) }
-    catch (cause) { setLogError(errorText(cause, '无法打开错误日志目录，请重试。')) }
+    setPending(run ? 'runLog' : 'logs'); setLogError('')
+    try {
+      if (run) await openBootLog?.()
+      else setMissedRecords((await api.openErrorLogDirectory()).missedRecords ?? 0)
+    }
+    catch (cause) { setLogError(presentDiagnosticFailure(cause)) }
     finally { setPending(null) }
   }
   async function choose() {
     setPending('choose'); setError('')
     try { const result = await api.chooseStorage(); if (result) { setChoice(result); setMoveFailed(false) } }
-    catch (cause) { setError(errorText(cause, '无法选择目录，请重试。')) }
+    catch (cause) { setError(presentDiagnosticFailure(cause)) }
     finally { setPending(null) }
   }
   async function relocate() {
@@ -48,7 +53,7 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     setPending('relocate'); setError('')
     try { const result = await api.relocateStorage(choice.token); setLocation(result); onRestartRequired(result.restartRequired); setChoice(null); setMoveFailed(false) }
     catch (cause) {
-      setError(errorText(cause, '迁移失败，请重试或重新选择目录。')); setMoveFailed(true)
+      setError(presentDiagnosticFailure(cause)); setMoveFailed(true)
       try {
         const current = await api.getStorage()
         setLocation(current); onRestartRequired(current.restartRequired)
@@ -57,7 +62,7 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     }
     finally { setPending(null) }
   }
-  async function restart() { setPending('restart'); setError(''); try { await api.restart() } catch (cause) { setError(errorText(cause, '重启失败，请重试。')); setPending(null) } }
+  async function restart() { setPending('restart'); setError(''); try { await api.restart() } catch (cause) { setError(presentDiagnosticFailure(cause)); setPending(null) } }
   return <div className="settings-storage mp-page"><header className="mp-page-heading"><div className="setting-name"><h1 tabIndex={-1}>数据存储</h1><SettingHelp name="数据存储">选择会话记录和分析数据的保存位置。</SettingHelp></div></header>
     {canManageData && (!location ? <div className="mp-content-section">{error ? <><ExceptionNotice title="无法读取保存目录" detail={error} className="ms-error" /><button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取目录</button></> : <p role="status">正在读取保存目录…</p>}</div> : <section className="mp-content-section">
       <div className="setting-name"><h2>{location.restartRequired && !moveFailed ? '新的保存目录' : '当前保存目录'}</h2>{!location.restartRequired && <SettingHelp name="当前保存目录">迁移到空目录后，原目录会保留为备份。</SettingHelp>}</div>
@@ -69,7 +74,8 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     <div className="settings-log-action">
       <div className="settings-log-links">
         <button type="button" className="ms-text-button" disabled={busy} onClick={() => void openLogs()}><FolderOpen size={16} aria-hidden="true" />打开错误日志目录</button>
-        <span className="setting-name"><a className="ms-text-button" href="https://github.com/StarryJia/whomi/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true" />创建问题工单</a><SettingHelp name="创建问题工单">在 operations 文件夹按时间和功能找到本次操作的 .txt 文件，可将它附到工单。</SettingHelp></span>
+        {openBootLog && <button type="button" className="ms-text-button" disabled={busy} onClick={() => void openLogs(true)}><FileText size={16} aria-hidden="true" />打开本次运行日志</button>}
+        <span className="setting-name"><a className="ms-text-button" href="https://github.com/StarryJia/whomi/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true" />创建问题工单</a><SettingHelp name="创建问题工单">日志保存在 logs/whomi.jsonl。点击「打开本次操作日志」或「打开本次运行日志」，将导出的 .jsonl 文件附到工单。</SettingHelp></span>
       </div>
       {logError && <ExceptionNotice title={logError} noticeKey="error-log-open" className="ms-error" />}
       {missedRecords > 0 && <p role="status" className="ms-hint">本次运行有 {missedRecords} 条错误日志未保存。</p>}

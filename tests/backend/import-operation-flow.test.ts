@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,7 +6,7 @@ import { openStore } from '../../electron/data/db/open'
 import { createDataDispatcher } from '../../electron/data/dispatch'
 import { createDataService } from '../../electron/data/service'
 import { createImportOperationTracker } from '../../electron/main/import-operation-tracker'
-import { createOperationDiagnostics } from '../../electron/main/operation-diagnostics'
+import { journalFixture } from './journal-fixture'
 import { createDesktopRouter } from '../../electron/main/ipc'
 import { createSourceGrants } from '../../electron/main/source-grants'
 import type { ImportSnapshot } from '../../src/shared/import-contract'
@@ -23,8 +22,9 @@ it('correlates a file and folder before worker acknowledgement, including exact 
     messages: Array.from({ length: count }, (_, i) => ({ sender: 'self', accountName: privateText,
       type: 0, timestamp: 1700000000 + i, platformMessageId: String(i + 1), content: privateText })),
   })
-  const log = { begin: vi.fn(() => randomUUID()), end: vi.fn(), event: vi.fn(), bind: vi.fn(),
-    findByTask: vi.fn(async () => null), list: vi.fn(async () => []), resume: vi.fn() }
+  const { journal, operations } = journalFixture(dir)
+  const log = { ...operations, begin: vi.fn(operations.begin), end: vi.fn(operations.end), event: vi.fn(operations.event),
+    bind: vi.fn(operations.bind), resume: vi.fn(operations.resume) }
   const tracker = createImportOperationTracker(log)
   const grants = createSourceGrants()
   let release = () => {}
@@ -112,6 +112,7 @@ it('correlates a file and folder before worker acknowledgement, including exact 
   } finally {
     release()
     await service.idle()
+    await journal.close()
     db.close()
     await rm(dir, { recursive: true, force: true })
   }
@@ -120,7 +121,8 @@ it('correlates a file and folder before worker acknowledgement, including exact 
 it('preserves 800 missing timestamps and their first three ordinals when a save fails and the user cancels after restart', { timeout: 30_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), 'whomi-import-failed-trace-'))
   const db = openStore(join(dir, 'test.db'))
-  let log = createOperationDiagnostics(dir, '0.1.11')
+  let fixture = journalFixture(dir)
+  let log = fixture.operations
   let tracker = createImportOperationTracker(log)
   const service = createDataService({ store: db, appDataDirectory: dir, changed: snapshot => tracker.observe(snapshot),
     runner: { summary() { throw new Error('synthetic summary failure') } } })
@@ -146,8 +148,9 @@ it('preserves 800 missing timestamps and their first three ordinals when a save 
     await service.idle()
     expect(await first.invoke(1, 'getImport', [jobId])).toMatchObject({ status: 'failed', rolledBack: true })
     expect((await log.list())[0]).toMatchObject({ id, outcome: 'failed' })
-    await log.close()
-    log = createOperationDiagnostics(dir, '0.1.11')
+    await fixture.journal.close()
+    fixture = journalFixture(dir)
+    log = fixture.operations
     tracker = createImportOperationTracker(log)
     const next = router()
     await next.invoke(1, 'getImport', [jobId])
@@ -157,8 +160,8 @@ it('preserves 800 missing timestamps and their first three ordinals when a save 
       await expect(next.invoke(1, 'cancelImport', [jobId])).rejects.toMatchObject({ code: 'CANCEL_FAILED' })
       expect(await next.invoke(1, 'getImport', [jobId])).toMatchObject({ status: 'failed', failurePhase: 'cancel' })
       expect(await log.list()).toMatchObject([{ id, outcome: 'failed' }])
-      const failed = await log.withFile(id, path => readFile(path, 'utf8'))
-      const receipts = failed.split('\n').filter(row => row.includes('阶段=整批撤回') && row.includes('结果=失败') && row.includes('错误码=CANCEL_FAILED'))
+      const { records } = await fixture.operation(id)
+      const receipts = records.filter(row => row.event === 'op.rollback' && row.data?.result === 'failed' && row.data?.code === 'CANCEL_FAILED')
       expect(receipts).toHaveLength(attempt + 1)
     }
     db.writer.exec('DROP TRIGGER reject_cancel')
@@ -167,17 +170,15 @@ it('preserves 800 missing timestamps and their first three ordinals when a save 
     expect(cancelled).toMatchObject({ status: 'cancelled', operationId: id })
     await tracker.refresh(cancelled.jobId, cancelled.jobCreatedAt, 'success')
     expect(await log.list()).toMatchObject([{ id, outcome: 'failed' }])
-    const text = await log.withFile(id, path => readFile(path, 'utf8'))
-    expect(text).toContain('阶段=异常记录汇总')
-    expect(text).toContain('错误码=UNKNOWN_TIME')
-    expect(text).toContain('数量=800')
-    expect(text).toContain('记录序号=0,1,2')
-    expect(text).toContain('阶段=整批撤回')
-    expect(text).toContain('阶段=刷新')
+    const { records, text } = await fixture.operation(id)
+    expect(records).toContainEqual(expect.objectContaining({ event: 'op.issues', data: expect.objectContaining({
+      code: 'UNKNOWN_TIME', count: 800, ordinals: [0, 1, 2],
+    }) }))
+    expect(records.map(row => row.event)).toEqual(expect.arrayContaining(['op.rollback', 'op.refresh']))
     expect(text).not.toContain('Synthetic Telegram')
   } finally {
     await service.idle()
-    await log.close()
+    await fixture.journal.close()
     db.close()
     await rm(dir, { recursive: true, force: true })
   }
@@ -186,7 +187,8 @@ it('preserves 800 missing timestamps and their first three ordinals when a save 
 it('recovers a persisted import when the worker exits before returning its job ID', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'whomi-import-lost-ack-'))
   const db = openStore(join(dir, 'test.db'))
-  let log = createOperationDiagnostics(dir, '0.1.11')
+  let fixture = journalFixture(dir)
+  let log = fixture.operations
   try {
     const tracker = createImportOperationTracker(log)
     const service = createDataService({ store: db, appDataDirectory: dir, changed: snapshot => tracker.observe(snapshot) })
@@ -206,32 +208,34 @@ it('recovers a persisted import when the worker exits before returning its job I
     await expect(first.invoke(1, 'prepareImport', [await grants.issue(1, [file])])).rejects.toMatchObject({ code: 'IMPORT_BUSY' })
     const rejected = (await log.list()).find(entry => entry.id !== pending.id)!
     expect(rejected.outcome).toBe('failed')
-    expect(await log.withFile(rejected.id, path => readFile(path, 'utf8'))).toContain('错误码=IMPORT_BUSY')
-    await log.close()
+    expect((await fixture.operation(rejected.id)).records).toContainEqual(expect.objectContaining({ event: 'op.end', data: expect.objectContaining({ code: 'IMPORT_BUSY' }) }))
+    await fixture.journal.close()
 
-    log = createOperationDiagnostics(dir, '0.1.11')
+    fixture = journalFixture(dir)
+    log = fixture.operations
     const restarted = createDataService({ store: db, appDataDirectory: dir })
     const next = createDesktopRouter({ grants, imports: createImportOperationTracker(log), request: createDataDispatcher(db, restarted) })
     const jobId = await next.invoke(1, 'getInterruptedImport', [])
     expect(await next.invoke(1, 'getImport', [jobId])).toMatchObject({ operationId: pending.id, status: 'failed' })
     const interrupted = (await log.list()).find(entry => entry.id === pending.id)
     expect(interrupted?.outcome).toBe('interrupted')
-    const document = await log.withFile(pending.id, path => readFile(path, 'utf8'))
-    expect(document.split('\n')).toEqual(expect.arrayContaining([
-      expect.stringContaining('阶段=准备  结果=尚未确认返回'),
-      expect.stringContaining('阶段=恢复  结果=中断'),
-      expect.stringContaining('错误码=INTERRUPTED'),
+    const operationRows = async () => (await fixture.operation(pending.id)).records.filter(row => row.opId === pending.id)
+    const document = await operationRows()
+    expect(document).toEqual(expect.arrayContaining([
+      expect.objectContaining({ event: 'op.prepare', data: expect.objectContaining({ result: 'unknown' }) }),
+      expect.objectContaining({ event: 'op.recovery', data: expect.objectContaining({ result: 'interrupted', code: 'INTERRUPTED' }) }),
     ]))
     for (let launch = 0; launch < 2; launch++) {
-      await log.close()
-      log = createOperationDiagnostics(dir, '0.1.11')
+      await fixture.journal.close()
+      fixture = journalFixture(dir)
+      log = fixture.operations
       const reader = createDesktopRouter({ grants, imports: createImportOperationTracker(log), request: createDataDispatcher(db, restarted) })
       await reader.invoke(1, 'getImport', [jobId])
       expect((await log.list()).find(entry => entry.id === pending.id)?.endedAt).toBe(interrupted?.endedAt)
-      expect(await log.withFile(pending.id, path => readFile(path, 'utf8'))).toBe(document)
+      expect(await operationRows()).toEqual(document)
     }
   } finally {
-    await log.close()
+    await fixture.journal.close()
     db.close()
     await rm(dir, { recursive: true, force: true })
   }

@@ -3,14 +3,17 @@ import { schema, schemaVersion, selfOptOutSchema, importStateSchema, messageKind
 import { aiSchema, insightSchema } from '../ai/schema'
 import { migrateAiThreads } from '../ai/thread-migration'
 import { hasWechatRecallMarker } from '../parsers/wechat-recall'
-export function migrateStore(store: Pick<Store, 'writer'>): void {
+import { captureFailure, type LogSink } from '../../../src/shared/log-emitter'
+export function migrateStore(store: Pick<Store, 'writer'>, log?: LogSink): void {
   const db = store.writer
   const version = db.pragma('user_version', { simple: true }) as bigint
-  if (version > BigInt(schemaVersion)) throw new Error('请升级应用后打开资料库。')
   if (version === BigInt(schemaVersion)) return
-  // 重建被其他表引用的数据表时，事务提交前统一检查外键。
-  db.pragma('foreign_keys = OFF')
+  const data = { fromVersion: Number(version), toVersion: schemaVersion }
+  log?.({ sub: 'db', event: 'db.migration.start', data })
   try {
+    if (version > BigInt(schemaVersion)) throw new Error('请升级应用后打开资料库。')
+    // 重建被其他表引用的数据表时，事务提交前统一检查外键。
+    db.pragma('foreign_keys = OFF')
     db.transaction(() => {
       if (version < 1n) db.exec(schema)
       if (version < 2n) db.exec(selfOptOutSchema)
@@ -86,8 +89,14 @@ export function migrateStore(store: Pick<Store, 'writer'>): void {
         created_at_ms INTEGER NOT NULL,
         PRIMARY KEY(task_id, segment_index)
       ) STRICT;`)
-      if ((db.pragma('foreign_key_check') as unknown[]).length) throw new Error('资料库迁移失败，请从备份恢复后重试。')
+      const violations = (db.pragma('foreign_key_check') as unknown[]).length
+      log?.({ sub: 'db', event: 'db.foreign_key_check', lvl: violations ? 'ERROR' : 'INFO', data: { violations } })
+      if (violations) throw new Error('资料库迁移失败，请从备份恢复后重试。')
       db.pragma(`user_version = ${schemaVersion}`)
     }).immediate()
+  } catch (error) {
+    log?.({ sub: 'db', event: 'db.migration.failed', lvl: 'ERROR', ...captureFailure(error, { origin: 'system', decisionCode: 'MIGRATION_FAILED' }), data })
+    throw error
   } finally { db.pragma('foreign_keys = ON') }
+  log?.({ sub: 'db', event: 'db.migration.end', data })
 }

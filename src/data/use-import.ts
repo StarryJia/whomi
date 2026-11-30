@@ -1,3 +1,5 @@
+import { serializableError } from '../shared/desktop-validation'
+import { UNKNOWN_ERROR_MESSAGE } from '../shared/failure-presentation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DesktopApi, DesktopError, ImportPreview, SourceHandle } from '../shared/desktop-api'
 import { isOperationId } from '../shared/operation-diagnostics'
@@ -25,30 +27,28 @@ export function importFailureNotice(failure: ImportFailure | null, jobId?: strin
   }
 }
 
-const fallbacks: Record<ImportFailurePhase, DesktopError> = {
-  source: { code: 'SOURCE_UNREADABLE', action: '无法读取聊天来源。' },
+const importRules = {
   scan: { code: 'NO_IMPORTABLE_CONVERSATIONS', action: '请核对聊天记录的导出格式。' },
   parse: { code: 'STAGING_FAILED', action: '无法读取聊天记录。请核对导出的聊天文件。' },
-  save: { code: 'COMMIT_FAILED', action: '无法保存聊天记录。请检查本地存储。' },
   confirm: { code: 'SAVE_CONFIRMATION_MISSING', action: '无法确认聊天记录已保存。' },
   statistics: { code: 'STATISTICS_FAILED', action: '消息数、成员数和起止时间未能保存。请查看错误日志。' },
   cancel: { code: 'CANCEL_FAILED', action: '无法撤回本次导入。请再次点击取消导入。' },
-}
+} satisfies Partial<Record<ImportFailurePhase, DesktopError>>
 
 export function getSnapshotFailure(snapshot: ImportSnapshot | null): ImportFailure | null {
   if (!snapshot || snapshot.status === 'cancelled') return null
   const statisticsFailed = snapshot.results.some(result => result.summaryFailed)
   if (snapshot.status === 'completed' && !hasConfirmedImport(snapshot)) {
     const phase = statisticsFailed ? 'statistics' : 'confirm'
-    return { phase, ...fallbacks[phase] }
+    return { phase, ...importRules[phase] }
   }
   if (snapshot.status === 'awaiting_confirmation' && !snapshot.discovery?.entries.length) {
     const issue = currentImportIssue('scan', snapshot.issues) ?? currentImportIssue('scan', snapshot.discovery?.issues ?? [])
-    if (issue && issue.code !== fallbacks.scan.code) return { phase: 'scan', code: issue.code, action: issue.action }
-    return { phase: 'scan', ...fallbacks.scan }
+    if (issue && issue.code !== importRules.scan.code) return { phase: 'scan', ...importError({ code: issue.code, action: issue.action }) }
+    return { phase: 'scan', ...importRules.scan }
   }
   if (snapshot.status === 'awaiting_commit' && !snapshot.candidates.some(candidate => candidate.status === 'staged')) {
-    return { phase: 'parse', ...fallbacks.parse }
+    return { phase: 'parse', ...importRules.parse }
   }
   if (snapshot.status !== 'failed' && snapshot.status !== 'partially_completed') return null
 
@@ -57,19 +57,17 @@ export function getSnapshotFailure(snapshot: ImportSnapshot | null): ImportFailu
   const issue = currentImportIssue(phase, snapshot.issues) ?? (phase === 'scan'
     ? currentImportIssue(phase, snapshot.discovery?.issues ?? [])
     : phase === 'parse' || !snapshot.failurePhase ? currentImportIssue(phase, snapshot.results.flatMap(result => result.issues)) : undefined)
-  if ((phase === 'scan' || phase === 'statistics') && issue?.code === fallbacks[phase].code) return { phase, ...fallbacks[phase] }
-  return { phase, ...(issue ? { code: issue.code, action: issue.action } : fallbacks[phase]) }
+  if ((phase === 'scan' || phase === 'statistics') && issue?.code === importRules[phase].code) return { phase, ...importRules[phase] }
+  if (issue) return { phase, ...importError({ code: issue.code, action: issue.action }) }
+  return { phase, ...(statisticsFailed ? importRules.statistics : importError(undefined)) }
 }
 
 export function importError(value: unknown): DesktopError {
-  if (value && typeof value === 'object' && 'code' in value && 'action' in value &&
-    typeof value.code === 'string' && typeof value.action === 'string') return { code: value.code, action: value.action }
-  return { code: 'OPERATION_FAILED', action: '操作失败，请重试。' }
+  return serializableError(value)
 }
 
 function phaseError(phase: ImportFailurePhase, value: unknown): ImportFailure {
-  const error = importError(value)
-  return { phase, ...(error.code === 'OPERATION_FAILED' ? fallbacks[phase] : error) }
+  return { phase, ...importError(value) }
 }
 
 function remember(id: string | null) {
@@ -237,7 +235,7 @@ export function useImport(api?: DesktopApi, { onSaved, onCancelled, onRefresh }:
         .then(() => undefined, cause => {
           if (report.current?.done === attempt) report.current = null
           const error = importError(cause)
-          return error.code === 'IMPORT_LOG_WRITE_FAILED' ? error.action : '无法写入错误日志。请检查目录写入权限。'
+          return error.action === UNKNOWN_ERROR_MESSAGE ? '无法写入错误日志。' : error.action
         })
       report.current = { key: failureKey, done: attempt }
     }
@@ -358,7 +356,7 @@ export function useImport(api?: DesktopApi, { onSaved, onCancelled, onRefresh }:
       if (valid()) {
         const error = importError(cause)
         setOperationFailure(error.code === 'OPERATION_FAILED'
-          ? { phase: 'source', code: 'PICKER_FAILED', action: '无法打开选择窗口。' }
+          ? { phase: 'source', code: 'PICKER_FAILED', action: error.action }
           : { phase: 'source', ...error })
       }
       return
@@ -426,7 +424,7 @@ export function useImport(api?: DesktopApi, { onSaved, onCancelled, onRefresh }:
         reset()
         return
       }
-      setOperationFailure(requestFailure ?? { phase: 'cancel', ...fallbacks.cancel })
+      setOperationFailure(requestFailure ?? { phase: 'cancel', ...importRules.cancel })
     } catch (cause) {
       if (valid() && !settled()) setOperationFailure(requestFailure ?? phaseError('cancel', cause))
     } finally {

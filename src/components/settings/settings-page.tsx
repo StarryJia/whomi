@@ -36,7 +36,7 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
   const registerGuard = useCallback((next: LeaveGuard | null) => { guard.current = next }, [])
   const load = useCallback(async () => {
     setError('')
-    try { setSnapshot(await api.get()) } catch (cause) { setError(errorText(cause, '设置读取失败，请重试。')) }
+    try { setSnapshot(await api.get()) } catch (cause) { setError(errorText(cause)) }
   }, [api])
   useEffect(() => { void load() }, [load])
   const locked = busy || restartRequired

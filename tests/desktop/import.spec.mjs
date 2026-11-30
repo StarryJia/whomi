@@ -4,6 +4,7 @@ import { mkdtemp, copyFile, cp, writeFile, appendFile, mkdir, readdir, readFile,
 import { tmpdir } from 'node:os'
 import { join, resolve, dirname, basename } from 'node:path'
 import { createHash } from 'node:crypto'
+import { activeJournal, operationSlice } from './fixtures/journal.mjs'
 
 const malicious = '<img src=x onerror="window.importExecuted=true"><script>window.importExecuted=true</script>'
 const fixture = JSON.parse(await readFile('tests/fixtures/import/chatlab/positive.json', 'utf8'))
@@ -234,16 +235,14 @@ test('SIWX import retains unknown records and reports their saved state after re
       })),
     }))
     application = await electron.launch({ args: [resolve('out/main/index.cjs'), '--whomi-runtime-test'], env: { ...process.env, WHOMI_RUNTIME_TEST: directory } })
-    let stderr = ''
-    application.process().stderr.on('data', chunk => { stderr += chunk })
-    const diagnostics = () => stderr.split(/\r?\n/).slice(0, -1)
-      .filter(line => line.startsWith('[导入诊断] '))
-      .map(line => JSON.parse(line.slice('[导入诊断] '.length)))
+    const diagnostics = async () => (await activeJournal(join(directory, 'logs')))
+      .filter(row => row.proc === 'data' && row.sub === 'import' && row.lvl === 'WARN' && row.event === 'import.unknown_types')
+      .map(row => row.data)
     const expectedDiagnostic = {
       format: 'echotrace', unknownCount: 2, otherCount: 0,
       details: [
-        { reason: '缺少应用消息子类型', type: 49, count: 1, firstRecord: 6 },
-        { reason: '导出正文为类型占位', type: 11000, count: 1, firstRecord: 7 },
+        { reason: 'missingApplicationSubtype', type: 49, count: 1, firstRecord: 6 },
+        { reason: 'placeholderBody', type: 11000, count: 1, firstRecord: 7 },
       ],
     }
     const page = await application.firstWindow()
@@ -375,11 +374,12 @@ test('actual import can hide a failure, reopen its log and recover after cancel'
     expect(await page.evaluate(id => window.whomi.getImport(id), jobId)).toMatchObject({ status: 'failed' })
     await expect(failure.getByRole('button')).toHaveCount(2)
     await failure.getByRole('button', { name: '查看错误日志' }).click()
-    await expect.poll(() => application.evaluate(() => globalThis.openedImportLog)).toMatch(/operations.*\.txt$/)
-    const logPath = await application.evaluate(() => globalThis.openedImportLog)
-    const operationText = await readFile(logPath, 'utf8')
-    expect(operationText).toContain('阶段=扫描')
-    expect(operationText).toContain('错误码=NO_IMPORTABLE_CONVERSATIONS')
+    const { operationId } = await page.evaluate(id => window.whomi.getImport(id), jobId)
+    const logPath = join(importApplicationDirectory(directory), 'logs', 'exports', 'operation-' + operationId + '.jsonl')
+    await expect.poll(() => application.evaluate(() => globalThis.openedImportLog)).toBe(logPath)
+    const rows = await operationSlice(logPath, operationId, 'failed')
+    expect(rows.some(row => row.event === 'op.scan')).toBe(true)
+    expect(rows.some(row => row.err?.code === 'NO_IMPORTABLE_CONVERSATIONS' || row.data?.code === 'NO_IMPORTABLE_CONVERSATIONS')).toBe(true)
     await page.screenshot({ path: testInfo.outputPath('06-import-failure.png') })
     expect((await page.evaluate(()=>window.whomi.listConversations({}))).items).toHaveLength(0)
     await failure.getByRole('button', { name: '取消导入' }).click()
@@ -451,11 +451,12 @@ for (const [label, phase, code] of [
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await page.screenshot({ path: testInfo.outputPath(`controlled-${phase}-failure-narrow.png`) })
       await failure.getByRole('button', { name: '查看错误日志' }).click()
-      await expect.poll(() => application.evaluate(() => globalThis.controlledLogPath)).toMatch(/operations.*\.txt$/)
-      const path = await application.evaluate(() => globalThis.controlledLogPath)
-      const operation = await readFile(path, 'utf8')
-      expect(operation).toContain('错误码=' + code)
-      expect(operation).toContain('阶段=整批撤回')
+      const operationId = await page.evaluate(async () => (await window.whomi.getImport(localStorage.getItem('whomi:import-job'))).operationId)
+      const path = join(importApplicationDirectory(directory), 'logs', 'exports', 'operation-' + operationId + '.jsonl')
+      await expect.poll(() => application.evaluate(() => globalThis.controlledLogPath)).toBe(path)
+      const records = await operationSlice(path, operationId, 'failed')
+      expect(records.some(row => row.data?.code === code || row.err?.code === code)).toBe(true)
+      expect(records.some(row => row.event === 'op.rollback')).toBe(true)
       await failure.getByRole('button', { name: '取消导入' }).click()
       await expect(page.getByRole('button', { name: '选择文件', exact: true })).toBeEnabled()
       await expect(page.getByRole('button', { name: '选择文件夹', exact: true })).toBeEnabled()
@@ -768,23 +769,20 @@ test('interrupted selection exposes the original log on restart before entering 
     await expect.poll(opened).toHaveLength(1)
     const [logs] = await opened()
     expect(logs).toBe(join(importApplicationDirectory(directory), 'logs'))
-    const importLogs = join(logs, 'import-errors')
-    const files = await readdir(importLogs)
-    expect(files).toHaveLength(1)
-    const first = join(importLogs, files[0])
-    expect(JSON.parse(await readFile(first, 'utf8'))).toMatchObject({
-      phase: 'parse', code: 'INTERRUPTED', counts: { seen: 4, validRecords: 4, invalidRecords: 0 },
-    })
+    const jobId = await page.evaluate(() => localStorage.getItem('whomi:import-job'))
+    const receipt = async () => (await activeJournal(logs)).filter(r => r.event === 'import.failure' && r.taskId === jobId && r.err?.code === 'INTERRUPTED')
+    await expect.poll(receipt).toHaveLength(1)
+    const [original] = await receipt()
+    expect(original.data).toMatchObject({ phase: 'parse', seen: 4, validRecords: 4, invalidRecords: 0, receiptId: expect.any(String) })
     await button('返回').click()
     await button('导入会话').click()
     await button('查看错误日志').click()
     await expect.poll(opened).toHaveLength(2)
     const [, recoveredFile] = await opened()
-    expect(dirname(recoveredFile)).toBe(join(logs, 'operations'))
-    const recovered = await readFile(recoveredFile, 'utf8')
-    expect(recovered).toContain('错误码=INTERRUPTED')
-    expect(recovered).toContain('结果：中断')
-    expect((await readdir(dirname(first))).filter(name => name.endsWith('.txt'))).toEqual([basename(first)])
+    expect(recoveredFile).toBe(join(logs, 'exports', 'operation-' + original.opId + '.jsonl'))
+    const recovered = await operationSlice(recoveredFile, original.opId, 'interrupted')
+    expect(recovered.filter(row => row.event === 'import.failure' && row.data?.receiptId === original.data.receiptId)).toEqual([original])
+    expect(await receipt()).toHaveLength(1)
     await button('取消导入').click()
     await expect(button('选择文件')).toBeEnabled()
     await expect(notices).toHaveCount(0)

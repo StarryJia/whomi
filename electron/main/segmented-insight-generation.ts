@@ -1,5 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import type { LogValue } from '../../src/shared/logging-contract'
+import { attachFailure, captureFailure, validateFailureEvidence } from '../../src/shared/log-emitter'
 import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
 import type { InsightRuntimeCallbacks } from '../agent/protocol'
 import { estimateFrozenInstructionTokens } from '../agent/instruction-budget'
@@ -13,6 +15,7 @@ import { generatePiInsight, overloadBackoffMs, type InsightReceipt, type PiInsig
 import { adaptiveSegmentThreshold, insightSegmentTokenBudget, planMeasuredSegments, segmentTokenCap, type InsightSegmentPlan } from './insight-segmentation'
 import { estimateTranscriptTokens, formatInsightTranscript, measuredTranscriptBytes, measureInsightMessage } from './insight-transcript'
 import { fittingInsightFragmentEnd } from './insight-reader'
+import { InsightValidationError, logInsightFailure, valueShape } from './insight-diagnostics'
 
 export type SegmentedInsightCheckpoint = Omit<PiInsightCheckpoint, 'version'> & {
   version: 'segmented-insight-v1'
@@ -64,62 +67,109 @@ function evidenceCardLine({ segmentIndex, data }: InsightEvidenceCardRecord) {
 function retainVerbatimExcerpts(card: InsightEvidenceCard, sources: InsightSourceMessage[], originals: InsightSourceMessage[]) {
   const visible = new Map(sources.map(source => [source.id, source.text]))
   const original = new Map(originals.map(source => [source.id, source.text]))
-  let changed = false
+  let removed = 0
   for (const item of [...card.events, ...card.selfSignals]) {
     if (!item.excerpts?.length) continue
     const kept = item.excerpts.filter(({ messageId, text }) => visible.get(messageId)?.includes(text) && original.get(messageId)?.includes(text))
     if (kept.length !== item.excerpts.length) {
+      removed += item.excerpts.length - kept.length
       item.excerpts = kept
-      changed = true
     }
   }
-  return changed
+  return removed
 }
 
 async function restoreCardExcerpts(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
   // 旧卡不可变，续跑只需重查曾含失真摘录的卡片。
   const previous = state.legacyExcerptSegments && new Set(state.legacyExcerptSegments)
   const changed = []
+  let checkedCards = 0, removedExcerpts = 0
   for (const { segmentIndex, data } of cards) {
     if (previous && !previous.has(segmentIndex)) continue
+    checkedCards++
     const ids = [...new Set([...data.events, ...data.selfSignals].flatMap(item => item.excerpts?.map(quote => quote.messageId) ?? []))]
     if (!ids.length) continue
     options.signal.throwIfAborted()
     const { sources, originals } = await options.readSegment(ids)
-    if (retainVerbatimExcerpts(data, sources, originals)) changed.push(segmentIndex)
+    const removed = retainVerbatimExcerpts(data, sources, originals)
+    if (removed) changed.push(segmentIndex)
+    removedExcerpts += removed
   }
-  if (!previous && changed.length) state.checkpoint = null
+  const checkpointReset = Boolean(!previous && changed.length && state.checkpoint)
+  if (checkpointReset) state.checkpoint = null
   state.legacyExcerptSegments = changed
+  if (checkedCards) options.log?.({ sub: 'insight', event: 'insight.excerpts.restored',
+    data: { checkedCards, changedCards: changed.length, removedExcerpts, checkpointReset } })
 }
 
 function checkProgress(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
   const sources = options.snapshot.sources
   const segments = state.segments
-  if (state.taskId !== options.snapshot.taskId || !Array.isArray(segments) || segments.length < 2 || cards.length > segments.length ||
-      ![state.requests, state.input, state.output].every(n => Number.isSafeInteger(n) && n >= 0)) throw invalidCheckpoint()
+  function fail(rule: string, fieldPath: string, expected: LogValue, observed: LogValue, segmentNo?: number): never {
+    const error = new InsightValidationError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。',
+      { site: 'checkProgress', rule, fieldPath, expected, observed })
+    const fragment = state.fragment
+    const next = segments?.[cards.length]
+    logInsightFailure(options.log, 'insight.checkpoint.invalid', error, {
+      ...(segmentNo !== undefined && { segmentNo }),
+      ...(fragment && rule.startsWith('fragment') && {
+        sourceOrdinal: Number.isSafeInteger(next?.startIndex) ? next.startIndex + 1 : null,
+        length: Number.isSafeInteger(fragment.length) ? fragment.length : null,
+        fromOffset: Number.isSafeInteger(fragment.offset) ? fragment.offset : null,
+        nextOffset: Number.isSafeInteger(fragment.offset) ? fragment.offset : null,
+      }) })
+    throw error
+  }
+  if (state.taskId !== options.snapshot.taskId) fail('taskIdMismatch', 'taskId', 'current task', 'different task')
+  if (!Array.isArray(segments) || segments.length < 2) fail('segmentsInvalid', 'segments', 'at least two segments', Array.isArray(segments) ? segments.length : valueShape(segments))
+  if (cards.length > segments.length) fail('cardsExceedSegments', 'cards.length', segments.length, cards.length)
+  for (const key of ['requests', 'input', 'output'] as const) {
+    const n = state[key]
+    if (!Number.isSafeInteger(n) || n < 0) fail('countersInvalid', key, 'nonnegative integer', Number.isFinite(n) ? n : valueShape(n))
+  }
   let cursor = 0
   for (const [index, segment] of segments.entries()) {
-    if (segment.index !== index || segment.startIndex !== cursor || !Number.isSafeInteger(segment.endIndex) ||
+    if (!segment || segment.index !== index || segment.startIndex !== cursor || !Number.isSafeInteger(segment.endIndex) ||
         segment.endIndex < cursor || segment.endIndex >= sources.length || segment.messageCount !== segment.endIndex - cursor + 1 ||
-        sources[cursor].messageId !== segment.startMessageId || sources[segment.endIndex].messageId !== segment.endMessageId) throw invalidCheckpoint()
+        sources[cursor]?.messageId !== segment.startMessageId || sources[segment.endIndex]?.messageId !== segment.endMessageId) {
+      fail('segmentBoundsInvalid', 'segments[' + index + ']', { startIndex: cursor, maxEndIndex: sources.length - 1 }, {
+        startIndex: Number.isSafeInteger(segment?.startIndex) ? segment.startIndex : null,
+        endIndex: Number.isSafeInteger(segment?.endIndex) ? segment.endIndex : null,
+        startIdMatches: sources[cursor]?.messageId === segment?.startMessageId,
+        endIdMatches: sources[segment?.endIndex]?.messageId === segment?.endMessageId,
+      }, index + 1)
+    }
     const saved = cards[index]
     if (saved && (saved.segmentIndex !== index || saved.startMessageId !== segment.startMessageId ||
-        saved.endMessageId !== segment.endMessageId || saved.startTimeMs !== segment.startTimeMs || saved.endTimeMs !== segment.endTimeMs)) throw invalidCheckpoint()
+        saved.endMessageId !== segment.endMessageId || saved.startTimeMs !== segment.startTimeMs || saved.endTimeMs !== segment.endTimeMs)) {
+      fail('cardBoundsMismatch', 'cards[' + index + ']', 'same segment bounds', 'different bounds', index + 1)
+    }
     cursor = segment.endIndex + 1
   }
   const covered = state.coverage?.coveredMessageIds
   const count = cards.length ? segments[cards.length - 1].endIndex + 1 : 0
-  if (cursor !== sources.length || !Array.isArray(covered) || covered.length !== count ||
-      covered.some((id, i) => sources[i].messageId !== id)) throw invalidCheckpoint()
+  if (cursor !== sources.length) fail('segmentBoundsInvalid', 'segments.endIndex', sources.length, cursor)
+  if (!Array.isArray(covered) || covered.length !== count) fail('coveragePrefixLength', 'coverage.coveredMessageIds', count, Array.isArray(covered) ? covered.length : valueShape(covered))
+  const mismatch = covered.findIndex((id, i) => sources[i].messageId !== id)
+  if (mismatch >= 0) fail('coveragePrefixMismatch', 'coverage.coveredMessageIds[' + mismatch + ']', 'source at ordinal', 'different source')
   if (state.fragment) {
     const next = segments[cards.length], { messageId, offset, length } = state.fragment
-    if (next?.messageCount !== 1 || next.startMessageId !== messageId ||
-        !Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset <= 0 || offset >= length) throw invalidCheckpoint()
+    if (next?.messageCount !== 1 || next.startMessageId !== messageId) fail('fragmentSegmentMismatch', 'fragment.messageId', 'next single source', 'different source', cards.length + 1)
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(length) || offset <= 0 || offset >= length) {
+      fail('fragmentOffsetInvalid', 'fragment.offset', 'offset inside source', {
+        nextOffset: Number.isSafeInteger(offset) ? offset : null, length: Number.isSafeInteger(length) ? length : null,
+        sourceOrdinal: next.startIndex + 1,
+      }, cards.length + 1)
+    }
   }
 }
 
+type Extraction = { data: InsightEvidenceCard; receipt: InsightReceipt; fragmentation?: {
+  fragmentCount: number; fromOffset: number; nextOffset: number; length: number
+} }
+
 async function extractCard(options: Options, state: SegmentedInsightCheckpoint, segment: InsightSegmentPlan,
-  sources: InsightSourceMessage[], originals: InsightSourceMessage[], earlierIds: ReadonlySet<string>, header: string) {
+  sources: InsightSourceMessage[], originals: InsightSourceMessage[], earlierIds: ReadonlySet<string>, header: string): Promise<Extraction> {
   const { signal, operation } = options
   const { capacity, protection } = state.workload!
   const model = { ...options.model, maxInputTokens: capacity.maxInputTokens, contextWindow: capacity.contextWindow, maxTokens: capacity.maxTokens }
@@ -159,8 +209,7 @@ async function extractCard(options: Options, state: SegmentedInsightCheckpoint, 
           state.requests++
           await options.save(state, { requestId, usage: { incomplete: true } })
           options.onDiagnostic?.({ ...fields, requestNumber: state.requests, kind: event.kind })
-          operation.event('request', { ...fields, requestNumber: state.requests, kind: event.kind })
-          return
+          return { reqNo: state.requests }
         }
         if (!requestId || requestId !== event.requestId || receipt) throw invalidCheckpoint()
         const usage = event.usage
@@ -171,7 +220,6 @@ async function extractCard(options: Options, state: SegmentedInsightCheckpoint, 
           responseReceived: event.responseReceived, httpStatus: event.httpStatus, code: event.failureCode,
           inputTokens: usage.totalInputTokens ?? usage.inputTokens, outputTokens: usage.outputTokens }
         options.onDiagnostic?.(result)
-        operation.event(event.success ? 'returned' : 'requestFailed', result)
       },
     }
     try {
@@ -181,23 +229,40 @@ async function extractCard(options: Options, state: SegmentedInsightCheckpoint, 
         systemPrompt, prompt: correction ? prompt + '\n\n[修正要求]\n' + correction : prompt }, callbacks)
       signal.throwIfAborted()
       if (!receipt) throw invalidCheckpoint()
-      if (result.stopReason === 'length') throw insightRequestError('MODEL_OUTPUT_LIMIT')
+      if (result.stopReason === 'length') {
+        const error = insightRequestError('MODEL_OUTPUT_LIMIT')
+        throw validateFailureEvidence(result) ? attachFailure(error, { failureId: result.failureId, err: result.err, providerDetail: result.providerDetail }) : error
+      }
       const data = parseInsightEvidenceCard(result.text, segment.index, sources, earlierIds, protect, originals)
       return { data, receipt }
     } catch (error) {
+      if (error instanceof InsightValidationError) error.atAttempt(Boolean(correction), segment.index + 1)
       // 无效回稿和暂停仍可能产生费用，但不能推进这段原文的覆盖。
-      if (receipt) await options.save(state, receipt)
+      const evidence = logInsightFailure(options.log, 'insight.segment.failed', error, { segmentNo: segment.index + 1, reqNo: state.requests })
+      if (receipt) {
+        try { await options.save(state, receipt) }
+        catch (secondary) {
+          logInsightFailure(options.log, 'persist.failed', secondary, { target: 'segmentReceipt', segmentNo: segment.index + 1 }, evidence)
+          throw error
+        }
+      }
       signal.throwIfAborted()
       const cause = error as { code?: string; retryable?: boolean } | null
       if (error instanceof BoundaryError && !correction && ['INVALID_INSIGHT_OUTPUT', 'INVALID_EVIDENCE'].includes(error.code)) {
+        options.log?.({ sub: 'insight', event: 'insight.decision', failureId: evidence,
+          data: { site: 'segmentValidation', action: 'correct', segmentNo: segment.index + 1 } })
         correction = '请修正并重新提交完整的本段证据卡。' + error.action
-        operation.event('retry', { ...fields, requestNumber: state.requests, code: error.code }, { retry: true })
+        operation.event('retry', { ...fields, requestNumber: state.requests, code: error.code })
         continue
       }
-      if (cause?.retryable === false || (cause?.code !== 'INSIGHT_PROVIDER_OVERLOADED' && cause?.code !== 'INSIGHT_SERVICE_UNAVAILABLE')) throw error
+      if (cause?.retryable === false || (cause?.code !== 'INSIGHT_PROVIDER_OVERLOADED' && cause?.code !== 'INSIGHT_SERVICE_UNAVAILABLE')) {
+        options.log?.({ sub: 'insight', event: 'insight.decision', failureId: evidence,
+          data: { site: 'segmentValidation', action: 'terminate', segmentNo: segment.index + 1, alreadyCorrected: Boolean(correction) } })
+        throw error
+      }
       const delay = overloadBackoffMs[retries]
       if (delay === undefined) throw error
-      operation.event('retry', { ...fields, attempt: ++retries, requestNumber: state.requests, code: cause.code }, { retry: true })
+      operation.event('retry', { ...fields, attempt: ++retries, requestNumber: state.requests, code: cause.code })
       await wait(delay, undefined, { signal })
     }
   }
@@ -207,16 +272,28 @@ async function extractMessageFragments(options: Options, state: SegmentedInsight
   source: InsightSourceMessage, original: InsightSourceMessage, earlierIds: ReadonlySet<string>, header: string, budget: number) {
   const length = source.text.length
   let start = state.fragment?.offset ?? 0
+  const fromOffset = start
+  let fragmentCount = 0
   let data = state.fragment?.data
+  function rejectFragment(rule: string, code: string, action: string, nextOffset: number): never {
+    const error = new InsightValidationError(code, action, { site: 'extractMessageFragments', rule, fieldPath: 'fragment.offset',
+      expected: 'complete advancing fragment', observed: nextOffset })
+    logInsightFailure(options.log, 'insight.fragment.failed', error, { segmentNo: segment.index + 1,
+      sourceOrdinal: segment.startIndex + 1, length, fromOffset: start, nextOffset, budget })
+    throw error
+  }
   if (state.fragment) {
     if (state.fragment.length !== length || (/^[\uDC00-\uDFFF]/.test(source.text.slice(start, start + 1)) &&
-        /[\uD800-\uDBFF]$/.test(source.text.slice(start - 1, start)))) throw invalidCheckpoint()
+        /[\uD800-\uDBFF]$/.test(source.text.slice(start - 1, start)))) rejectFragment('fragmentOffsetInvalid', 'INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。', start)
     try {
       const prefix = [{ ...source, text: source.text.slice(0, start) }]
       data = parseInsightEvidenceCard(JSON.stringify(data), segment.index, prefix, earlierIds)
       retainVerbatimExcerpts(data, prefix, [original])
     } catch (error) {
-      if (error instanceof BoundaryError) throw invalidCheckpoint()
+      if (error instanceof BoundaryError) {
+        logInsightFailure(options.log, 'insight.fragment.failed', error, { segmentNo: segment.index + 1, sourceOrdinal: segment.startIndex + 1, length, fromOffset, nextOffset: start })
+        throw attachFailure(invalidCheckpoint(), captureFailure(error))
+      }
       throw error
     }
   }
@@ -229,8 +306,9 @@ async function extractMessageFragments(options: Options, state: SegmentedInsight
       const measured = measureInsightMessage(fragment(offset), true)
       return estimateTranscriptTokens(measuredTranscriptBytes([measured], options.snapshot.timezone, true)) <= budget
     })
-    if (end <= start) throw new BoundaryError('MODEL_CONTEXT_LIMIT', '当前模型放不下一段原文，请选择输入容量更大的模型后继续。')
+    if (end <= start) rejectFragment('noFragmentFits', 'MODEL_CONTEXT_LIMIT', '当前模型放不下一段原文，请选择输入容量更大的模型后继续。', end)
     const part = await extractCard(options, state, segment, [fragment(end)], [original], earlierIds, header)
+    fragmentCount++
     // 单条消息的各片段引用同一编号和时段，保留每片独立核实过的证据。
     data = data ? {
       period: data.period,
@@ -242,7 +320,7 @@ async function extractMessageFragments(options: Options, state: SegmentedInsight
     } : part.data
     if (end === length) {
       delete state.fragment
-      return { data, receipt: part.receipt }
+      return { data, receipt: part.receipt, fragmentation: { fragmentCount, fromOffset, nextOffset: end, length } }
     }
     start = end
     state.fragment = { messageId: source.id, offset: end, length, data }
@@ -272,6 +350,9 @@ export async function generateSegmentedInsight(options: Options) {
     delete state.capacityMisses
   }
   signal.throwIfAborted()
+  const { maxInputTokens: inputLimit, contextWindow, maxTokens: outputLimit } = state.workload.capacity
+  options.log?.({ sub: 'insight', event: 'insight.segment.plan', data: { segmentCount: state.segments.length, sourceCount: snapshot.sources.length,
+    coveredCount: state.coverage.coveredMessageIds.length, inputLimit, contextWindow, outputLimit } })
   await options.save(state)
   await refreshTrace()
   const earlierIds = new Set(state.coverage.coveredMessageIds)
@@ -295,13 +376,28 @@ export async function generateSegmentedInsight(options: Options) {
     const outputReserve = Math.min(maxTokens, Math.ceil(remaining / 2))
     const available = Math.min(maxInputTokens - occupied, remaining - outputReserve)
     const budget = Math.min(insightSegmentTokenBudget(maxInputTokens, instructionTokens, estimatedTotalTokens), available)
-    if (budget <= 0) throw new BoundaryError('MODEL_CONTEXT_LIMIT', '当前模型放不下方法和已存证据卡，请选择输入容量更大的模型后继续。')
+    const tokenFacts = { segmentNo: segment.index + 1, estimatedTokens: segment.estimatedTokens, occupiedTokens: occupied,
+      availableTokens: available, outputReserve, budget, contextWindow, inputLimit: maxInputTokens, piRemaining }
+    if (budget <= 0) {
+      const error = new InsightValidationError('MODEL_CONTEXT_LIMIT', '当前模型放不下方法和已存证据卡，请选择输入容量更大的模型后继续。',
+        { site: 'segmentBudget', rule: 'positiveBudget', fieldPath: 'budget', expected: 'positive', observed: budget })
+      logInsightFailure(options.log, 'insight.segment.budget_exhausted', error, tokenFacts)
+      throw error
+    }
     let ids = snapshot.sources.slice(segment.startIndex, segment.endIndex + 1).map(source => source.messageId)
-    const batch = await options.readSegment(ids)
+    let batch: Awaited<ReturnType<Options['readSegment']>>
+    try { batch = await options.readSegment(ids) }
+    catch (error) {
+      logInsightFailure(options.log, 'insight.segment.failed', error, { site: 'readSegment', segmentNo: segment.index + 1, requestedCount: ids.length })
+      throw error
+    }
     let sources = batch.sources
     if (sources.length !== ids.length || sources.some((source, index) => source.id !== ids[index] ||
         source.revision !== snapshot.sources[segment.startIndex + index].revision)) {
-      throw new BoundaryError('INVALID_EVIDENCE', '原文已变化，请重新选择范围开始洞察。')
+      const error = new InsightValidationError('INVALID_EVIDENCE', '原文已变化，请重新选择范围开始洞察。',
+        { site: 'readSegment', rule: 'sourceChanged', fieldPath: 'sources', expected: ids.length, observed: sources.length })
+      logInsightFailure(options.log, 'insight.segment.failed', error, { segmentNo: segment.index + 1 })
+      throw error
     }
     // 换用小窗口模型或旧卡超出预留时，仅拆分未送阅的时段，保留旧卡与修订指向的编号。
     const measured = sources.map(source => measureInsightMessage(source, true))
@@ -310,6 +406,8 @@ export async function generateSegmentedInsight(options: Options) {
       const split = planMeasuredSegments(measured, snapshot.timezone, budget, estimatedTotalTokens, true).map(plan => ({ ...plan,
         index: segment.index + plan.index, startIndex: segment.startIndex + plan.startIndex, endIndex: segment.startIndex + plan.endIndex }))
       const suffix = state.segments.slice(segment.index + 1).map(plan => ({ ...plan, index: plan.index + split.length - 1 }))
+      options.log?.({ sub: 'insight', event: 'insight.segment.resplit', data: { ...tokenFacts, measuredTokens: requestTokens,
+        oldCount: state.segments.length, newCount: state.segments.length + split.length - 1, splitCount: split.length } })
       state.segments = [...state.segments.slice(0, segment.index), ...split, ...suffix]
       segment = split[0]
       ids = ids.slice(0, segment.messageCount)
@@ -318,18 +416,20 @@ export async function generateSegmentedInsight(options: Options) {
     }
     // 单条消息及其片段已有完整卡片前缀，按实际剩余容量取原文，避免过小片段产生过多证据。
     const needsFragment = segment.messageCount === 1 && (state.fragment || requestTokens > available)
-    const { data, receipt } = needsFragment
+    const extraction = needsFragment
       ? await extractMessageFragments(options, state, segment, sources[0], batch.originals[0], earlierIds, header, Math.min(available, segmentTokenCap(estimatedTotalTokens)))
       : await extractCard(options, state, segment, sources, batch.originals, earlierIds, header)
+    const { data, receipt } = extraction
     const { index: segmentIndex, startMessageId, endMessageId, startTimeMs, endTimeMs } = segment
     const card = { segmentIndex, startMessageId, endMessageId, startTimeMs, endTimeMs, data }
     state.coverage = { coveredMessageIds: [...state.coverage.coveredMessageIds, ...ids], partial: {} }
     await options.save(state, receipt, card)
     cards.push(card)
+    options.log?.({ sub: 'insight', event: 'insight.segment.committed', reqNo: state.requests, data: { segmentNo: segment.index + 1,
+      segmentCount: state.segments.length, messageCount: ids.length, coveredCount: state.coverage.coveredMessageIds.length,
+      ...extraction.fragmentation } })
     cardPrefix += evidenceCardLine(card)
     for (const id of ids) earlierIds.add(id)
-    options.operation.event('segment', { phase: 'reading', batch: segmentIndex + 1, totalBatches: state.segments.length,
-      requestNumber: state.requests, readCount: earlierIds.size, messageCount: snapshot.sources.length })
     await refreshTrace()
   }
   signal.throwIfAborted()

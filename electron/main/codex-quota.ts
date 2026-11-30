@@ -4,9 +4,13 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { CodexQuotaAction, CodexQuotaState, CodexQuotaWindow } from '../../src/shared/codex-quota'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
+import type { LogSink } from '../../src/shared/log-emitter'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
 import { encryptedRecord, type AuthVault } from './chatgpt-auth-store'
+import { accountDiagnostics, accountError, authResponseError } from './auth-diagnostics'
 
-type Options = { directory: string; vault: AuthVault; authPath?: string; fetch?: typeof fetch }
+type Options = { directory: string; vault: AuthVault; authPath?: string; fetch?: typeof fetch; log?: LogSink }
 type Binding = { owner: string; identity: string } | null
 type RecordValue = Record<string, unknown>
 const record = (value: unknown): RecordValue => value && typeof value === 'object' && !Array.isArray(value) ? value as RecordValue : {}
@@ -18,7 +22,7 @@ const maximumBytes = 128 * 1024
 
 function claims(token: unknown) {
   if (typeof token !== 'string' || token.length > 32768) return {}
-  try { return record(JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))) } catch { return {} }
+  try { return record(parsePrivateJson(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))) } catch { return {} }
 }
 
 async function readJson(response: Response) {
@@ -33,7 +37,7 @@ async function readJson(response: Response) {
       if (size > maximumBytes) throw invalid()
       chunks.push(value)
     }
-    try { return record(JSON.parse(Buffer.concat(chunks).toString('utf8'))) } catch { throw invalid() }
+    try { return record(parsePrivateJson(Buffer.concat(chunks).toString('utf8'))) } catch (error) { throw accountError(invalid(), error) }
   } finally { await reader.cancel().catch(() => {}); reader.releaseLock() }
 }
 
@@ -50,6 +54,7 @@ function windows(value: unknown): CodexQuotaWindow[] {
 }
 
 export function createCodexQuota(options: Options) {
+  const diagnostics = accountDiagnostics('openai-codex', options.log, 'quota')
   const authPath = resolve(options.authPath ?? join(process.env.CODEX_HOME || join(homedir(), '.codex'), 'auth.json'))
   const request = options.fetch ?? fetch
   const binding = encryptedRecord<Binding>(options.directory, options.vault, 'whomi-codex-quota', () => null, value => {
@@ -70,9 +75,12 @@ export function createCodexQuota(options: Options) {
         const buffer = Buffer.alloc(maximumBytes + 1)
         const { bytesRead } = await file.read(buffer, 0, buffer.length, 0)
         if (bytesRead > maximumBytes) return undefined
-        data = record(JSON.parse(buffer.subarray(0, bytesRead).toString('utf8')))
+        data = record(parsePrivateJson(buffer.subarray(0, bytesRead).toString('utf8')))
       } finally { await file.close() }
-    } catch { return undefined }
+    } catch (error) {
+      diagnostics.failed('source', error, invalid(), [authPath])
+      return undefined
+    }
     if ((data.auth_mode && data.auth_mode !== 'chatgpt') || (!data.auth_mode && data.OPENAI_API_KEY)) return undefined
     const tokens = record(data.tokens), access = text(tokens.access_token, 32768), id = claims(tokens.id_token), accessClaims = claims(access)
     const auth = record(id['https://api.openai.com/auth']), accessAuth = record(accessClaims['https://api.openai.com/auth'])
@@ -100,9 +108,10 @@ export function createCodexQuota(options: Options) {
         headers: { Authorization: 'Bearer ' + before.access, 'ChatGPT-Account-ID': before.workspace, Accept: 'application/json', 'User-Agent': 'Whomi' },
         redirect: 'error', signal: controller.signal
       })
-      if (response.status === 401 || response.status === 403) { await response.body?.cancel(); return unavailable('login-required') }
-      if (response.status === 429 || response.status >= 500) { await response.body?.cancel(); throw new BoundaryError('CODEX_QUOTA_NETWORK', '读取额度失败，请稍后刷新。') }
-      if (!response.ok || response.redirected) { await response.body?.cancel(); throw invalid() }
+      if (!response.ok || response.redirected) {
+        const mapped = response.status === 429 || response.status >= 500 ? new BoundaryError('CODEX_QUOTA_NETWORK', '读取额度失败，请稍后刷新。') : invalid()
+        throw await authResponseError(mapped, response, [before.access, before.user, before.workspace, before.email, authPath])
+      }
       const data = await readJson(response)
       if (!Object.hasOwn(data, 'rate_limit')) throw invalid()
       if ((data.account_id != null && data.account_id !== before.workspace) || (data.user_id != null && data.user_id !== before.user)) throw invalid()
@@ -115,12 +124,16 @@ export function createCodexQuota(options: Options) {
       return { state: 'ready', source: { email: before.email, workspaceId: before.workspace, authFile: authPath }, planType: text(data.plan_type, 64) ?? null, windows: remaining, updatedAt: Date.now() }
     } catch (error) {
       if (closed || version !== generation) return disconnected()
+      const failure = diagnostics.failed('request', error, error instanceof BoundaryError ? error : new BoundaryError('CODEX_QUOTA_NETWORK', '读取额度失败，请检查网络后重试。'),
+        [before.access, before.workspace, before.user, before.email, authPath])
       const after = await source()
       if (closed || version !== generation) return disconnected()
       if (!after) return unavailable('login-required')
       if (after.unsupported || before.identity !== after.identity) return unavailable('source-changed')
-      if (error instanceof BoundaryError) throw error
-      throw new BoundaryError('CODEX_QUOTA_NETWORK', '读取额度失败，请检查网络后重试。')
+      if (failure.err.httpStatus === 401 || failure.err.httpStatus === 403) {
+        return { state: 'unavailable', reason: 'login-required', detail: presentDiagnosticFailure(failure) }
+      }
+      throw failure
     } finally { clearTimeout(timeout) }
   }
 
@@ -130,13 +143,18 @@ export function createCodexQuota(options: Options) {
     if (action === 'disconnect') {
       generation++; pending?.controller.abort(); pending = undefined
       if (binding.read()?.owner === owner) binding.save(null)
+      diagnostics.end('disconnect', { state: 'disconnected' })
       return Promise.resolve(disconnected())
     }
     if (action === 'read' && binding.read()?.owner !== owner) return Promise.resolve(disconnected())
     if (pending?.owner === owner && pending.action === action) return pending.promise
     generation++; pending?.controller.abort()
     const version = generation, controller = new AbortController()
-    const promise = query(owner, action, controller, version).finally(() => { if (pending?.promise === promise) pending = undefined })
+    const promise = query(owner, action, controller, version).then(result => {
+      diagnostics.end('request', { action, state: result.state, ...(result.state === 'unavailable' && { reason: result.reason }),
+        ...(result.state === 'ready' && { windowCount: result.windows.length }) })
+      return result
+    }).finally(() => { if (pending?.promise === promise) pending = undefined })
     pending = { owner, action, controller, promise }
     return promise
   }

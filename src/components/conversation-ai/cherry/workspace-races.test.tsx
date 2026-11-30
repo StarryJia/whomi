@@ -85,7 +85,7 @@ it('preserves the saved partial answer if the backend rejects a retry before acc
   const user = userEvent.setup(), adapter = base()
   adapter.restoreThread = async () => [{ id: 'turn-1', requestId: 'original', prompt: '先前的提问', modelId: 'm1',
     referenceIds: [], eventSequence: 3, text: '已保存的半段回答', state: 'stopped' }]
-  adapter.respond = vi.fn(async () => { throw new Error('模型已更改，请重新提问。') })
+  adapter.respond = vi.fn().mockRejectedValue({ code: 'MODEL_CHANGED', action: '模型已更改，请重新提问。' })
   mount(adapter, 'review-retry-rejected')
   await open(user)
   await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('已保存的半段回答'))

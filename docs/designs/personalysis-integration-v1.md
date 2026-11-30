@@ -128,7 +128,7 @@ Whomi 开发位于 `D:\CodexData\worktrees\issue-49-evaluation-design\whomi` 的
    - `electron/main/insight-evidence-card.ts` 保持原 JSON 结构与 SQLite 第 18 版表结构完全兼容，保守去除「记录未说明」等占位文本、跳过无信号寒暄、消除 `events` 与 `selfSignals` 复述并聚焦跨期未决问题（每段宜不超过 3 条）。
    - `electron/main/insight-segmentation.ts` 保留常规会话 24,000 词元分段上限；总词元超过 12 段阈值（288,000 词元）且模型输入容量允许时平滑提升至最高 36,000 词元，运行时保留已规划段长并在模型容量收紧时继续安全拆分。
 3. **50,000 条消息上限、先进先出（FIFO）洞察排队与排队不计时（`7c053c1`）**：
-   - `src/shared/conversation-insights.ts`、`electron/data/ai/repository.ts` 与 `electron/main/app-error-logs.ts` 引入 `MAX_INSIGHT_MESSAGES = 50_000` 与错误码 `INSIGHT_SCOPE_TOO_LARGE`：`previewInsightScope` 保持返回真实可分析条数，`prepareAnalysis` 与 `confirmAnalysis` 双重拒绝超限新洞察；存量已创建任务不受影响。前端范围组件在超限时展示唯一一处内联提示，跳过 `prepareAnalysis` 并禁用「开始洞察」。
+   - `src/shared/conversation-insights.ts` 与 `electron/data/ai/repository.ts` 引入 `MAX_INSIGHT_MESSAGES = 50_000` 与错误码 `INSIGHT_SCOPE_TOO_LARGE`：`previewInsightScope` 保持返回真实可分析条数，`prepareAnalysis` 与 `confirmAnalysis` 双重拒绝超限新洞察；存量已创建任务不受影响。前端范围组件在超限时展示唯一一处内联提示，跳过 `prepareAnalysis` 并禁用「开始洞察」。
    - `electron/main/ai-service.ts` 与 `electron/main/ai-router.ts` 实现任务级严格先进先出（FIFO）洞察运行槽位，同一时刻仅 1 项洞察处于 `running`；其余已确认或续跑的洞察保持 `queued` 状态并立即通知所属窗口，排队期间不进入运行态、不采样、不启动运行计时器（排队等待不计入 `elapsedMs`）；暂停、删除或停用模型时可单独移除排队任务而不干扰正在运行的洞察，交互式对话与模型连接检测仍按高优先级在请求间隙插队。
    - 前端浮窗（`workspace.tsx`）与洞察列表（`insights-library.tsx`、`insight-task.tsx`、`analysis-panel.css`）区分「排队中」与「生成中」，排队期间支持暂停且「已运行时间」保持静止。
 

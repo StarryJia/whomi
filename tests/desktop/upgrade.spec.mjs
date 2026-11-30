@@ -3,6 +3,7 @@ import { createServer } from 'node:http'
 import { mkdtemp, mkdir, writeFile, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { activeJournal } from './fixtures/journal.mjs'
 
 test('existing data and encrypted models survive the packaged upgrade and subsequent restart', async () => {
   test.skip(!process.env.WHOMI_OLD_EXECUTABLE || !process.env.WHOMI_PACKAGED_EXECUTABLE, '需要提供旧版与新版安装包中的可执行程序。')
@@ -44,7 +45,8 @@ test('existing data and encrypted models survive the packaged upgrade and subseq
     let page = await app.firstWindow()
     await expect(page.locator('main')).toBeVisible()
     const oldInfo = await app.evaluate(({ app }) => ({ version: app.getVersion(), name: app.getName() }))
-    expect(['0.1.2', '0.1.3', '0.1.4', '0.1.5', '0.1.6', '0.1.7', '0.1.8']).toContain(oldInfo.version)
+    expect(oldInfo.version).toMatch(/^\d+\.\d+\.\d+$/)
+    expect(oldInfo.version.localeCompare(version, 'en', { numeric: true })).toBeLessThan(0)
     await app.evaluate(async () => globalThis.__whomiRuntimeProbe.request('probe.seed', null))
     const model = await page.evaluate(async baseUrl => {
       if (window.whomi.settings) {
@@ -61,7 +63,12 @@ test('existing data and encrypted models survive the packaged upgrade and subseq
     app = await launch(process.env.WHOMI_PACKAGED_EXECUTABLE)
     page = await app.firstWindow()
     await expect(page.locator('main')).toBeVisible()
-    expect(await app.evaluate(({ app }) => ({ version: app.getVersion(), name: app.getName() }))).toEqual({ version, name: oldInfo.name })
+    const runtimeInfo = await app.evaluate(({ app }) => ({ version: app.getVersion(), name: app.getName() }))
+    expect(runtimeInfo).toEqual({ version, name: oldInfo.name })
+    expect(await page.evaluate(() => window.whomi.appVersion)).toBe(runtimeInfo.version)
+    const logs = join(dirname(resolve(process.env.WHOMI_PACKAGED_EXECUTABLE)), 'logs')
+    const firstStart = (await activeJournal(logs)).findLast(row => row.event === 'app.start')
+    expect(firstStart).toMatchObject({ appVersion: runtimeInfo.version, buildId: expect.any(String), data: { packaged: true } })
     expect(await app.evaluate(async () => globalThis.__whomiRuntimeProbe.request('probe.snapshot', null))).toEqual(before)
     const migrated = await page.evaluate(() => window.whomi.settings.get())
     expect(migrated.providers).toHaveLength(1)
@@ -86,6 +93,10 @@ test('existing data and encrypted models survive the packaged upgrade and subseq
     page = await app.firstWindow()
     await expect(page.locator('main')).toBeVisible()
     expect(await page.evaluate(() => window.whomi.settings.get())).toEqual(configured)
+    const secondStart = (await activeJournal(logs)).findLast(row => row.event === 'app.start')
+    expect(secondStart).toMatchObject({ appVersion: runtimeInfo.version, buildId: firstStart.buildId })
+    expect(secondStart.bootId).not.toBe(firstStart.bootId)
+    expect(await page.evaluate(() => window.whomi.appVersion)).toBe(secondStart.appVersion)
     expect(await app.evaluate(async () => globalThis.__whomiRuntimeProbe.request('probe.snapshot', null))).toEqual(before)
     await page.getByRole('button', { name: '设置', exact: true }).click()
     await expect(page.getByLabel('替换密钥', { exact: true })).toHaveValue('')

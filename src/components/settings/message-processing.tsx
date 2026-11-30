@@ -44,7 +44,7 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
     if (saving.current) return
     saving.current = true; setBusy(true); setFailed(null); setCurrent(next)
     try { const result = await api.saveProcessing(next); saved.current = result; setCurrent(result); setSeconds(String(result.mergeSeconds)); onSaved(result) }
-    catch (cause) { setCurrent(saved.current); setSeconds(String(saved.current.mergeSeconds)); setFailed({ target, value: next, message: errorText(cause, '保存失败，请重试。') }) }
+    catch (cause) { setCurrent(saved.current); setSeconds(String(saved.current.mergeSeconds)); setFailed({ target, value: next, message: errorText(cause) }) }
     finally { saving.current = false; setBusy(false) }
   }
   function feedback(target: string) {

@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import { isAbsolute } from 'node:path'
 import type { Store } from './db/open'
 import { createQueries } from './db/queries'
@@ -12,6 +13,8 @@ import { acknowledgeImportDiagnostic, getImportDiagnosticFailure, getInterrupted
 import type { AiRepository } from './ai/repository'
 import type { SettingsRepository } from './settings/repository'
 import { isOperationId } from '../../src/shared/operation-diagnostics'
+import { captureFailure, type LogSink } from '../../src/shared/log-emitter'
+import { ImportFailure, issue } from './import/limits'
 
 const aiStorageArity = {
   listModels: [0, 0], saveModel: [1, 2], modelSecret: [1, 2], listSkills: [0, 0], registerSkill: [1, 1],
@@ -24,6 +27,33 @@ const aiStorageArity = {
 } as const satisfies Record<keyof AiRepository, readonly [number, number]>
 
 const settingsStorageArity = { getPrompts: [0, 0], savePrompt: [2, 2], accountUsage: [2, 2], setAccountConnection: [2, 3], get: [0, 0], providerSecret: [1, 1], saveProvider: [1, 2], removeProvider: [1, 1], saveModel: [1, 2], removeModel: [1, 1], saveProcessing: [1, 1], selectModel: [2, 2], setDebug: [1, 1], claimProcessing: [2, 2] } as const
+
+const requestMethods = new Set(['health', 'storageState', 'unresolvedImportDiagnostics', 'getImportDiagnosticFailure',
+  'acknowledgeImportDiagnostic', 'settingsStorage', 'aiStorage', 'prepareImport', 'getImport', 'getInterruptedImport',
+  'startImport', 'cancelImport', 'previewImport', 'listConversations', 'readMessages', 'locateSource', 'listMembers',
+  'confirmSelf', 'arrangeConversation', 'deleteConversation', 'retrySummary', 'chooseSources'])
+
+export function dataRequestFailure(error: unknown, method: unknown, input: unknown, reqNo: number, opId: string | undefined, log: LogSink) {
+  const native = error !== null && typeof error === 'object' ? error as { code?: unknown; errno?: unknown; errcode?: unknown } : {}
+  const decisionCode = error instanceof BoundaryError || error instanceof ImportFailure ? error.code
+    : native.code === 'INVALID_CURSOR' ? 'INVALID_CURSOR' : 'OPERATION_FAILED'
+  const businessDetail = error instanceof ImportFailure
+    ? (error.code === 'PREVIEW_UNAVAILABLE' ? '请重新选择来源并暂存后预览。' : issue(error.code).action)
+    : decisionCode === 'INVALID_CURSOR' ? '请刷新阅读位置后重试。' : undefined
+  const failure = captureFailure(error, { origin: error instanceof BoundaryError || error instanceof ImportFailure ? 'whomi' : 'system', decisionCode })
+  const numericCode = typeof native.errcode === 'number' ? native.errcode : native.errno
+  if (!failure.err.code && Number.isSafeInteger(numericCode)) failure.err.code = String(numericCode)
+  const invalid = ['INVALID_METHOD', 'INVALID_ARGUMENT', 'INVALID_RESPONSE', 'INVALID_SOURCE'].includes(decisionCode)
+  const name = typeof method === 'string' && requestMethods.has(method) ? method : 'unknown'
+  const storage = name === 'aiStorage' ? aiStorageArity : name === 'settingsStorage' ? settingsStorageArity : undefined
+  const operation = storage && Array.isArray(input) && typeof input[0] === 'string' && Object.hasOwn(storage, input[0]) ? String(input[0]) : undefined
+  log({ lvl: 'ERROR', sub: invalid ? 'ipc' : 'db', event: invalid ? 'ipc.rejected' : 'db.request.failed', reqNo, opId, ...failure,
+    data: { channel: 'data', direction: decisionCode === 'INVALID_RESPONSE' ? 'data.main' : 'main.data', method: name,
+      ...(operation && { operation }), reason: decisionCode === 'INVALID_RESPONSE' ? 'invalidResult' : invalid ? 'invalidRequest' : 'requestFailed',
+      ...(typeof native.errcode === 'number' && Number.isSafeInteger(native.errcode) && { errcode: native.errcode }),
+      ...(typeof native.errno === 'number' && Number.isSafeInteger(native.errno) && { errno: native.errno }) } })
+  return { code: failure.err.code ?? decisionCode, action: presentDiagnosticFailure(error, { businessDetail }), ...failure }
+}
 
 export function createDataDispatcher(store: Store, service: ReturnType<typeof createDataService>, ai?: AiRepository, settings?: SettingsRepository) {
   const queries = createQueries(store), db = store.reader

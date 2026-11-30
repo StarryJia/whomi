@@ -103,7 +103,12 @@ export type InsightBudgetLimit = { name: keyof InsightRunLimits; limit: number }
 
 export class InsightBudgetError extends BoundaryError {
   constructor(readonly budget: InsightBudgetLimit) {
-    super('INSIGHT_BUDGET_EXHAUSTED', '已达到洞察预算。请缩短日期范围后重新生成。')
+    const limits: Record<keyof InsightRunLimits, string> = {
+      maxChecks: '核查项数', maxRoundsPerCheck: '单项核查轮数', maxCalls: '模型调用次数',
+      maxInputTokens: '输入词元数', maxOutputTokens: '输出词元数', maxElapsedMs: '运行时长',
+    }
+    const limit = budget.name === 'maxElapsedMs' ? Math.ceil(budget.limit / 1000) + ' 秒' : String(budget.limit)
+    super('INSIGHT_BUDGET_EXHAUSTED', '本次洞察的' + limits[budget.name] + '已达到上限（' + limit + '）。请缩短日期范围后重新生成。')
   }
 }
 

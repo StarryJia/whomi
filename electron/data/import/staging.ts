@@ -9,6 +9,7 @@ import { createDiscovery, type PrivateEntry } from './discovery'
 import { checkSignal, failureCode, ImportFailure, importLimits, issue } from './limits'
 import { sourceAccess, type SourceAccess } from './source-access'
 import { createSnapshotArea, snapshotEntry, type StagingOwnership } from './snapshot'
+import type { LogSink } from '../../../src/shared/log-emitter'
 
 export type MessageOrigin = { fingerprint: string; sourceConversationKey: string; ordinal: number; parserId: string; parserVersion: string }
 export type StagedMessage = { message: ParsedMessage; candidateId: string; origin: MessageOrigin; siwxCompatibility?: SiwxCompatibility }
@@ -23,11 +24,13 @@ export type StagedImport = {
 }
 export type StagingOptions = {
   appDataDirectory: string
+  log?: LogSink
   access?: Partial<SourceAccess>
   freeBytes?: (path: string) => Promise<bigint>
   parsers?: readonly ParserAdapter[]
   registerArea?: (jobId: string, ownership: StagingOwnership) => void
   onProgress?: (jobId: string, counts: ImportCounts) => void
+  onFailure?: (error: unknown, phase: 'scan' | 'parse', code: string) => void
 }
 const emptyCounts = (): ImportCounts => ({ seen: 0, validRecords: 0, invalidRecords: 0 })
 function candidate(source: PrivateEntry, chat?: ParsedConversation, fingerprint: string | null = null): Candidate {
@@ -39,7 +42,8 @@ function candidate(source: PrivateEntry, chat?: ParsedConversation, fingerprint:
 
 export function createStagingService(options: StagingOptions) {
   const access: SourceAccess = { ...sourceAccess, ...options.access }
-  const discovery = createDiscovery(access, options.parsers), area = createSnapshotArea(options.appDataDirectory)
+  const discovery = createDiscovery(access, options.parsers, (error, code) => options.onFailure?.(error, 'scan', code))
+  const area = createSnapshotArea(options.appDataDirectory)
   const freeBytes = options.freeBytes ?? (async (path: string) => { const info = await statfs(path, { bigint: true }); return info.bavail * info.bsize })
   async function stageInputs(jobId: string, input: Discovery, signal: AbortSignal): Promise<StagedImport> {
     const entries = discovery.resolveDiscovery(input)
@@ -74,8 +78,11 @@ export function createStagingService(options: StagingOptions) {
           options.onProgress?.(jobId,{seen:validRecords+invalidRecords,validRecords,invalidRecords})
           await new Promise<void>(resolve => setImmediate(resolve)); checkSignal(signal)
         }
-        function addIssue(value: ImportIssue) {
-          if (value.severity === 'blocking') blocked = true
+        function addIssue(value: ImportIssue, error?: unknown) {
+          if (value.severity === 'blocking') {
+            blocked = true
+            options.onFailure?.(error ?? new ImportFailure(value.code), 'parse', value.code)
+          }
           if (current) {
             const normalized = { ...value, candidateId: current.candidateId }
             saveIssue.run(current.candidateId, JSON.stringify(normalized))
@@ -94,7 +101,8 @@ export function createStagingService(options: StagingOptions) {
           const snapshot = await snapshotEntry(access, source, join(directory, source.entryId), signal)
           fingerprint = snapshot.fingerprint
           db.prepare('INSERT INTO snapshots VALUES (?,?,?)').run(source.entryId, fingerprint, JSON.stringify(snapshot.files))
-          for await (const event of source.parser.parse({ candidateId: source.entryId, entry: snapshot.entry, allowedFiles: snapshot.allowedFiles, signal })) {
+          for await (const event of source.parser.parse({ candidateId: source.entryId, entry: snapshot.entry, allowedFiles: snapshot.allowedFiles, signal,
+            log: options.log, onFailure: (error, code) => options.onFailure?.(error, 'parse', code) })) {
             checkSignal(signal)
             if (event.type === 'conversation') {
               if (chats.has(event.value.sourceKey)) throw new ImportFailure('DUPLICATE_CONVERSATION_KEY')
@@ -121,7 +129,7 @@ export function createStagingService(options: StagingOptions) {
                 batch.push({ id: target.candidateId, ordinal: message.ordinal, data, compatibility }); batchBytes += stagedBytes; target.counts.validRecords++
               } catch (error) {
                 if (signal.aborted || failureCode(error) === 'DISK_SPACE') throw error
-                addIssue({ ...issue(error instanceof ImportFailure ? error.code : 'INVALID_RECORD', target.candidateId), ordinal: event.value.ordinal })
+                addIssue({ ...issue(error instanceof ImportFailure ? error.code : 'INVALID_RECORD', target.candidateId), ordinal: event.value.ordinal }, error)
               }
             } else if (event.type === 'issue') addIssue(event.value)
             else if (event.type === 'end') {
@@ -137,8 +145,8 @@ export function createStagingService(options: StagingOptions) {
         } catch (error) {
           const code = failureCode(error)
           if (signal.aborted || code === 'CANCELLED') throw new ImportFailure('CANCELLED')
-          if (code === 'DISK_SPACE') throw new ImportFailure('DISK_SPACE')
-          addIssue(issue(code))
+          if (code === 'DISK_SPACE') { options.onFailure?.(error, 'parse', code); throw new ImportFailure(code) }
+          addIssue(issue(code), error)
         }
         if (!local.length) { current = candidate(source, undefined, fingerprint); local.push(current); invalid.set(current.candidateId, new Set()); blocked = true }
         for (const target of local) {
@@ -195,8 +203,9 @@ export function createStagingService(options: StagingOptions) {
       }
       return result
     } catch (error) {
+      if (!signal.aborted) options.onFailure?.(error, 'parse', error instanceof ImportFailure ? error.code : 'STAGING_FAILED')
       if (db?.open) db.close()
-      await area.cleanup(directory)
+      try { await area.cleanup(directory) } catch (cleanupError) { options.onFailure?.(cleanupError, 'parse', 'STAGING_CLEANUP_FAILED') }
       if (signal.aborted) throw new ImportFailure('CANCELLED')
       throw error
     }

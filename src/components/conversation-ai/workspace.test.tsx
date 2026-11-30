@@ -70,12 +70,12 @@ describe('对话与后台分析', () => {
     await user.click(screen.getByRole('button', { name: 'AI 对话' }))
     const panel = screen.getByRole('complementary', { name: 'AI 对话' })
     await chooseDisplayedModel(user, '对话模型', '另一个模型')
-    expect(await within(panel).findByRole('alert')).toHaveTextContent('对话模型保存失败，请重试。')
+    expect(await within(panel).findByRole('alert')).toHaveTextContent('发生未知错误')
     expect(screen.getByRole('combobox', { name: '对话模型' })).toHaveAttribute('title', '原模型')
     expect(screen.getByRole('complementary', { name: 'AI 对话' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '会话洞察' }))
     await chooseDisplayedModel(user, '分析模型', '另一个模型')
-    expect(await within(screen.getByRole('region', { name: '会话洞察状态' })).findByRole('alert')).toHaveTextContent('分析模型保存失败，请重试。')
+    expect(await within(screen.getByRole('region', { name: '会话洞察状态' })).findByRole('alert')).toHaveTextContent('发生未知错误')
     expect(screen.getByRole('combobox', { name: '分析模型' })).toHaveAttribute('title', '选择模型')
     await chooseDisplayedModel(user, '分析模型', '另一个模型')
     expect(screen.getByRole('combobox', { name: '分析模型' })).toHaveAttribute('title', '另一个模型')
@@ -119,12 +119,15 @@ describe('对话与后台分析', () => {
     await user.click(screen.getByRole('button', { name: '取消' }))
     expect(adapter.analyze).not.toHaveBeenCalled()
   })
-  it.each([new Error('请先确认本人身份。'), { code: 'IDENTITY_REQUIRED', action: '请先确认本人身份。' }])('准备失败展示操作指引，不显示确认按钮或调用分析：%j', async error => {
+  it.each([
+    { error: new Error('internal error'), expected: '发生未知错误' },
+    { error: { code: 'SELF_REQUIRED', action: '请先确认本人身份。' }, expected: '请先确认本人身份。' },
+  ])('准备失败显示 $expected，禁止开始洞察', async ({ error, expected }) => {
     const user = userEvent.setup(), adapter = fakeAdapter()
     adapter.prepareAnalysis = vi.fn(async () => { throw error })
     render(<Workspace adapter={adapter} />)
     await user.click(screen.getByRole('button', { name: '会话洞察' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('请先确认本人身份')
+    expect(await screen.findByRole('alert')).toHaveTextContent(expected)
     expect(screen.getByRole('button', { name: '开始洞察' })).toBeDisabled()
     expect(adapter.analyze).not.toHaveBeenCalled()
   })
@@ -153,6 +156,8 @@ describe('对话与后台分析', () => {
     await user.click(screen.getByRole('button', { name: '会话洞察' }))
     expect(screen.getByText('已提交分析 3 / 7 条')).toBeInTheDocument()
     expect(screen.getByRole('status')).toHaveTextContent('生成失败')
+    expect(screen.getByRole('alert')).toHaveTextContent('洞察 #old-task 生成失败')
+    expect(screen.getByText('发生未知错误')).toBeVisible()
     expect(adapter.continueAnalysis).not.toHaveBeenCalled()
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(adapter.continueAnalysis).toHaveBeenCalledWith('old-task', expect.any(AbortSignal), expect.any(Function))
@@ -275,7 +280,7 @@ describe('对话与后台分析', () => {
     render(<Workspace adapter={adapter} />)
     await user.click(screen.getByRole('button', { name: '会话洞察' }))
     await user.click(screen.getByRole('button', { name: '开始洞察' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('生成失败')
+    expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
     vi.mocked(adapter.analyze).mockImplementationOnce(async (_request, { onProgress }) => {
       onProgress({ analyzedMessages: 0, totalMessages: 0 })
       return { taskId: 'saved-task' }

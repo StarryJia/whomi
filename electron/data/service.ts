@@ -8,11 +8,13 @@ import { purgeConversation } from './db/purge'
 import { runImport, type RunnerDependencies, type WriterQueue } from './import/runner'
 import { cleanupImportStaging, recoverImports } from './import/recovery'
 import { getSnapshot, recordImportFailure, saveResult, setJobState } from './import/state'
-import { ImportFailure, issue } from './import/limits'
+import { ImportFailure, issue, logImportFailure } from './import/limits'
+import { attachFailure, type FailureEvidence, type LogSink } from '../../src/shared/log-emitter'
+import type { ImportIssue } from '../../src/shared/conversation-model'
 import { rebuildSummary } from './import/summary'
 import type { ImportPreview, PreviewOptions } from '../../src/shared/desktop-api'
-export type DataServiceOptions = {store:Store;appDataDirectory:string;staging?:Omit<StagingOptions,'appDataDirectory'|'registerArea'>;runner?:Omit<RunnerDependencies,'write'|'changed'>;changed?:(snapshot:ImportSnapshot)=>void}
-type ActiveImport={id:string;operationId?:string;signal:AbortController;discovery?:Discovery;staged?:StagedImport;progress?:ImportSnapshot['progress'];finishedCandidates?:Set<string>;selectedCandidates?:Set<string>}
+export type DataServiceOptions = {store:Store;appDataDirectory:string;log?:LogSink;staging?:Omit<StagingOptions,'appDataDirectory'|'registerArea'>;runner?:Omit<RunnerDependencies,'write'|'changed'|'opId'|'log'>;changed?:(snapshot:ImportSnapshot)=>void}
+type ActiveImport={id:string;operationId?:string;signal:AbortController;discovery?:Discovery;staged?:StagedImport;progress?:ImportSnapshot['progress'];finishedCandidates?:Set<string>;selectedCandidates?:Set<string>;failures?:Map<string,FailureEvidence>}
 export function createDataService(options:DataServiceOptions) {
   const {store}=options
   let queue:Promise<unknown>=Promise.resolve(),task:Promise<unknown>=Promise.resolve(),active:ActiveImport|undefined,lastEvent=0
@@ -27,8 +29,16 @@ export function createDataService(options:DataServiceOptions) {
     queue = next.catch(() => {})
     return next
   }
-  const ready=write(()=>recoverImports(store))
-  const staging=createStagingService({appDataDirectory:options.appDataDirectory,...options.staging,onProgress(jobId,counts) {
+  const ready=write(()=>recoverImports(store,options.log))
+  const staging=createStagingService({appDataDirectory:options.appDataDirectory,...options.staging,
+    log: (event, secrets) => options.log?.({ ...event, opId: active?.operationId, taskId: active?.id }, secrets), onFailure(error, phase, code) {
+    if (active && options.log) {
+      const failures = active.failures ??= new Map<string, FailureEvidence>()
+      const key = phase + ':' + code
+      if (!failures.has(key)) failures.set(key, logImportFailure(options.log, error, phase, code, active.id, active.operationId)!)
+    }
+    options.staging?.onFailure?.(error, phase, code)
+  },onProgress(jobId,counts) {
     metadata(jobId,{discovery:active?.discovery,issues:active?.discovery?.issues ?? [],counts});notify(jobId)
     options.staging?.onProgress?.(jobId,counts)
   },registerArea(jobId,r) {
@@ -70,7 +80,16 @@ export function createDataService(options:DataServiceOptions) {
         await staged.cleanup()
         await write(() => store.writer.prepare('DELETE FROM import_staging_areas WHERE job_id=?').run(BigInt(current.id)))
       } else await write(() => cleanupImportStaging(store, current.id))
-    } catch { /* Registered directories remain available for cancellation and recovery. */ }
+    } catch (error) { logImportFailure(options.log, error, 'cancel', 'STAGING_CLEANUP_FAILED', current.id, current.operationId, 'import.cleanup.failed') }
+  }
+  function persistFailure(current: Pick<ActiveImport, 'id' | 'operationId' | 'failures'>, phase: ImportFailurePhase, code: string, error: unknown, issues: ImportIssue[] = [issue(code)]) {
+    const evidence = current.failures?.get(phase + ':' + code) ?? logImportFailure(options.log, error, phase, code, current.id, current.operationId)
+    try { recordImportFailure(store, current.id, phase, issues, evidence) }
+    catch (persistError) {
+      logImportFailure(options.log, persistError, phase, 'IMPORT_PERSIST_FAILED', current.id, current.operationId, 'import.persist.failed', evidence?.failureId)
+      undurableFailure = { id: current.id, phase, code }
+    }
+    return evidence
   }
   async function prepareImport(grants:readonly GrantedSource[],operationId?:string):Promise<string> {
     await ready
@@ -83,7 +102,8 @@ export function createDataService(options:DataServiceOptions) {
       metadata(id,{discovery:current.discovery,issues:current.discovery.issues})
       const blocking = current.discovery.issues.filter(value => value.severity === 'blocking')
       if (blocking.length || !current.discovery.entries.length) {
-        recordImportFailure(store, id, 'scan', ...(blocking.length ? blocking : [issue('NO_IMPORTABLE_CONVERSATIONS')]))
+        const code = blocking[0]?.code ?? 'NO_IMPORTABLE_CONVERSATIONS'
+        persistFailure(current, 'scan', code, new ImportFailure(code), blocking.length ? blocking : [issue(code)])
         if (active === current) active = undefined
       } else setJobState(store,id,'awaiting_confirmation')
       notify(id)
@@ -94,8 +114,7 @@ export function createDataService(options:DataServiceOptions) {
       if (current.signal.signal.aborted) setJobState(store,current.id,'cancelled')
       else {
         const code = error instanceof ImportFailure ? error.code : 'DISCOVERY_FAILED'
-        try { recordImportFailure(store,current.id,'scan',issue(code)) }
-        catch { undurableFailure = {id:current.id, phase:'scan', code} }
+        persistFailure(current, 'scan', code, error)
       }
       notify(current.id)
       return current.id
@@ -118,15 +137,14 @@ export function createDataService(options:DataServiceOptions) {
           for(const c of staged.candidates) saveResult(store,id,c,c.status)
           const blocking = staged.issues.filter(value => value.severity === 'blocking')
           if (blocking.length || !staged.candidates.length) {
-            recordImportFailure(store, id, 'parse', ...(blocking.length ? blocking : [issue('NO_IMPORTABLE_CONVERSATIONS')]))
+            const code = blocking[0]?.code ?? 'NO_IMPORTABLE_CONVERSATIONS'
+            persistFailure(current, 'parse', code, new ImportFailure(code), blocking.length ? blocking : [issue(code)])
             await cleanup(current)
             if (active === current) active = undefined
           } else setJobState(store,id,'awaiting_commit')
         } catch(error) {
           const code = error instanceof ImportFailure ? error.code : 'STAGING_FAILED'
-          try {
-            if (!current.signal.signal.aborted) recordImportFailure(store,id,'parse',issue(code))
-          } catch { undurableFailure = {id, phase:'parse', code} }
+          if (!current.signal.signal.aborted) persistFailure(current, 'parse', code, error)
           await cleanup(current)
           if (active === current) active = undefined
         }
@@ -146,7 +164,7 @@ export function createDataService(options:DataServiceOptions) {
       task=(async()=> {
         try {
           await runImport(store,current.staged!,plan,current.signal.signal,{
-            ...options.runner,write,
+            ...options.runner,write,log:options.log,opId:current.operationId,
             changed(candidates) {
               for (const candidate of candidates ?? []) finished.add(candidate)
               notify(id)
@@ -182,11 +200,11 @@ export function createDataService(options:DataServiceOptions) {
           await cleanupImportStaging(store,id)
           if (getSnapshot(store,id).status !== 'cancelled') setJobState(store,id,'cancelled')
           if (undurableFailure?.id === id) undurableFailure = undefined
-        } catch {
+        } catch (error) {
           const failure = issue('CANCEL_FAILED')
-          try { recordImportFailure(store,id,'cancel',failure) }
-          catch { undurableFailure = {id, phase:'cancel', code:failure.code} }
-          throw new ImportFailure(failure.code)
+          const evidence = persistFailure(current ?? { id }, 'cancel', failure.code, error)
+          const wrapped = new ImportFailure(failure.code)
+          throw evidence ? attachFailure(wrapped, evidence) : wrapped
         } finally { notify(id) }
       })
     })()

@@ -166,7 +166,7 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
     </div>
     {replacing && !active && <InsightResumeModel task={task} models={models} reloadModels={reloadModels} busy={!!busy}
       onCancel={cancelReplacement} onContinue={replacement => void run(replacement)} />}
-    {(error || (failed && task.error)) && <InsightFailureNotice task={task} actionFailure={error} className="insight-error" />}
+    {(error || failed) && <InsightFailureNotice task={task} actionFailure={error} className="insight-error" />}
   </li>
 }
 

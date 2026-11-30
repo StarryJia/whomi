@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
 import type { AnalysisTask } from '../../shared/ai-contract'
@@ -37,8 +38,8 @@ export function InsightRenameForm({ title, onCancel, onSave, onBusy }: {
     try {
       await onSave(name)
       onCancel()
-    } catch {
-      setError({ text: '保存失败，请重试。' })
+    } catch (cause) {
+      setError({ text: presentDiagnosticFailure(cause) })
     } finally {
       inFlight.current = false
       setSaving(false)

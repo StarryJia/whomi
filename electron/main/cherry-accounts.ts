@@ -3,12 +3,15 @@ import { createHash, randomBytes } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { ChatgptStatus } from '../../src/shared/chatgpt-plan'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import type { LogSink } from '../../src/shared/log-emitter'
+import { parsePrivateJson } from '../../src/shared/log-sanitization'
+import { accountDiagnostics, accountError, authHttpError, authRequestSecrets, authResponseError } from './auth-diagnostics'
 import { accountId, encryptedRecord, type AuthVault } from './chatgpt-auth-store'
 import { openCallback } from './chatgpt-callback'
 import { createOpenAiAuthClient } from './chatgpt-oauth'
 import { cherryAccountRunner, copilotBaseUrl, grokBaseUrl, type CherrySubscription, type RuntimeAccess } from './cherry-accounts-runner'
 
-type Options = {directory:string; vault:AuthVault; clientId?:string; openBrowser:(url:string)=>Promise<void>; fetch?:typeof fetch}
+type Options = {appVersion?: string; directory:string; vault:AuthVault; clientId?:string; openBrowser:(url:string)=>Promise<void>; fetch?:typeof fetch; log?: LogSink}
 type Connection = {clientId:string; subject:string; label:string; access:string; expires:number; refresh?:string}
 type Grant = {subscription:Connection; credential?:RuntimeAccess & {expires:number}}
 type Awaiting = {userCode:string; verificationUrl:string}
@@ -29,6 +32,7 @@ const copilotHosts = new Set([copilotBaseUrl, ...['individual','business','enter
 function field(value: unknown): value is string {return typeof value === 'string' && value.length > 0}
 
 export function createCherryAccount(provider: CherrySubscription, options: Options) {
+  const diagnostics = accountDiagnostics(provider, options.log)
   const isGrok = provider === 'grok-cli'
   const envKey = isGrok ? 'WHOMI_GROK_CLIENT_ID' : 'WHOMI_COPILOT_CLIENT_ID'
   const clientId = (options.clientId ?? process.env[envKey] ?? '').trim()
@@ -39,7 +43,7 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
     return data
   })
   const request=options.fetch ?? fetch
-  const oidc=createOpenAiAuthClient(request,grokIssuer)
+  const oidc=createOpenAiAuthClient(request,grokIssuer, error => diagnostics.failed('revoke', error, error))
   let attempt:AbortController|undefined, displayCode:Awaiting|undefined
   let active=new AbortController(), closed=false
   let cache: (RuntimeAccess & {expires:number}) | undefined
@@ -60,13 +64,17 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
     if (identity(current)!==id) throw new BoundaryError('ACCOUNT_CHANGED','账户已更换，请重新选择模型。')
     return current
   }
-  async function json(url:string,init:RequestInit, signal:AbortSignal) {
-    const response=await request(url,{...init,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)])})
-    if (response.status===401 || response.status===403) throw accessDenied()
-    if (!response.ok) throw connectionError()
-    const data: unknown=await response.json()
-    if (!data || typeof data!=='object' || Array.isArray(data)) throw connectionError()
-    return data as Record<string,unknown>
+  async function json(url:string,init:RequestInit, signal:AbortSignal, known: readonly string[] = []) {
+    const secrets = [...authRequestSecrets(init), ...known]
+    try {
+      const response=await request(url,{...init,redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(30_000)])})
+      if (!response.ok) throw await authResponseError(response.status === 401 || response.status === 403 ? accessDenied() : connectionError(), response, secrets)
+      const data = parsePrivateJson(await response.text())
+      if (!data || typeof data!=='object' || Array.isArray(data)) throw connectionError()
+      return data as Record<string,unknown>
+    } catch (error) {
+      throw accountError(error instanceof BoundaryError ? error : connectionError(), error, secrets)
+    }
   }
   const form=(values:Record<string,string>):RequestInit=>({method:'POST',headers:{Accept:'application/json','User-Agent':'Whomi'},body:new URLSearchParams(values)})
   async function githubGrant(signal:AbortSignal):Promise<Grant> {
@@ -81,10 +89,12 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
     while (Date.now()+interval < expiresAt) {
       await delay(interval,undefined,{signal})
       const result=await json('https://github.com/login/oauth/access_token',form({client_id:clientId,device_code:device.device_code,
-        grant_type:'urn:ietf:params:oauth:grant-type:device_code'}),signal)
+        grant_type:'urn:ietf:params:oauth:grant-type:device_code'}),signal,[device.user_code])
       if (result.error==='authorization_pending') continue
       if (result.error==='slow_down') {interval+=5000;continue}
-      if (!field(result.access_token) || String(result.token_type).toLowerCase()!=='bearer') throw accessDenied()
+      if (!field(result.access_token) || String(result.token_type).toLowerCase()!=='bearer') {
+        throw authHttpError(accessDenied(), 200, result, [device.device_code, device.user_code])
+      }
       const user=await json(githubApi+'/user',{headers:{Authorization:'Bearer '+result.access_token,'User-Agent':'Whomi'}},signal)
       if (!Number.isSafeInteger(user.id) || !field(user.login)) throw again()
       const subscription:Connection={clientId,subject:String(user.id),label:user.login,access:result.access_token,
@@ -96,18 +106,24 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
   async function grokGrant(signal:AbortSignal):Promise<Grant> {
     const endpoints=await oidc.discovery(signal)
     const state=randomBytes(32).toString('base64url'),nonce=randomBytes(32).toString('base64url'),verifier=randomBytes(32).toString('base64url')
+    const secrets = [state, nonce, verifier]
     const callback=await openCallback(state,signal,'/callback',56121)
     try {
       const url=new URL(endpoints.authorization_endpoint)
       url.search=new URLSearchParams({client_id:clientId,redirect_uri:callback.uri,response_type:'code',scope:grokScope,state,nonce,
         code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url')}).toString()
+      secrets.push(url.href, url.searchParams.get('code_challenge')!)
       const [result]=await Promise.all([callback.result,options.openBrowser(url.href)])
+      secrets.push(result.code)
       if (result.clientId && result.clientId!==clientId) throw accessDenied()
       const token=await oidc.exchange(new URLSearchParams({grant_type:'authorization_code',client_id:clientId,code:result.code,
         code_verifier:verifier,redirect_uri:callback.uri}),signal)
+      secrets.push(token.access, token.refresh ?? '', token.id ?? '')
       if (!token.refresh || !token.id || (token.scope!==undefined && !(typeof token.scope==='string' && token.scope.split(' ').includes('grok-cli:access')))) throw accessDenied()
       const user=await oidc.verifyId(token.id,clientId,nonce)
       return {subscription:{clientId,subject:user.subject,label:user.email ?? 'Grok',access:token.access,expires:token.expiresAt,refresh:token.refresh}}
+    } catch (error) {
+      throw accountError(error instanceof BoundaryError ? error : connectionError(), error, secrets)
     } finally {callback.close()}
   }
   function cancel() {attempt?.abort(cancelError()); attempt=undefined; displayCode=undefined}
@@ -126,7 +142,7 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
     } catch(error) {
       if (next.signal.aborted) throw next.signal.reason
       if (error instanceof BoundaryError && !error.code.startsWith('CHATGPT_')) throw error
-      throw new BoundaryError('ACCOUNT_LOGIN','登录失败，请核对应用授权并重试。')
+      throw accountError(new BoundaryError('ACCOUNT_LOGIN','登录失败，请核对应用授权并重试。'), error)
     } finally {clearTimeout(timeout);if (attempt===next) {attempt=undefined;displayCode=undefined}}
   }
   async function copilotCredential(record:Connection,signal:AbortSignal) {
@@ -167,7 +183,7 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
         store.save(null);cache=undefined
       }
       if (error instanceof BoundaryError && !error.code.startsWith('CHATGPT_')) throw error
-      throw new BoundaryError('ACCOUNT_ACCESS','获取账户凭据失败，请重新登录。')
+      throw accountError(new BoundaryError('ACCOUNT_ACCESS','获取账户凭据失败，请重新登录。'), error, [record.access, record.refresh ?? ''])
     }).finally(()=>{if (epoch===generation) acquiring=undefined})
     const result=await acquiring
     requireAccount(id)
@@ -188,7 +204,7 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
       const available = !offered.length && credential.baseUrl === 'https://api.individual.githubcopilot.com'
         ? compatible.filter(item => item.policy?.state === 'enabled') : offered
       return available.map(item => ({...catalogLimits(item.capabilities?.limits ?? {}), id: String(item.id), name: field(item.name) ? String(item.name) : String(item.id)}))
-    } catch(error) {if (error instanceof BoundaryError) throw error;throw connectionError()}
+    } catch(error) {if (error instanceof BoundaryError) throw error;throw accountError(connectionError(), error)}
   }
   function reset() {cancel();generation++;active.abort(cancelError());active=new AbortController();acquiring=undefined;cache=undefined}
   async function signOut() {
@@ -197,9 +213,20 @@ export function createCherryAccount(provider: CherrySubscription, options: Optio
     store.save(null)
     if (isGrok && record?.refresh) {
       try {await oidc.revoke(record.clientId,record.refresh,active.signal)}
-      catch {throw new BoundaryError('ACCOUNT_REVOCATION','本机已退出，可在 xAI 账户中检查应用授权。')}
+      catch (error) { throw accountError(new BoundaryError('ACCOUNT_REVOCATION','本机已退出，可在 xAI 账户中检查应用授权。'), error, [record.access, record.refresh]) }
     }
   }
   function close() {closed=true;reset()}
-  return {getStatus:async()=>status(),signIn,cancel,signOut,close,listModels,access,runner:cherryAccountRunner(provider,access,request)}
+  const observedAccess = async (id: string, signal: AbortSignal) => {
+    try { return await access(id, signal) }
+    catch (error) { throw diagnostics.failed('access', error, error instanceof BoundaryError ? error : connectionError()) }
+  }
+  return { getStatus: async () => {
+    try { return status() } catch (error) { throw diagnostics.failed('status', error, error instanceof BoundaryError ? error : connectionError()) }
+  }, cancel, close,
+    signIn: () => diagnostics.observe('sign_in', signIn, ({ state }) => ({ state })),
+    signOut: () => diagnostics.observe('sign_out', signOut),
+    listModels: (id: string) => diagnostics.observe('list_models', () => listModels(id), models => ({ modelCount: models.length })),
+    access: observedAccess, runner: cherryAccountRunner(provider, observedAccess, request, options.appVersion),
+  }
 }

@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { ChevronDown, ChevronUp, X } from 'lucide-react'
 import type { AiApi } from '../../shared/ai-contract'
@@ -80,7 +81,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
       setCurrent(next); setFragment(target); setAway(false)
     } catch (failure) {
       operation.end('failed', failure)
-      if (active.current === request) setError('原文读取失败，请重试。')
+      if (active.current === request) setError(presentDiagnosticFailure(failure))
     } finally {
       if (active.current === request) track(null)
     }
@@ -164,8 +165,8 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
         page = located.page
       }
       displayReply(previous, page, { kind: 'target', id: targetId }, origin)
-    } catch {
-      if (active.current === request) setError('原消息读取失败，请重试。')
+    } catch (failure) {
+      if (active.current === request) setError(presentDiagnosticFailure(failure))
     } finally {
       if (active.current === request) track(null)
     }
@@ -198,8 +199,8 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
         ...(direction === 'before' ? { beforeCursor: page.beforeCursor } : { afterCursor: page.afterCursor }) }
       const next = { ...previous, page: merged }
       source.current = next; setCurrent(next)
-    } catch {
-      if (active.current === request) setError('原文读取失败，请重试。')
+    } catch (failure) {
+      if (active.current === request) setError(presentDiagnosticFailure(failure))
     } finally {
       if (active.current === request) track(null)
     }

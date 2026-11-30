@@ -106,6 +106,18 @@ test('rejected catalogs cancel response bodies before returning an error', async
   expect(cancelled).toBe(true)
 })
 
+test.each([
+  [async () => { throw new TypeError('internal failure') }, '发生未知错误'],
+  [async () => Response.json({}, { status: 503 }), '模型服务返回 HTTP 503'],
+  [async () => Response.json({ error: { message: '请更换 sample-key' } }, { status: 400 }), '请更换 [redacted]'],
+  [async () => Response.json({ data: [null] }), '模型列表中有无效的模型条目。'],
+  [async () => new Response('invalid private JSON'), '模型服务返回的列表不是有效的 JSON。'],
+] as const)('catalog errors keep the first observed cause %#', async (fetcher, action) => {
+  const { service } = await setup(fetcher)
+  const saved = await service.saveProvider({ ...providerInput, apiKey: 'sample-key' })
+  await expect(service.syncModels(saved.id)).rejects.toMatchObject({ code: 'MODEL_SYNC_FAILED', action })
+})
+
 test('streamed response limits and timeout reject without returning server content or credentials', async () => {
   const { service } = await setup(async () => new Response(new Uint8Array(1048577)))
   const provider = await service.saveProvider(providerInput)

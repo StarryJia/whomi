@@ -1,4 +1,5 @@
 import type { ImportIssue, MessageKind, ParsedConversation, ParsedMember, ParsedMessage, ParsedReply } from '../../../src/shared/conversation-model'
+import type { LogSink } from '../../../src/shared/log-emitter'
 
 /** Internal data for matching earlier SIWX parser output; never part of the stored message. */
 export type SiwxCompatibility = {
@@ -14,6 +15,8 @@ export type ParserInput = {
   entry: string
   allowedFiles: readonly string[]
   signal: AbortSignal
+  log?: LogSink
+  onFailure?: (error: unknown, code: string) => void
   limits?: { maxFileBytes?: number; maxRecordBytes?: number }
 }
 export type ParseEvent =

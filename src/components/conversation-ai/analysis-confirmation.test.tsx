@@ -146,7 +146,8 @@ describe('会话洞察确认与任务用量', () => {
   ] as const)('等待后端确认期间显示$pending，收到进度后才显示生成中', async ({ state, action, pending, previous }) => {
     const user = userEvent.setup()
     const saved: AnalysisTask = { id: '7', conversationId: 'c', modelId: 'm', state,
-      analyzedMessages: 8, totalMessages: 24, skippedMessages: 0, usage: {}, valid: true, eventSequence: 2 }
+      analyzedMessages: 8, totalMessages: 24, skippedMessages: 0, usage: {}, valid: true, eventSequence: 2,
+      ...(state === 'failed' && { error: '发生未知错误', failureOperationId: '29aabf7e-983a-4eb9-8205-68d91dc2d566' }) }
     let rejectResume: (reason: Error) => void = () => {}
     let publish: Parameters<NonNullable<ConversationAiAdapter['continueAnalysis']>>[2] = () => {}
     const continueAnalysis = vi.fn<NonNullable<ConversationAiAdapter['continueAnalysis']>>()
@@ -172,13 +173,41 @@ describe('会话洞察确认与任务用量', () => {
 
     await act(async () => rejectResume(new Error('请重试。')))
     expect(screen.getByRole('status')).toHaveTextContent(previous)
-    expect(await screen.findByRole('alert')).toHaveTextContent('请重试。')
+    expect(await screen.findByRole('alert')).toHaveTextContent('洞察 #7 操作失败')
+    expect(screen.getByText('发生未知错误')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '打开本次操作日志' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: action }))
-    act(() => publish({ task: { ...saved, state: 'running', eventSequence: 3 }, analyzedMessages: 8, totalMessages: 24 }))
+    act(() => publish({ task: { ...saved, state: 'running', eventSequence: 3, error: undefined, failureOperationId: undefined }, analyzedMessages: 8, totalMessages: 24 }))
     expect(screen.getByRole('status')).toHaveTextContent('生成中')
     expect(screen.getByRole('button', { name: '暂停生成' })).toBeEnabled()
     expect(continueAnalysis.mock.calls.map(([id]) => id)).toEqual(['7', '7'])
     expect(adapter.analyze).not.toHaveBeenCalled()
+  })
+
+  it('重试受理后生成失败，展示本次生成原因、时间和日志', async () => {
+    const user = userEvent.setup()
+    const paused: AnalysisTask = { id: '17', conversationId: 'c', modelId: 'm', state: 'stopped',
+      valid: true, usage: {}, eventSequence: 2, totalMessages: 24, analyzedMessages: 8, skippedMessages: 0 }
+    const failureAtMs = Date.UTC(2026, 10, 23, 12, 1)
+    const adapter: ConversationAiAdapter = {
+      models: [{ id: 'm', label: '本机模型' }], skills: [], respond: vi.fn(), analyze: vi.fn(),
+      watchAnalysis: async (_id, update) => update(paused),
+      continueAnalysis: async (_id, _signal, update) => {
+        update({ analyzedMessages: 8, totalMessages: 24, task: { ...paused, state: 'running', eventSequence: 3 } })
+        throw { code: 'INSIGHT_NO_PROGRESS', action: '未读到更多原文，请缩小范围。', failureAtMs,
+          operationId: '29aabf7e-983a-4eb9-8205-68d91dc2d566' }
+      },
+    }
+    render(<ConversationWorkspace conversationId="c" title="测试" references={[]}
+      onClearReferences={() => {}} onJumpReference={() => {}} adapter={adapter}>
+      {({ analysisControl }) => analysisControl}
+    </ConversationWorkspace>)
+    await user.click(screen.getByRole('button', { name: '会话洞察' }))
+    await user.click(screen.getByRole('button', { name: '继续洞察' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('洞察 #17 生成失败')
+    expect(screen.getByText('未读到更多原文，请缩小范围。')).toBeVisible()
+    expect(screen.getByRole('time')).toHaveAttribute('datetime', new Date(failureAtMs).toISOString())
+    expect(screen.getByRole('button', { name: '打开本次操作日志' })).toBeVisible()
   })
 
   it.each([
@@ -222,7 +251,7 @@ describe('会话洞察确认与任务用量', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: '开始洞察' })).toBeEnabled())
     await user.click(screen.getByRole('button', { name: '开始洞察' }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('请重新准备分析。')
+    expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
     expect(screen.getByRole('status')).toHaveTextContent('生成失败')
     expect(screen.getByText(/2026.10.01.*2026.10.31/)).toBeVisible()
     expect(entry).toHaveAccessibleDescription('生成失败')
@@ -242,7 +271,7 @@ describe('会话洞察确认与任务用量', () => {
     await user.click(screen.getByRole('button', { name: '取消' }))
     await user.click(entry)
     expect(screen.getByRole('status')).toHaveTextContent('生成失败')
-    expect(screen.getByRole('alert')).toHaveTextContent('请重新准备分析。')
+    expect(screen.getByRole('alert')).toHaveTextContent('发生未知错误')
     expect(adapter.analyze).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole('button', { name: '重试生成' }))
@@ -280,7 +309,8 @@ describe('会话洞察确认与任务用量', () => {
     </ConversationWorkspace>)
     await user.click(screen.getByRole('button', { name: '会话洞察' }))
     await user.click(screen.getByRole('button', { name: '继续洞察' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('请恢复原消息处理设置或重新生成。')
+    expect(await screen.findByRole('alert')).toHaveTextContent('洞察 #saved 操作失败')
+    expect(screen.getByText('请恢复原消息处理设置或重新生成。')).toBeVisible()
     expect(screen.getByText('已提交分析 8 / 24 条')).toBeVisible()
     expect(screen.queryByRole('button', { name: '继续洞察' })).toBeNull()
     await user.click(screen.getByRole('button', { name: '再次洞察' }))

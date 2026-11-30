@@ -1,3 +1,4 @@
+import { observeSubscription } from './subscription-request'
 import { acceptedThinking, reasoningCapabilities } from '../agent/reasoning-capabilities'
 import { isProviderTimeout, modelTimeout } from '../agent/model-timeout'
 import OpenAI from 'openai'
@@ -28,12 +29,13 @@ function planError(code?: string | null, status?: number) {
 }
 
 export function createChatgptRunner(accessToken: (accountId: string, signal: AbortSignal) => Promise<string>, fetcher: typeof fetch = fetch): RuntimeRunner {
-  return { async run(input, { signal, onText }) {
+  return { async run(input, { signal, onText, log }) {
     const { model } = input
     if ((model.planProvider && model.planProvider !== 'openai-codex') || !model.planAccount || model.baseUrl !== chatgptBaseUrl || model.protocol !== 'openai-responses') throw new BoundaryError('INVALID_MODEL', '请重新添加 ChatGPT 套餐模型。')
     signal.throwIfAborted()
     const apiKey = await accessToken(model.planAccount, signal)
-    const client = new OpenAI({ apiKey, baseURL: chatgptBaseUrl, logLevel: 'off', organization: null, project: null, fetch: fetcher, fetchOptions: { redirect: 'error' }, maxRetries: 0 })
+    const observed = observeSubscription(input, apiKey, signal, fetcher, log)
+    const client = new OpenAI({ apiKey, baseURL: chatgptBaseUrl, logLevel: 'off', organization: null, project: null, fetch: observed.fetch, fetchOptions: { redirect: 'error' }, maxRetries: 0 })
     const startedAt = Date.now()
     let text = '', firstTokenMs: number | undefined
     try {
@@ -46,6 +48,7 @@ export function createChatgptRunner(accessToken: (accountId: string, signal: Abo
         input: [...(input.history ?? []).map(item => ({ role: item.role, content: item.text })), { role: 'user', content: input.prompt }],
       }, { signal })
       for await (const event of stream) {
+        observed.stream(event)
         signal.throwIfAborted()
         if (event.type === 'response.output_text.delta') {
           if (event.delta) { firstTokenMs ??= Date.now() - startedAt; text += event.delta; onText(text) }
@@ -55,11 +58,11 @@ export function createChatgptRunner(accessToken: (accountId: string, signal: Abo
           const usage = event.response.usage
           const inputTokens = usage?.input_tokens, outputTokens = usage?.output_tokens
           const cached = usage?.input_tokens_details?.cached_tokens
-          return { ...(event.type === 'response.incomplete' ? { stopReason: 'length' as const } : {}), text, checkpoint: '', usage: { startedAt, completedAt, durationMs, firstTokenMs,
+          return observed.finish({ ...(event.type === 'response.incomplete' ? { stopReason: 'length' as const } : {}), text, checkpoint: '', usage: { startedAt, completedAt, durationMs, firstTokenMs,
             ...(inputTokens === undefined ? {} : { totalInputTokens: inputTokens, inputTokens: Math.max(0, inputTokens - (cached ?? 0)) }),
             ...(cached === undefined ? {} : { cacheReadTokens: cached }),
             ...(outputTokens === undefined ? {} : { outputTokens, outputTokensPerSecond: outputTokens / Math.max(.001, durationMs / 1000) }),
-            ...(inputTokens === undefined || outputTokens === undefined ? { incomplete: true } : {}) } }
+            ...(inputTokens === undefined || outputTokens === undefined ? { incomplete: true } : {}) } })
         } else if (event.type === 'response.failed') {
           if (input.purpose === 'insight' && isProviderTimeout({ code: event.response.error?.code })) throw modelTimeout()
           throw planError(event.response.error?.code)
@@ -69,12 +72,12 @@ export function createChatgptRunner(accessToken: (accountId: string, signal: Abo
         } else if (event.type === 'response.incomplete') break
       }
     } catch (error) {
-      if (signal.aborted) throw signal.reason
-      if (error instanceof BoundaryError) throw error
-      if (input.purpose === 'insight' && error instanceof OpenAI.APIError && isProviderTimeout(error)) throw modelTimeout()
-      if (error instanceof OpenAI.APIError) throw planError(error.code, error.status)
-      throw planError()
+      if (signal.aborted) throw observed.failed(signal.reason)
+      if (error instanceof BoundaryError) throw observed.failed(error)
+      if (input.purpose === 'insight' && error instanceof OpenAI.APIError && isProviderTimeout(error)) throw observed.failed(modelTimeout(), error)
+      if (error instanceof OpenAI.APIError) throw observed.failed(planError(error.code, error.status), error)
+      throw observed.failed(planError(), error)
     }
-    throw new BoundaryError('CHATGPT_INCOMPLETE', 'ChatGPT 未返回完整回答，请重试。')
+    throw observed.failed(new BoundaryError('CHATGPT_INCOMPLETE', 'ChatGPT 未返回完整回答，请重试。'))
   } }
 }

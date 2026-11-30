@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure, UNKNOWN_ERROR_MESSAGE } from '../../src/shared/failure-presentation'
 import type { ModelProtocol } from '../../src/shared/model-protocol'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import { isPiTimeout } from './model-timeout'
@@ -14,11 +15,9 @@ const resumeActions: Readonly<Record<string, string>> = {
   INVALID_TASK: '找不到原任务，请刷新洞察列表。',
   INVALID_STATE: '任务状态已变化，请刷新洞察进度。',
   ANALYSIS_BUSY: '请等待当前洞察完成，或暂停后再继续。',
-  DATA_PROCESS_GONE: '无法读取任务，请重新打开应用后继续洞察。',
-  SERVICE_UNAVAILABLE: '请重新打开应用后继续洞察。',
 }
 export function insightResumeFailureAction(code: string) {
-  return Object.hasOwn(resumeActions, code) ? resumeActions[code] : '请打开本次操作日志，核对后重试。'
+  return Object.hasOwn(resumeActions, code) ? resumeActions[code] : UNKNOWN_ERROR_MESSAGE
 }
 
 const actions = {
@@ -31,17 +30,17 @@ const actions = {
   INSIGHT_SERVICE_UNAVAILABLE: '模型服务暂不可用，请在服务恢复后重试。',
   INSIGHT_QUOTA_EXCEEDED: '已达到模型服务的额度或消费上限。请检查余额和额度设置，调整后重试或更换服务商。',
   INSIGHT_RATE_LIMITED: '已达到模型服务的速率上限，请稍后继续洞察。',
-  INSIGHT_REQUEST_LIMITED: '模型服务限制了请求，具体原因未确认。请检查服务商的额度和请求频率限制后重试，或更换服务商。',
-  INSIGHT_SUMMARY_FAILED: '阅读摘要未保存，原因未知。请查看本次操作记录后重试。',
+  INSIGHT_REQUEST_LIMITED: UNKNOWN_ERROR_MESSAGE,
+  INSIGHT_SUMMARY_FAILED: UNKNOWN_ERROR_MESSAGE,
   MODEL_OUTPUT_LIMIT: '已达到模型输出上限，请更换输出容量更大的模型后继续洞察。',
   MODEL_TIMEOUT: '模型请求超时，请稍后继续。',
   MODEL_CONTEXT_LIMIT: '洞察请求超出模型容量。请从会话重新开始洞察，缩小范围或选择容量更大的模型。',
-  MODEL_REQUEST_FAILED: '模型请求失败，原因未知。请查看本次操作记录，核对服务状态后重试。',
+  MODEL_REQUEST_FAILED: UNKNOWN_ERROR_MESSAGE,
 } as const
 
 export type InsightFailureCode = keyof typeof actions
 export const insightFailureAction = (code: string): string | undefined => Object.hasOwn(actions, code) ? actions[code as InsightFailureCode] : undefined
-export const insightRequestError = (code: InsightFailureCode) => new BoundaryError(code, actions[code])
+export const insightRequestError = (code: InsightFailureCode) => new BoundaryError(code, presentDiagnosticFailure({ origin: 'whomi', decisionCode: code }))
 
 function providerDetail(message: string) {
   const detail = message.replace(/^(?:\S+ API error \(\d{3}\):\s*)?(?:[45]\d\d[:\s]+)?/i, '').trim()

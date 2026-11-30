@@ -95,6 +95,7 @@ export type DesktopApi = DesktopMethods & {
   ai?: AiApi
   settings?: import('./settings-contract').SettingsApi
   importDiagnostics?: import('./import-diagnostics').ImportDiagnosticsApi
+  reportRendererError?(event: import('./renderer-logging').RendererErrorEvent, evidence: import('./log-emitter').FailureEvidence): void
   operationDiagnostics?: import('./operation-diagnostics-api').OperationDiagnosticsApi
   onAppException?(listener: (notice: { title: string; detail: string }) => void): () => void
   acceptDroppedFiles(files: File[]): Promise<SourceHandle[]>
@@ -102,6 +103,6 @@ export type DesktopApi = DesktopMethods & {
   onConversationDeleted?(listener: (id: LocalId) => void): () => void
 }
 export type DesktopMethod = keyof DesktopMethods
-export type DesktopError = { code: string; action: string; operationId?: string; failureAtMs?: number }
+export type DesktopError = { code: string; action: string; operationId?: string; failureAtMs?: number; source?: 'provider'; httpStatus?: number }
 export type DesktopResponse = { ok: true; value: unknown } | { ok: false; error: DesktopError }
-declare global { interface Window { whomi?: DesktopApi } }
+declare global { interface Window { whomi?: DesktopApi & { readonly appVersion: string } } }

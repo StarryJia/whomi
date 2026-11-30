@@ -1,7 +1,26 @@
+import { serializableError, BoundaryError } from '../../src/shared/desktop-validation'
+import { captureFailure, attachFailure } from '../../src/shared/log-emitter'
+import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import { expect, test, vi } from 'vitest'
 import { createAiClient } from '../../src/data/ai-client'
 import type { AiMethods } from '../../src/shared/ai-contract'
 import { validateAiCall, validateAiResult, validateAiEvent } from '../../src/shared/ai-validation'
+
+test.each([
+  ['You have no credits remaining.', 403, 'You have no credits remaining.'],
+  ['当前套餐额度已用完', 429, '当前套餐额度已用完'],
+  [undefined, 503, '模型服务返回 HTTP 503'],
+  [undefined, 200, '发生未知错误'],
+] as const)('retains the public reason through model test IPC (%s, %i)', async (detail, httpStatus, expected) => {
+  const evidence = captureFailure({ detail, httpStatus }, { origin: 'provider', decisionCode: 'MODEL_REQUEST_FAILED' })
+  const original = attachFailure(new BoundaryError('MODEL_REQUEST_FAILED'), evidence)
+  const envelope = structuredClone({ ok: false, error: serializableError(original) })
+  const client = createAiClient({ invoke: async () => envelope, onEvent: () => () => {} })
+  const error = await client.testModel('local').catch((cause: unknown) => cause)
+  expect(error).toBeInstanceOf(BoundaryError)
+  expect(presentDiagnosticFailure(error)).toBe(expected)
+  expect(envelope.error).not.toHaveProperty('stack')
+})
 
 test('AI calls reject renderer history, foreign fields and malformed reference identifiers', () => {
   const input = { threadId: '1', requestId: 'request-a', prompt: '请解释', referenceIds: ['9007199254740993'], modelId: 'local' }

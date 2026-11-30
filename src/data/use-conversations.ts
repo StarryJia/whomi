@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure as readError } from '../shared/failure-presentation'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { traceConversation } from './conversation-diagnostics'
 import type { DesktopApi, ConversationSummary, LocateSourceInput, MessagePage, MessagePosition } from '../shared/desktop-api'
@@ -20,10 +21,6 @@ function windowPages(window: ReaderWindow, pages: MessagePage[]): ReaderWindow {
 }
 function emptyWindow(conversationId: string): ReaderWindow {
   return { conversationId, pages: [], messages: [], beforeCursor: null, afterCursor: null }
-}
-function readError(error: unknown) {
-  return error && typeof error === 'object' && 'action' in error && typeof error.action === 'string'
-    ? error.action : '读取失败，请重试。'
 }
 
 export function useConversations(client?: ConversationClient) {

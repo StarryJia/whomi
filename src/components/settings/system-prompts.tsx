@@ -15,7 +15,7 @@ export function SystemPrompts({ api, registerGuard, onBusy }: Props) {
   useEffect(() => {
     let alive = true
     setLoadError('')
-    api.getPrompts().then(result => { if (alive) setValues(result) }, cause => { if (alive) setLoadError(errorText(cause, '提示词读取失败，请重试。')) })
+    api.getPrompts().then(result => { if (alive) setValues(result) }, cause => { if (alive) setLoadError(errorText(cause)) })
     return () => { alive = false }
   }, [api, attempt])
   return <div className="prompt-settings">
@@ -56,10 +56,10 @@ function PromptEditor({ id, value, api, onSaved, onClose, registerGuard, onBusy 
   useEffect(() => { registerGuard(requestLeave); return () => registerGuard(null) }, [registerGuard, requestLeave])
   async function save(after: () => void = onClose) {
     if (saving.current) return
-    try { validatePrompt(id, draft) } catch (cause) { setInvalid(true); setError(errorText(cause, '请检查提示词后重试。')); field.current?.focus(); return }
+    try { validatePrompt(id, draft) } catch (cause) { setInvalid(true); setError(errorText(cause)); field.current?.focus(); return }
     saving.current = true; setBusy(true); onBusy(true); setInvalid(false); setError('')
     try { const saved = await api.savePrompt(id, draft); onSaved(saved); after() }
-    catch (cause) { setError(errorText(cause, '提示词保存失败，请重试。')) }
+    catch (cause) { setError(errorText(cause)) }
     finally { saving.current = false; setBusy(false); onBusy(false) }
   }
   return <>

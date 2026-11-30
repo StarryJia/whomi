@@ -1,3 +1,5 @@
+import { BoundaryError } from '../shared/boundary-error'
+import { UNKNOWN_ERROR_MESSAGE } from '../shared/failure-presentation'
 import { cherryProviderIcon } from '../vendor/cherry-providers/icons'
 import type { AiApi, AiEvent, AiThread, AiTurn, AnalysisTask } from '../shared/ai-contract'
 import type { AnalysisProgress, AnalysisResult, ConversationAiAdapter, ConversationRequest, RestoredConversationTurn } from '../components/conversation-ai/types'
@@ -23,7 +25,7 @@ export function isConversationNotSubmitted(error: unknown): boolean {
 }
 
 function rejectNotSubmitted(error: unknown): never {
-  const failure = typeof error === 'object' && error !== null ? error : new Error('请重新打开对话后重试。', { cause: error })
+  const failure = typeof error === 'object' && error !== null ? error : new Error(UNKNOWN_ERROR_MESSAGE, { cause: error })
   notSubmittedErrors.add(failure)
   throw failure
 }
@@ -43,13 +45,13 @@ export function matchesConversationRequest(turn: RestoredConversationTurn, reque
   return turn.skillId === skillId && turn.referenceIds.length === referenceIds.length && turn.referenceIds.every((id, index) => id === referenceIds[index])
 }
 
-export class ConversationAcceptancePendingError extends Error {
-  readonly code = 'CONVERSATION_ACCEPTANCE_PENDING'
+export class ConversationAcceptancePendingError extends BoundaryError {
   readonly stopRequested: boolean
   readonly retryBaseline?: RetryBaseline
 
   constructor(readonly requestId: string, options?: ErrorOptions & { stopRequested?: boolean; retryBaseline?: RetryBaseline }) {
-    super('发送状态待确认，请再次确认。', options)
+    super('CONVERSATION_ACCEPTANCE_PENDING', '发送状态待确认，请再次确认。')
+    this.cause = options?.cause
     this.name = 'ConversationAcceptancePendingError'
     this.stopRequested = options?.stopRequested ?? false
     this.retryBaseline = options?.retryBaseline
@@ -58,7 +60,7 @@ export class ConversationAcceptancePendingError extends Error {
 
 export class ConversationTurnError extends Error {
   constructor(readonly turn: RestoredConversationTurn) {
-    super(turn.error ?? (turn.state === 'stopped' ? '已停止回答。' : '回答中断，请重试。'))
+    super(turn.error ?? (turn.state === 'stopped' ? '已停止回答。' : UNKNOWN_ERROR_MESSAGE))
     this.name = 'ConversationTurnError'
   }
 }
@@ -91,7 +93,7 @@ export async function createConversationAiClient(api: AiApi, settings?: Settings
   }
   async function selectedThread(conversationId: string, threadId?: string) {
     const thread = threadId ? await api.getThread(threadId) : await open(conversationId)
-    if (thread.conversationId !== conversationId) throw new Error('请选择当前会话中的对话。')
+    if (thread.conversationId !== conversationId) throw new BoundaryError('INVALID_THREAD', '请选择当前会话中的对话。')
     return thread
   }
 
@@ -300,7 +302,7 @@ export async function createConversationAiClient(api: AiApi, settings?: Settings
       const latest = taskId ? tasks.find(task => task.id === taskId) : [...tasks].sort((a, b) =>
         Number(active(b)) - Number(active(a)) || (b.createdAtMs ?? 0) - (a.createdAtMs ?? 0) ||
         b.id.localeCompare(a.id, 'en', { numeric: true }))[0]
-      if (!latest && taskId) throw new Error('这项洞察任务已移除，请返回列表。')
+      if (!latest && taskId) throw new BoundaryError('INVALID_TASK', '这项洞察任务已移除，请返回列表。')
       if (!latest) return
       await observe(latest, signal, 'analysis', () => api.getAnalysis(latest.id), undefined, onChange)
     },
@@ -315,7 +317,7 @@ export async function createConversationAiClient(api: AiApi, settings?: Settings
           const current = request.threadId ? thread : await api.getThread(thread.id)
           check(signal)
           prior = current.turns.find(turn => turn.threadId === thread.id && turn.id === request.turnId)
-          if (!prior) throw new Error('请选择当前对话中的提问后重试。')
+          if (!prior) throw new BoundaryError('INVALID_TURN', '请选择当前对话中的提问后重试。')
         }
       } catch (error) {
         rejectNotSubmitted(error)
@@ -324,7 +326,7 @@ export async function createConversationAiClient(api: AiApi, settings?: Settings
       if (!signal.aborted) onAccepted?.(restore(initial))
       const result = await observe(initial, signal, 'turn', async () => {
         const value = (await api.getThread(thread.id)).turns.find(turn => turn.id === initial.id)
-        if (!value) throw new Error('未找到这轮对话，请重新打开会话。')
+        if (!value) throw new BoundaryError('INVALID_TURN', '未找到这轮对话，请重新打开会话。')
         return value
       }, () => api.stopTurn(initial.id), value => {
         onSnapshot?.(restore(value))
@@ -336,7 +338,7 @@ export async function createConversationAiClient(api: AiApi, settings?: Settings
     },
     async analyze(request, { signal, onProgress }) {
       check(signal)
-      if (!request.preparationToken) throw new Error('请重新确认分析范围。')
+      if (!request.preparationToken) throw new BoundaryError('INVALID_SCOPE', '请重新确认分析范围。')
       const initial = await api.confirmAnalysis({ token: request.preparationToken, requestId: request.requestId ?? requestId() })
       return followAnalysis(initial, signal, onProgress)
     },

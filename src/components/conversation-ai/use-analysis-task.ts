@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure as failure } from '../../shared/failure-presentation'
 import { useEffect, useRef, useState } from 'react'
 import type { AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
@@ -5,7 +6,8 @@ import type { AnalysisProgress, AnalysisResult, ConversationAiAdapter } from './
 
 type Phase = 'idle' | 'running' | 'done' | 'stopped' | 'failed' | 'interrupted'
 type Request = Parameters<ConversationAiAdapter['analyze']>[0]
-type TaskView = { phase: Phase; progress?: AnalysisProgress; result?: AnalysisResult; error: string; errorOperation?: OperationFailure; blocked: boolean }
+type TaskFailure = { error: string; source?: 'action' | 'generation'; operation?: OperationFailure }
+type TaskView = { phase: Phase; progress?: AnalysisProgress; result?: AnalysisResult; failure: TaskFailure; blocked: boolean }
 type CreationFailure = { scope: Request['scope']; error: string; previous?: TaskView }
 const incompatible = new Set(['MODEL_CHANGED', 'INVALID_MODEL', 'IDENTITY_CHANGED', 'PROMPT_CHANGED', 'PROCESSING_CHANGED', 'INVALID_TASK', 'INVALID_OWNER'])
 
@@ -13,10 +15,6 @@ function cannotResume(error: unknown) {
   return !!error && typeof error === 'object' && 'code' in error && incompatible.has(String(error.code))
 }
 
-function failure(error: unknown) {
-  if (error && typeof error === 'object' && 'action' in error && typeof error.action === 'string') return error.action
-  return error instanceof Error ? error.message : '操作失败，请重试。'
-}
 
 function phaseOf(task: AnalysisTask): Phase {
   if (!task.valid) return 'failed'
@@ -32,9 +30,10 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
   const [phase, setPhase] = useState<Phase>('idle')
   const [progress, setProgress] = useState<AnalysisProgress>()
   const [result, setResult] = useState<AnalysisResult>()
-  const [{ error, errorOperation }, setFailure] = useState<{ error: string; errorOperation?: OperationFailure }>({ error: '' })
-  function setError(cause: unknown) {
-    setFailure({ error: typeof cause === 'string' ? cause : failure(cause), errorOperation: operationFailure(cause) })
+  const [currentFailure, setFailure] = useState<TaskFailure>({ error: '' })
+  function setError(error: string) { setFailure({ error }) }
+  function reject(cause: unknown, source: TaskFailure['source'] = 'action') {
+    setFailure({ error: failure(cause), source, operation: operationFailure(cause) })
   }
   const [confirming, setConfirming] = useState(!initialTaskId)
   const [blocked, setBlocked] = useState(false)
@@ -56,7 +55,7 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
     setProgress({ task: snapshot, analyzedMessages: snapshot.analyzedMessages, totalMessages: snapshot.totalMessages, usage: snapshot.usage })
     setResult({ taskId: snapshot.id, usage: snapshot.usage, task: snapshot })
     setPhase(phaseOf(snapshot))
-    setError(snapshot.valid ? snapshot.error ?? '' : '本人或资料范围已变化，请重新分析。')
+    setError(snapshot.error ?? (snapshot.valid ? '' : '本人或资料范围已变化，请重新分析。'))
     setConfirming(false)
   }
 
@@ -69,7 +68,7 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
       if (version === generation.current) receive(snapshot)
     }, observer.signal, preferredTask.current).catch(cause => {
       if (version !== generation.current) return
-      setError(failure(cause))
+      reject(cause)
       if (preferredTask.current || cannotResume(cause)) { setPhase('failed'); setConfirming(false); setBlocked(true) }
     })
     return () => {
@@ -86,7 +85,7 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
     operation.current = controller
     const version = ++generation.current
     const previous = creationFailure?.previous ?? (task || result?.taskId
-      ? { phase, progress, result, error: error || task?.error || '', errorOperation, blocked } : undefined)
+      ? { phase, progress, result, failure: currentFailure, blocked } : undefined)
     let accepted = false
     setConfirming(false); setError(''); setBlocked(false); setCreationFailure(undefined)
     if (request) { setPhase('running'); setProgress(undefined); setResult(undefined) }
@@ -112,7 +111,7 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
         setCreationFailure({ scope: request.scope, error: failure(cause), previous })
         setProgress(undefined)
       } else {
-        setError(cause)
+        reject(cause, accepted ? 'generation' : 'action')
         if (cannotResume(cause)) {
           setBlocked(true)
           setModelUnavailable(!!cause && typeof cause === 'object' && 'code' in cause && ['MODEL_CHANGED', 'INVALID_MODEL'].includes(String(cause.code)))
@@ -148,7 +147,7 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
       else setPhase('stopped')
       setStopping(false)
     } catch (cause) {
-      if (version === generation.current) { setError(failure(cause)); setStopping(false) }
+      if (version === generation.current) { reject(cause); setStopping(false) }
     }
   }
 
@@ -159,10 +158,16 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
     setPhase(previous.phase)
     setProgress(previous.progress)
     setResult(previous.result)
-    setFailure({ error: previous.error, errorOperation: previous.errorOperation })
+    setFailure(previous.failure)
     setBlocked(previous.blocked)
   }
 
-  return { phase, progress, result, error, errorOperation, setError, confirming, setConfirming, resumable, replaceable, stopping, resuming,
+  const actionFailure = currentFailure.source === 'action' ? { detail: currentFailure.error, operation: currentFailure.operation } : undefined
+  const failureTask = task && currentFailure.error && !actionFailure ? {
+    ...task, error: currentFailure.error,
+    failureOperationId: currentFailure.operation?.operationId ?? task.failureOperationId,
+    failureAtMs: currentFailure.operation?.failureAtMs ?? task.failureAtMs,
+  } : task
+  return { phase, progress, result, error: currentFailure.error, actionFailure, failureTask, setError, confirming, setConfirming, resumable, replaceable, stopping, resuming,
     creationFailure, restorePrevious, run, stop }
 }

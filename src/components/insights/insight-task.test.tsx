@@ -1,6 +1,74 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { expect, it } from 'vitest'
-import { InsightTaskDetails } from './insight-task'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { expect, it, vi } from 'vitest'
+import type { AnalysisTask } from '../../shared/ai-contract'
+import { ExceptionNoticeProvider } from '../ui/exception-notices'
+import { InsightFailureNotice, InsightTaskDetails } from './insight-task'
+
+const failedTask: AnalysisTask = { id: '42', conversationId: '1', modelId: 'm', state: 'failed', valid: true,
+  analyzedMessages: 3, totalMessages: 7, skippedMessages: 0, usage: {}, eventSequence: 2 }
+
+it.each(['Unsupported request parameter', '服务商拒绝了参数', '模型服务返回 HTTP 503', '证据卡缺少引用编号。', '发生未知错误', undefined])(
+  '首屏直接显示洞察失败正文 %s', text => {
+    render(<ExceptionNoticeProvider><InsightFailureNotice task={{ ...failedTask, error: text }} /></ExceptionNoticeProvider>)
+    const notice = within(screen.getByRole('region', { name: '异常提醒' }))
+    expect(notice.getByRole('alert')).toHaveTextContent('洞察 #42 生成失败')
+    expect(notice.getByText(text ?? '发生未知错误')).toBeVisible()
+    expect(notice.getByRole('button', { name: '复制错误' })).toBeVisible()
+    expect(notice.queryByRole('button', { name: /展开|重试|日志/ })).toBeNull()
+  })
+
+it('长错误默认三行，展开收起保留换行，复制完整正文并可直接打开日志', async () => {
+  const text = '模型服务拒绝了本次参数。'.repeat(25) + '\n' + 'Unsupported reasoning_effort. '.repeat(12)
+  const user = userEvent.setup(), copy = vi.spyOn(navigator.clipboard, 'writeText')
+  const openInsightLog = vi.fn().mockResolvedValue(undefined)
+  vi.stubGlobal('whomi', { operationDiagnostics: { openInsightLog } })
+  try {
+    const at = Date.UTC(2026, 10, 24, 4, 32, 57)
+    render(<ExceptionNoticeProvider><InsightFailureNotice task={failedTask} actionFailure={{ detail: text,
+      operation: { operationId: 'failure-op', failureAtMs: at } }} /></ExceptionNoticeProvider>)
+    expect(screen.getByRole('alert')).toHaveTextContent('洞察 #42 操作失败')
+    expect(screen.getByText(new Date(at).toLocaleString('zh-CN', { hour12: false }))).toHaveAttribute('datetime', new Date(at).toISOString())
+    const toggle = screen.getByRole('button', { name: '展开全文' })
+    const body = document.getElementById(toggle.getAttribute('aria-controls')!)!
+    expect(body).toHaveAttribute('data-expanded', 'false')
+    expect(body.textContent).toBe(text)
+    await user.click(toggle)
+    expect(screen.getByRole('button', { name: '收起' })).toHaveAttribute('aria-expanded', 'true')
+    expect(body).toHaveAttribute('data-expanded', 'true')
+    await user.click(toggle)
+    await user.click(screen.getByRole('button', { name: '复制错误' }))
+    expect(copy).toHaveBeenCalledWith(text)
+    expect(screen.getByRole('button', { name: '已复制' })).toBeVisible()
+    await user.click(screen.getByRole('button', { name: '打开本次操作日志' }))
+    expect(openInsightLog).toHaveBeenCalledWith('failure-op')
+    copy.mockRejectedValueOnce(new Error('clipboard unavailable'))
+    await user.click(screen.getByRole('button', { name: '已复制' }))
+    expect(await screen.findByText('复制失败，可选中正文手动复制。')).toHaveAttribute('role', 'alert')
+  } finally { copy.mockRestore(); vi.unstubAllGlobals() }
+})
+
+it('窄窗口中短句换成四行时可展开，变宽后移除展开操作', () => {
+  const text = 'Request could not be validated for the configured reasoning level.'
+  render(<ExceptionNoticeProvider><InsightFailureNotice task={{ ...failedTask, error: text }} /></ExceptionNoticeProvider>)
+  const body = screen.getByText(text)
+  Object.defineProperty(body, 'clientHeight', { configurable: true, value: 63 })
+  Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 84 })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(screen.getByRole('button', { name: '展开全文' })).toHaveAttribute('aria-expanded', 'false')
+  Object.defineProperty(body, 'scrollHeight', { configurable: true, value: 42 })
+  act(() => { window.dispatchEvent(new Event('resize')) })
+  expect(screen.queryByRole('button', { name: '展开全文' })).toBeNull()
+})
+
+it('保留服务商正文中的标记文字和换行，四行短文也可展开', () => {
+  const text = '<b>Request failed</b>\nquota\nretry tomorrow\nend'
+  render(<ExceptionNoticeProvider><InsightFailureNotice task={{ ...failedTask, error: text }} /></ExceptionNoticeProvider>)
+  const toggle = screen.getByRole('button', { name: '展开全文' })
+  const body = document.getElementById(toggle.getAttribute('aria-controls')!)!
+  expect(body.textContent).toBe(text)
+  expect(body.querySelector('b')).toBeNull()
+})
 
 it.each([
   {

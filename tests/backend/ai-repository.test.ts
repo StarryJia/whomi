@@ -8,8 +8,8 @@ import type { InsightReport } from '../../src/shared/conversation-insights'
 import { currentOverviewContributions } from '../../src/shared/insight-overview'
 import { createDataService } from '../../electron/data/service'
 import { createDataDispatcher } from '../../electron/data/dispatch'
-import { isDiagnosticCode } from '../../electron/main/app-error-logs'
-import { validateAiCall, validateAiResult } from '../../src/shared/ai-validation'
+import { isDiagnosticIdentifier } from '../../src/shared/logging-contract'
+import { validateAiCall, validateAiEvent, validateAiResult } from '../../src/shared/ai-validation'
 import { aiSchema } from '../../electron/data/ai/schema'
 import { purgeConversation } from '../../electron/data/db/purge'
 
@@ -303,7 +303,7 @@ test.each(['准备条数', '快照来源'])('确认时拒绝超限的%s，不创
 })
 
 test('超限错误可写入诊断日志', () => {
-  expect(isDiagnosticCode('INSIGHT_SCOPE_TOO_LARGE')).toBe(true)
+  expect(isDiagnosticIdentifier('INSIGHT_SCOPE_TOO_LARGE')).toBe(true)
 })
 
 test('超限的存量任务仍可查看、列出、读取报告和继续洞察', async () => {
@@ -406,6 +406,36 @@ test('删除会话只撤回该会话的洞察判断，暂停和失败任务不�
   expect(currentOverviewContributions(repository.listAnalyses())).toEqual(before)
   purgeConversation(store, '1')
   expect(currentOverviewContributions(repository.listAnalyses())).toEqual([before[1]])
+})
+
+test('旧任务的未知失败指引在重读时统一展示，原始记录仍可追溯', async () => {
+  const { repository, store } = await setup()
+  const analysis = await task(repository)
+  const legacy = '保存报告失败。模型请求失败，原因未知。请查看本次操作记录，核对服务状态后重试。'
+  await repository.saveAnalysis(analysis.id, { state: 'failed', error: legacy })
+  expect(repository.getAnalysis(analysis.id).error).toBe('发生未知错误')
+  const saved = store.reader.prepare('SELECT error FROM ai_analysis_tasks WHERE id=?').get(analysis.id)
+  expect(saved).toEqual({ error: legacy })
+})
+
+test.each([2001, 4096])('洞察和对话错误在数据库和进程边界均保留 %i 个 UTF-16 单元', async length => {
+  const { repository } = await setup()
+  const analysis = await task(repository)
+  const thread = await repository.openThread('1')
+  const turn = await repository.createTurn({ threadId: thread.id, requestId: 'error-length', prompt: '示例', referenceIds: [], modelId: 'example' })
+  const error = '错'.repeat(length - 2) + '😀'
+  const overLimit = 'x'.repeat(4097)
+  await expect(repository.saveAnalysis(analysis.id, { error: overLimit })).rejects.toHaveProperty('code', 'INVALID_ARGUMENT')
+  await expect(repository.saveTurn(turn.id, { error: overLimit })).rejects.toHaveProperty('code', 'INVALID_ARGUMENT')
+  const failedAnalysis = await repository.saveAnalysis(analysis.id, { state: 'failed', error })
+  const failedTurn = await repository.saveTurn(turn.id, { state: 'failed', error })
+  for (const [kind, method, snapshot] of [['analysis', 'getAnalysis', failedAnalysis], ['turn', 'sendTurn', failedTurn]] as const) {
+    expect(snapshot.error).toBe(error)
+    expect(() => validateAiResult(method, snapshot)).not.toThrow()
+    expect(() => validateAiEvent({ kind, snapshot })).not.toThrow()
+    expect(() => validateAiResult(method, { ...snapshot, error: overLimit })).toThrow()
+    expect(() => validateAiEvent({ kind, snapshot: { ...snapshot, error: overLimit } })).toThrow()
+  }
 })
 
 test('同一洞察连续失败时重开资料库仍可定位本次操作记录', async () => {

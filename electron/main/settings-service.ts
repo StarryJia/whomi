@@ -1,3 +1,5 @@
+import { captureFailure, attachFailure, type LogSink } from '../../src/shared/log-emitter'
+import { BoundaryError } from '../../src/shared/desktop-validation'
 import type { ThinkingLevel } from '../../src/shared/thinking'
 import { validatePrompt } from '../../src/shared/system-prompts'
 import type { AccountUsage, SettingsApi, CatalogModel, Provider, ProviderInput, SettingsSnapshot } from '../../src/shared/settings-contract'
@@ -8,6 +10,7 @@ import { fetchModelCatalog } from './model-catalog'
 import type { createCodexQuota } from './codex-quota'
 
 export type SettingsServiceOptions = {
+  log?: LogSink
   codexQuota?: ReturnType<typeof createCodexQuota>
   storage(method: string, args: unknown[]): Promise<unknown>
   secrets: { encrypt(value: string): string; decrypt(value: string): string }
@@ -158,7 +161,13 @@ export function createSettingsService(options: SettingsServiceOptions): Settings
       const controller = new AbortController(), timeout = setTimeout(() => controller.abort(), 10000)
       try {
         return await fillCatalogLimits(provider, await fetchModelCatalog(provider, key, options.fetch ?? globalThis.fetch, controller.signal))
-      } catch { failSettings('MODEL_SYNC_FAILED', '模型列表获取失败，请检查服务地址和密钥后重试，或手动添加模型。') }
+      } catch (error) {
+        const evidence = captureFailure(error, { secrets: key ? [key] : [], decisionCode: 'MODEL_SYNC_FAILED' })
+        options.log?.({ sub: 'model', event: 'model.catalog_failed', lvl: 'ERROR', ...evidence })
+        const failure = error instanceof BoundaryError ? error : new BoundaryError('MODEL_SYNC_FAILED',
+          controller.signal.aborted ? '获取模型列表超时，请重试。' : undefined)
+        throw attachFailure(failure, evidence)
+      }
       finally { clearTimeout(timeout) }
     },
     async testModel(id) { settingsId(id); if (!(await get()).models.some(model => model.id === id)) failSettings('INVALID_MODEL', '请保存模型后再测试连接。'); await options.testModel(id) },

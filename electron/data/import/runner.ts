@@ -5,7 +5,8 @@ import { resolveTarget, type ResolvedTarget } from './identity'
 import { commitConversation, createCommitter, reliableTargetKey, type CommitResult } from './merge'
 import { prepareFallbackLedger } from './message-deduplicator'
 import type { StagedImport } from './staging'
-import { checkSignal, ImportFailure, importLimits, issue } from './limits'
+import { checkSignal, ImportFailure, importLimits, issue, logImportFailure } from './limits'
+import { attachFailure, type LogSink } from '../../../src/shared/log-emitter'
 import { recordImportFailure, setJobState, storageFailure } from './state'
 import { rebuildSummary } from './summary'
 import { resolveAutoTarget } from './auto-target'
@@ -13,6 +14,8 @@ import { resolveAutoTarget } from './auto-target'
 export type WriterQueue = <T>(operation: () => Promise<T> | T) => Promise<T>
 export type RunnerDependencies = {
   write: WriterQueue
+  log?: LogSink
+  opId?: string
   commit?: typeof commitConversation
   summary?: typeof rebuildSummary
   freeBytes?: (path: string) => Promise<bigint>
@@ -126,21 +129,32 @@ export async function runImport(store: Store, staged: StagedImport, plan: Import
       setJobState(store, id, 'completed')
       db.exec('COMMIT')
     } catch (error) {
+      const code = error instanceof ImportFailure ? error.code
+        : storageFailure(error) ? 'STORAGE_UNWRITABLE'
+        : phase === 'statistics' ? 'STATISTICS_FAILED' : phase === 'confirm' ? 'SAVE_CONFIRMATION_MISSING' : 'COMMIT_FAILED'
+      const primary = signal.aborted && code === 'CANCELLED' ? undefined
+        : logImportFailure(dependencies.log, error, phase, code, id, dependencies.opId)
+      const persistenceFailure = (cause: unknown) => logImportFailure(dependencies.log, cause, phase, 'IMPORT_PERSIST_FAILED', id,
+        dependencies.opId, 'import.persist.failed', primary?.failureId)
       if (db.inTransaction) {
         try { db.exec('ROLLBACK') }
-        catch {
+        catch (rollbackError) {
+          const rollback = logImportFailure(dependencies.log, rollbackError, 'cancel', 'ROLLBACK_STORAGE_ERROR', id,
+            dependencies.opId, 'import.rollback.failed', primary?.failureId)
           if (db.inTransaction) db.close()
-          throw new ImportFailure('ROLLBACK_STORAGE_ERROR', 'cancel')
+          const failure = new ImportFailure('ROLLBACK_STORAGE_ERROR', 'cancel')
+          throw rollback ? attachFailure(failure, rollback) : failure
         }
         try { db.prepare("UPDATE import_jobs SET metadata=json_set(metadata,'$.rolledBack',json('true')) WHERE id=?").run(BigInt(id)) }
-        catch { /* 保留原始导入错误，未写入的撤回状态留为未知。 */ }
+        catch (receiptError) { persistenceFailure(receiptError) }
       }
       if (!signal.aborted) {
-        const code = error instanceof ImportFailure ? error.code
-          : storageFailure(error) ? 'STORAGE_UNWRITABLE'
-          : phase === 'statistics' ? 'STATISTICS_FAILED' : phase === 'confirm' ? 'SAVE_CONFIRMATION_MISSING' : 'COMMIT_FAILED'
-        try { recordImportFailure(store, id, phase, issue(code, candidateId)) }
-        catch { throw new ImportFailure(code, phase) }
+        try { recordImportFailure(store, id, phase, [issue(code, candidateId)], primary) }
+        catch (receiptError) {
+          persistenceFailure(receiptError)
+          const failure = new ImportFailure(code, phase)
+          throw primary ? attachFailure(failure, primary) : failure
+        }
       }
     }
     if (!signal.aborted) dependencies.changed?.()

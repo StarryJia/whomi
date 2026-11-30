@@ -52,7 +52,7 @@ for (const width of [1280, 360]) test(`订阅账号退出、重新登录和换�
         account = failure ? undefined : next
         status = account ? { state: 'connected', accountId: 'fixture-' + account, email: names[account] } : { state: 'disconnected' }
         if (account) storedModels.forEach(item => { item.planAccount = 'fixture-' + account })
-        pending(failure ? { ok: false, error: { code: 'AUTH_FAILED', action: '登录失败，请重试。' } } : { ok: true, value: status })
+        pending(failure ? { ok: false, error: { code: 'OPERATION_FAILED', action: '发生未知错误' } } : { ok: true, value: status })
       }
       globalThis.accountModelFixture = {
         calls,
@@ -163,7 +163,7 @@ for (const width of [1280, 360]) test(`订阅账号退出、重新登录和换�
     const notices = page.getByRole('region', { name: '异常提醒' })
     await expect(notices.getByRole('alert')).toHaveText('账号操作失败')
     await notices.getByRole('button', { name: '展开详情' }).click()
-    await expect(notices.getByText('登录失败，请重试。', { exact: true })).toBeVisible()
+    await expect(notices.getByText('发生未知错误', { exact: true })).toBeVisible()
     await verifyDisconnected()
     await shot('06-login-failed')
     await button('使用 ChatGPT 登录').click()

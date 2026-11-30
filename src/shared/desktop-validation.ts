@@ -1,3 +1,6 @@
+import { BoundaryError, isPublicFailure } from './boundary-error'
+import { failureFromUnknown, presentFailure } from './failure-presentation'
+export { BoundaryError } from './boundary-error'
 import { importFailurePhases, importSnapshotStates, importResultStates } from './import-contract'
 import type { ImportSnapshot } from './import-contract'
 import type { DesktopError, DesktopMethod } from './desktop-api'
@@ -74,14 +77,17 @@ const resultsByMethod: Record<DesktopMethod, Check> = {
   listConversations: object({ items: array(object({ id: localId, title: text, pinned: optional(bool), kind: chatKind, messageCount: count, memberCount: count, firstSentAtMs: nullable(integer), lastSentAtMs: nullable(integer), summaryStatus: oneOf('pending', 'ready', 'failed') }), 200), nextCursor: nullable(cursor) }),
   readMessages: messagePage, locateSource: sourceWindow, listMembers: array(object({ id: localId, displayName: text, selfHint: nullable(bool), confirmedSelf: bool })), confirmSelf: nothing, deleteConversation: nothing, arrangeConversation: nothing, retrySummary: nothing,
 }
-export class BoundaryError extends Error {
-  readonly action: string
-  constructor(readonly code: string, action = '请检查输入后重试。', readonly operationId?: string, readonly failureAtMs?: number) { super(action); this.action = action }
-}
 export function serializableError(error: unknown): DesktopError {
-  if (error instanceof BoundaryError) return { code: error.code, action: error.action,
-    ...(error.operationId && { operationId: error.operationId }), ...(error.failureAtMs != null && { failureAtMs: error.failureAtMs }) }
-  return { code: 'OPERATION_FAILED', action: '操作失败，请重试。' }
+  const boundary = error instanceof BoundaryError || isPublicFailure(error) ? error : undefined
+  const evidence = failureFromUnknown(error)
+  return { code: boundary?.code ?? 'OPERATION_FAILED', action: presentFailure(evidence),
+    ...(boundary?.operationId && { operationId: boundary.operationId }), ...(boundary?.failureAtMs != null && { failureAtMs: boundary.failureAtMs }),
+    ...(evidence.providerDetail && { source: 'provider' }), ...(evidence.httpStatus && { httpStatus: evidence.httpStatus }) }
+}
+
+export function boundaryFromResponse(value: unknown): BoundaryError {
+  validateError(value)
+  return new BoundaryError(value.code, presentFailure(failureFromUnknown(value)), value.operationId, value.failureAtMs, value.source, value.httpStatus)
 }
 export function validateArguments(method: unknown, args: unknown): asserts method is DesktopMethod {
   if (typeof method !== 'string' || !Object.hasOwn(argumentsByMethod, method)) throw new BoundaryError('INVALID_METHOD', '请选择可用操作。')
@@ -95,5 +101,5 @@ export function validateSnapshot(value: unknown): asserts value is ImportSnapsho
   if (!snapshot(value)) throw new BoundaryError('INVALID_RESPONSE', '请重新打开应用后重试。')
 }
 export function validateError(value: unknown): asserts value is DesktopError {
-  if (!object({ code: key, action: text, operationId: optional(isOperationId), failureAtMs: optional(count) })(value)) throw new BoundaryError('INVALID_RESPONSE', '请重新打开应用后重试。')
+  if (!isPublicFailure(value)) throw new BoundaryError('INVALID_RESPONSE', '请重新打开应用后重试。')
 }

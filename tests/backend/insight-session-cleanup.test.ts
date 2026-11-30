@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createAiService } from '../../electron/main/ai-service'
-import { diagnosticErrorCode } from '../../electron/main/app-error-logs'
 import { createInsightSessionCleanup } from '../../electron/main/insight-session-cleanup'
 import { createInsightTraceWriter, type InsightTrace } from '../../electron/main/insight-trace'
 
@@ -90,8 +89,8 @@ it('拒绝任务路径和指向其他目录的链接，回滚已暂存的任务'
 })
 
 it('私有跟踪文件可完整替换，写入失败时保留上次内容且日志不包含路径和正文', async () => {
-  const logFailure = vi.fn(() => { throw Error('日志不可用') })
-  const write = createInsightTraceWriter(directory, logFailure)
+  const log = vi.fn(() => { throw Error('Log unavailable') })
+  const write = createInsightTraceWriter(directory, log)
   const trace = exampleTrace('3')
   trace.totalMessages = 2
   await write(trace)
@@ -102,11 +101,13 @@ it('私有跟踪文件可完整替换，写入失败时保留上次内容且日�
 
   await writeFile(join(traceRoot(), '.writing-insight-trace-3.json'), '模拟占用')
   await expect(write({ ...trace, totalMessages: 3 })).resolves.toBeUndefined()
-  expect(logFailure).toHaveBeenCalledWith(expect.objectContaining({ code: 'INSIGHT_TRACE_WRITE_FAILED' }))
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ event: 'persist.failed', lvl: 'WARN',
+    err: expect.objectContaining({ code: 'EEXIST' }), data: { target: 'privateTrace', operation: 'write' } }))
+  expect(JSON.stringify(log.mock.calls)).not.toContain(directory.split('whomi-insight-cleanup-').pop())
   expect(await readFile(traceFile('3'), 'utf8')).toBe(saved)
   await expect(write(exampleTrace('../logs/非法路径'))).resolves.toBeUndefined()
-  expect(logFailure).toHaveBeenCalledTimes(2)
-  expect(JSON.stringify(logFailure.mock.calls)).not.toMatch(/非法路径|模拟占用|ai-runtime/)
+  expect(log).toHaveBeenCalledTimes(2)
+  expect(JSON.stringify(log.mock.calls)).not.toMatch(/非法路径|模拟占用/)
 })
 
 it('跟踪目录指向可分享日志时停止写入和删除，并恢复已暂存的会话', async () => {
@@ -115,9 +116,9 @@ it('跟踪目录指向可分享日志时停止写入和删除，并恢复已暂�
   await mkdir(logs)
   await writeFile(join(logs, 'task-1.json'), '原有日志')
   await symlink(logs, traceRoot(), 'junction')
-  let code: string | undefined
-  await createInsightTraceWriter(directory, error => { code = diagnosticErrorCode(error) })(exampleTrace('5'))
-  expect(code).toBe('INSIGHT_TRACE_WRITE_FAILED')
+  const log = vi.fn()
+  await createInsightTraceWriter(directory, log)(exampleTrace('5'))
+  expect(log).toHaveBeenCalledWith(expect.objectContaining({ err: expect.objectContaining({ decisionCode: 'INSIGHT_TRACE_WRITE_FAILED' }) }))
   const remove = vi.fn(async () => {})
   await expect(cleanup().remove(['1'], remove)).rejects.toHaveProperty('code', 'INSIGHT_CLEANUP_FAILED')
   expect(remove).not.toHaveBeenCalled()
