@@ -1,4 +1,5 @@
 import { openStore } from './db/open'
+import { UnsupportedDatabaseVersion } from './db/migrate'
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
@@ -9,14 +10,15 @@ import { createDataDispatcher, dataRequestFailure } from './dispatch'
 import { createAiRepository } from './ai/repository'
 import { createSettingsRepository } from './settings/repository'
 import { BoundaryError, validateSnapshot } from '../../src/shared/desktop-validation'
-import { childProcessLogger } from '../main/logging/child-emitter'
+import { childProcessLogger, type ChildLogAck } from '../main/logging/child-emitter'
 import { isLogId } from '../../src/shared/logging-contract'
 import { captureFailure } from '../../src/shared/log-emitter'
 
 type Request = { id: number; method: string; payload: unknown; opId?: string }
-const parent = (process as unknown as { parentPort: { on(event: string, callback: (event: { data: Request }) => void): void; postMessage(value: unknown): void } }).parentPort
+const parent = (process as unknown as { parentPort: { on(event: string, callback: (event: { data: Request | ChildLogAck }) => void): void; postMessage(value: unknown): void } }).parentPort
 const logger = childProcessLogger('data', parent)
-process.on('uncaughtExceptionMonitor', (error, origin) => logger.fatal(error, origin))
+process.on('uncaughtExceptionMonitor', (error, origin) =>
+  logger.fatal(error, origin, error instanceof UnsupportedDatabaseVersion ? error.versions : undefined))
 const probeEnabled = process.argv.includes('--runtime-probe')
 const directory = probeEnabled ? validateRuntimeTestDirectory(process.argv[2]) : process.argv[2]
 mkdirSync(directory, { recursive: true })
@@ -39,7 +41,8 @@ const probe = probeEnabled
   ? createRequire(join(directory, 'runtime.cjs'))(join(directory, 'probe.cjs'))(database, reader, {store,service,createDataService,createCommitter,directory}) as (method: string) => unknown
   : undefined
 parent.on('message', async ({ data }) => {
-  if (!data || !Number.isSafeInteger(data.id) || data.id < 1) {
+  if (data?.method === 'logAck' && 'srcSeq' in data) { logger.acknowledge(data.srcSeq); return }
+  if (!data || typeof data !== 'object' || !('id' in data) || !Number.isSafeInteger(data.id) || data.id < 1) {
     logger.log({ sub: 'ipc', event: 'ipc.rejected', lvl: 'WARN', data: { channel: 'data', direction: 'main.data', reason: 'invalidEnvelope' } })
     return
   }

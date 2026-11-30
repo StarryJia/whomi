@@ -95,7 +95,7 @@ export type DesktopApi = DesktopMethods & {
   ai?: AiApi
   settings?: import('./settings-contract').SettingsApi
   importDiagnostics?: import('./import-diagnostics').ImportDiagnosticsApi
-  reportRendererError?(event: import('./renderer-logging').RendererErrorEvent, evidence: import('./log-emitter').FailureEvidence): void
+  reportRendererError?(event: import('./renderer-logging').RendererErrorEvent, evidence: import('./log-emitter').FailureEvidence, operationId?: string): void
   operationDiagnostics?: import('./operation-diagnostics-api').OperationDiagnosticsApi
   onAppException?(listener: (notice: { title: string; detail: string }) => void): () => void
   acceptDroppedFiles(files: File[]): Promise<SourceHandle[]>

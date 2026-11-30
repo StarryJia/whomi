@@ -27,6 +27,8 @@ function callHost(id: number, call: InsightHostCall) {
 }
 const cancelAll = () => { for (const controller of active.values()) controller.abort() }
 parent.on('message', ({ data }) => {
+  if (!data || typeof data !== 'object') return
+  if (data.method === 'logAck') { logger.acknowledge(data.srcSeq); return }
   if (data.method === 'insightReply') {
     const pending = pendingCalls.get(data.callId)
     if (pending?.id !== data.id) return

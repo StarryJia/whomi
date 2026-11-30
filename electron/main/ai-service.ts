@@ -25,7 +25,8 @@ import { generateInsight } from './insight-generation'
 import { defaultInsightPrompts, legacyStagePrompts } from '../data/ai/insight-prompts'
 import { InsightBudgetError, type InsightCheckpoint } from './insight-checkpoint'
 import { defaultInsightRunLimits } from './insight-policy'
-import { attachFailure, captureFailure, type LogSink } from '../../src/shared/log-emitter'
+import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
+import { isLogId } from '../../src/shared/logging-contract'
 import { parsePrivateJson, sanitizeLogData } from '../../src/shared/log-sanitization'
 import { operationContext } from './logging/operations'
 import { aiOperation, diagnosticErrorCode, runDiagnosedModel, type AiDiagnostics, type AiOperation, type ModelRetry } from './ai-operation-diagnostics'
@@ -248,8 +249,18 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     await storage('recordUsage', { ...identity, usage: { incomplete: true } })
     if (signal.aborted) throw new DOMException('已停止', 'AbortError')
     try {
-      const result = await runDiagnosedModel(options.runtime, input, signal, onText, operation, request, retry, log)
-      await storage('recordUsage', { ...identity, usage: result.usage })
+      let result = await runDiagnosedModel(options.runtime, input, signal, onText, operation, request, retry, log)
+      try { await storage('recordUsage', { ...identity, usage: result.usage }) }
+      catch (secondary) {
+        if (result.stopReason !== 'length') throw secondary
+        if (!isLogId(result.failureId)) result = { ...result, failureId: randomUUID() }
+        if (!validateFailureEvidence(result)) {
+          const limit = captureFailure(new BoundaryError('MODEL_OUTPUT_LIMIT'), { failureId: result.failureId })
+          result = { ...result, ...limit, providerDetail: undefined }
+        }
+        log({ sub: 'storage', event: 'persist.failed', lvl: 'ERROR', ...captureFailure(secondary, { secrets: input.apiKey ? [input.apiKey] : [] }),
+          causedBy: result.failureId, data: { target: 'usage' } })
+      }
       return result
     } catch (error) {
       const primary = captureFailure(error, { secrets: input.apiKey ? [input.apiKey] : [] })
@@ -499,7 +510,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         const failureAtMs = Date.now()
         const primary = captureFailure(error)
         scopedLog({ sub: 'insight', event: 'insight.failed', lvl: 'ERROR', reqNo, ...primary,
-          data: { ...(error instanceof InsightValidationError && error.validation), phase,
+          data: { ...(error instanceof InsightValidationError && error.facts), phase,
             ...(analyzedMessages !== undefined && { readCount: analyzedMessages }),
             ...(error instanceof InsightBudgetError && { budget: error.budget.name, limit: error.budget.limit }) } })
         const patch = { state: 'failed' as const, error: explanation(error), failureAtMs, failureOperationId: operation.id }

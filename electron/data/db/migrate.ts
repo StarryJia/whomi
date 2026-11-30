@@ -3,7 +3,18 @@ import { schema, schemaVersion, selfOptOutSchema, importStateSchema, messageKind
 import { aiSchema, insightSchema } from '../ai/schema'
 import { migrateAiThreads } from '../ai/thread-migration'
 import { hasWechatRecallMarker } from '../parsers/wechat-recall'
-import { captureFailure, type LogSink } from '../../../src/shared/log-emitter'
+import { BoundaryError } from '../../../src/shared/boundary-error'
+import { attachFailure, captureFailure, type LogSink } from '../../../src/shared/log-emitter'
+
+export class UnsupportedDatabaseVersion extends BoundaryError {
+  constructor(readonly versions: { fromVersion: number; toVersion: number }) {
+    super('DB_VERSION_UNSUPPORTED')
+    const evidence = captureFailure(this)
+    const detail = `Database schema version ${versions.fromVersion} is newer than supported version ${versions.toVersion}`
+    attachFailure(this, { ...evidence, err: { ...evidence.err, detail } })
+  }
+}
+
 export function migrateStore(store: Pick<Store, 'writer'>, log?: LogSink): void {
   const db = store.writer
   const version = db.pragma('user_version', { simple: true }) as bigint
@@ -11,7 +22,7 @@ export function migrateStore(store: Pick<Store, 'writer'>, log?: LogSink): void 
   const data = { fromVersion: Number(version), toVersion: schemaVersion }
   log?.({ sub: 'db', event: 'db.migration.start', data })
   try {
-    if (version > BigInt(schemaVersion)) throw new Error('请升级应用后打开资料库。')
+    if (version > BigInt(schemaVersion)) throw new UnsupportedDatabaseVersion(data)
     // 重建被其他表引用的数据表时，事务提交前统一检查外键。
     db.pragma('foreign_keys = OFF')
     db.transaction(() => {
@@ -91,11 +102,12 @@ export function migrateStore(store: Pick<Store, 'writer'>, log?: LogSink): void 
       ) STRICT;`)
       const violations = (db.pragma('foreign_key_check') as unknown[]).length
       log?.({ sub: 'db', event: 'db.foreign_key_check', lvl: violations ? 'ERROR' : 'INFO', data: { violations } })
-      if (violations) throw new Error('资料库迁移失败，请从备份恢复后重试。')
+      if (violations) throw new Error('Database migration failed foreign key check')
       db.pragma(`user_version = ${schemaVersion}`)
     }).immediate()
   } catch (error) {
-    log?.({ sub: 'db', event: 'db.migration.failed', lvl: 'ERROR', ...captureFailure(error, { origin: 'system', decisionCode: 'MIGRATION_FAILED' }), data })
+    const evidence = captureFailure(error, { origin: 'system', decisionCode: error instanceof BoundaryError ? error.code : 'MIGRATION_FAILED' })
+    log?.({ sub: 'db', event: 'db.migration.failed', lvl: 'ERROR', ...evidence, data })
     throw error
   } finally { db.pragma('foreign_keys = ON') }
   log?.({ sub: 'db', event: 'db.migration.end', data })

@@ -39,6 +39,7 @@ const checkpointIssues: Readonly<Record<string, string>> = {
 function describeValidation(facts: LogData, segmentNo?: LogValue, corrected = false): string | undefined {
   const { site, rule, expected, observed } = facts
   if (typeof rule !== 'string') return
+  if (site === 'completeAnalysis' && rule === 'completedStateRequired') return '保存报告后，任务仍未完成。'
   if (site === 'checkProgress' || site === 'extractMessageFragments') {
     if (Object.hasOwn(checkpointIssues, rule)) return checkpointIssues[rule] + '请重新生成洞察。'
     return
@@ -69,11 +70,16 @@ export class InsightValidationError extends BoundaryError {
     super(code, ruleAction)
     const evidence = captureFailure(this, { origin: 'whomi', decisionCode: code })
     attachFailure(this, { ...evidence, err: { ...evidence.err, detail: 'Insight validation failed: ' + validation.rule } })
+    // Model retries read the rule's original repair instruction from the error.
+    Object.assign(this, { action: ruleAction, message: ruleAction })
   }
   atAttempt(corrected: boolean, segmentNo?: number) {
     this.corrected = corrected
     this.segmentNo = segmentNo
     return this
+  }
+  get facts(): LogData {
+    return { ...this.validation, ...(this.corrected && { corrected: true }), ...(this.segmentNo !== undefined && { segmentNo: this.segmentNo }) }
   }
   get businessDetail(): string {
     return describeValidation(this.validation, this.segmentNo, this.corrected) ?? this.ruleAction
@@ -89,6 +95,6 @@ export function logInsightFailure(log: LogSink | undefined, event: string, error
   const evidence = captureFailure(error)
   const { reqNo, ...facts } = data
   log?.({ sub: event === 'persist.failed' ? 'storage' : 'insight', event, lvl: 'ERROR', ...evidence, causedBy,
-    ...(typeof reqNo === 'number' && { reqNo }), data: error instanceof InsightValidationError ? { ...error.validation, ...facts } : facts })
+    ...(typeof reqNo === 'number' && { reqNo }), data: error instanceof InsightValidationError ? { ...error.facts, ...facts } : facts })
   return evidence.failureId
 }

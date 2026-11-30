@@ -1,16 +1,42 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { createLogJournal } from '../../electron/main/logging/journal'
 import { createRendererLogReceiver } from '../../electron/main/logging/renderer'
 import { captureFailure, createProcessEmitter } from '../../src/shared/log-emitter'
+import type { DesktopApi } from '../../src/shared/desktop-api'
 import type { ExportManifest, LogRecord } from '../../src/shared/logging-contract'
+import { rendererErrorChannel } from '../../src/shared/renderer-logging'
 
 function readExport(path: string) {
   const [manifest, ...rows] = readFileSync(path, 'utf8').trimEnd().split('\n').map(line => JSON.parse(line))
   return { manifest: manifest as ExportManifest, rows: rows as LogRecord[] }
 }
+
+it('forwards only valid operation IDs from the exposed preload reporter', async () => {
+  const exposeInMainWorld = vi.fn<(_name: string, api: DesktopApi) => void>()
+  const send = vi.fn()
+  vi.doMock('electron', () => ({ contextBridge: { exposeInMainWorld }, ipcRenderer: { send }, webUtils: {} }))
+  const argv = process.argv
+  try {
+    process.argv = [...argv, '--whomi-log-boot=boot', '--whomi-log-instance=window']
+    await import('../../electron/preload/index')
+    const report = exposeInMainWorld.mock.calls[0][1].reportRendererError!
+    const evidence = captureFailure({ code: 'MODEL_REQUEST_FAILED', httpStatus: 429 }, { origin: 'provider' })
+    const opId = 'bc8a77a8-b1ef-45c2-b93a-fb9ea1173282'
+    report('ui.unhandled_rejection', evidence, opId)
+    report('ui.unhandled_rejection', evidence, 'invalid operation id')
+    expect(send.mock.calls).toMatchObject([
+      [rendererErrorChannel, { event: 'ui.unhandled_rejection', opId, ...evidence }],
+      [rendererErrorChannel, { event: 'ui.unhandled_rejection', ...evidence }],
+    ])
+    expect(send.mock.calls[1][1]).not.toHaveProperty('opId')
+  } finally {
+    process.argv = argv
+    vi.doUnmock('electron')
+  }
+})
 
 it('bounds renderer reports, admits trusted UI errors and preserves source sequences across navigation', async () => {
   const root = mkdtempSync(join(tmpdir(), 'whomi-renderer-log-'))
@@ -21,10 +47,12 @@ it('bounds renderer reports, admits trusted UI errors and preserves source seque
   const first = createProcessEmitter({ ...identity, procInst: 'window_first' }, record => receive(true, record))
   const evidence = captureFailure(new SyntaxError('Invalid JSON: PRIVATE CONTENT'))
   try {
-    first({ sub: 'ui', event: 'ui.error', lvl: 'ERROR', ...evidence })
+    const opId = 'bc8a77a8-b1ef-45c2-b93a-fb9ea1173282'
+    first({ sub: 'ui', event: 'ui.error', lvl: 'ERROR', ...evidence, opId })
     const restart = createProcessEmitter({ ...identity, procInst: 'window_second' }, record => receive(true, record))
     restart({ sub: 'ui', event: 'ui.error', lvl: 'ERROR', ...evidence })
     restart({ sub: 'ui', event: 'ui.error', lvl: 'ERROR', ...evidence, data: { value: 'PRIVATE CONTENT' } })
+    restart({ sub: 'ui', event: 'ui.error', lvl: 'ERROR', ...evidence, opId: 'invalid operation id' })
     receive(false, {})
     for (let n = 0; n < 24; n++) restart({ sub: 'ui', event: 'ui.unhandled_rejection', lvl: 'ERROR', ...evidence })
     time += 60_000
@@ -33,7 +61,7 @@ it('bounds renderer reports, admits trusted UI errors and preserves source seque
     const contents = readFileSync(join(root, 'logs', 'whomi.jsonl'), 'utf8')
     const rows: LogRecord[] = contents.trimEnd().split('\n').map(line => JSON.parse(line))
     expect(rows.filter(row => row.proc === 'renderer')).toHaveLength(21)
-    expect(rows.filter(row => row.event === 'ui.error').map(row => row.srcSeq)).toEqual([1, 1])
+    expect(rows.filter(row => row.event === 'ui.error').map(row => [row.srcSeq, row.opId])).toEqual([[1, opId], [1, undefined]])
     expect(rows.filter(row => row.event === 'ipc.rejected').map(row => row.data?.reason)).toEqual(['invalidRecord', 'untrustedCaller', 'rateLimit'])
     expect(rows.filter(row => row.event === 'journal.renderer_dropped').map(row => row.data?.droppedCount)).toEqual([1, 5])
     expect(contents).not.toContain('PRIVATE CONTENT')

@@ -69,6 +69,7 @@ function field(value: unknown, key: string): unknown {
 
 // Journal records carry control codes instead of localized UI actions.
 const businessRules: Record<string, string> = {
+  DB_VERSION_UNSUPPORTED: '请升级应用后打开资料库。',
   AI_STOPPED: '回答已停止。',
   MODEL_OUTPUT_LIMIT: '已达到模型输出上限，请更换输出容量更大的模型后继续洞察。',
   MODEL_CONTEXT_LIMIT: '洞察请求超出模型容量，请缩小分析范围或选择更大上下文的模型。',

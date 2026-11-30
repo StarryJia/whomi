@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { BoundaryError, validateError, validateSnapshot } from '../../src/shared/desktop-validation'
 import type { ImportSnapshot } from '../../src/shared/import-contract'
-import { acceptChildLog, childLogEnvironment, type ChildHostLogging } from './logging/child-emitter'
+import { acceptChildLog, childLogEnvironment, recoverExitedChildLogs, type ChildHostLogging } from './logging/child-emitter'
 import { attachFailure, captureFailure, validateFailureEvidence, type FailureEvidence } from '../../src/shared/log-emitter'
 import { validateLogInput } from '../../src/shared/logging-contract'
 
@@ -15,6 +15,12 @@ export interface DataHost {
   readonly stackState: 'available' | 'unavailable'
   inFlight(): { reqNo: number; opId?: string }[]
   onEvent(listener: (snapshot: ImportSnapshot) => void): () => void
+}
+
+function dataExitError(evidence?: FailureEvidence) {
+  const unsupported = evidence?.err.decisionCode === 'DB_VERSION_UNSUPPORTED' || evidence?.err.code === 'DB_VERSION_UNSUPPORTED'
+  const error = new BoundaryError(unsupported ? 'DB_VERSION_UNSUPPORTED' : 'SERVICE_UNAVAILABLE')
+  return evidence ? attachFailure(error, evidence) : error
 }
 
 export function startDataHost(userDataPath: string, onUpgrade?: (fromVersion: number, toVersion: number) => void, logging?: ChildHostLogging): DataHost {
@@ -34,16 +40,19 @@ export function startDataHost(userDataPath: string, onUpgrade?: (fromVersion: nu
   const pending = new Map<number, { resolve(value: unknown): void; reject(error: Error): void; opId?: string }>()
   const inFlight = () => Array.from(pending, ([reqNo, request]) => ({ reqNo, opId: request.opId }))
   const listeners = new Set<(snapshot: ImportSnapshot) => void>()
-  const exited = new Promise<void>((resolve) => child.once('exit', (exitCode) => {
+  const exited = new Promise<void>((resolve) => child.once('exit', async (exitCode) => {
     closed = true
     exitingRequests = inFlight()
+    const recovery = !plannedShutdown && logging ? recoverExitedChildLogs(logging, 'data', procInst) : undefined
+    fatal ??= recovery?.fatal
     const evidence = fatal ?? captureFailure({ code: 'DATA_PROCESS_GONE' }, { origin: 'runtime', decisionCode: 'SERVICE_UNAVAILABLE' })
     logging?.log({ sub: 'process', event: 'process.exit', lvl: plannedShutdown ? 'INFO' : 'ERROR', ...(!plannedShutdown && evidence),
       data: { role: 'data', procInst, exitCode, plannedShutdown, stackState: fatal?.err.stack?.length ? 'available' : 'unavailable',
         reqNos: exitingRequests.map(request => request.reqNo), opIds: exitingRequests.flatMap(request => request.opId ? [request.opId] : []) } })
-    for (const request of pending.values()) request.reject(attachFailure(new BoundaryError('SERVICE_UNAVAILABLE'), evidence))
+    for (const request of pending.values()) request.reject(dataExitError(evidence))
     pending.clear()
     listeners.clear()
+    if (recovery) await recovery.writes
     resolve()
   }))
   const rejected = (reason: string, reqNo?: number) => logging?.log({ sub: 'ipc', event: 'ipc.rejected', lvl: 'WARN', reqNo,
@@ -54,7 +63,7 @@ export function startDataHost(userDataPath: string, onUpgrade?: (fromVersion: nu
       const row = message.record
       if (logging && validateLogInput(row) && row.proc === 'data' && row.procInst === procInst && row.bootId === logging.bootId
         && row.lvl === 'FATAL' && row.failureId && row.err) fatal = { failureId: row.failureId, err: row.err }
-      acceptChildLog(logging, 'data', procInst, row)
+      void acceptChildLog(logging, 'data', procInst, row, ack => { if (!closed) child.postMessage(ack) })
       return
     }
     if (message?.event === 'databaseUpgrade') {
@@ -88,7 +97,7 @@ export function startDataHost(userDataPath: string, onUpgrade?: (fromVersion: nu
     procInst, get plannedShutdown() { return plannedShutdown }, get stackState() { return fatal?.err.stack?.length ? 'available' : 'unavailable' },
     inFlight: () => pending.size ? inFlight() : exitingRequests,
     request<T>(method: string, payload: unknown, opId?: string): Promise<T> {
-      if (closed) return Promise.reject(new BoundaryError('SERVICE_UNAVAILABLE'))
+      if (closed) return Promise.reject(dataExitError(fatal))
       return new Promise<T>((resolve, reject) => {
         const id = ++sequence
         pending.set(id, { resolve: resolve as (value: unknown) => void, reject, opId })

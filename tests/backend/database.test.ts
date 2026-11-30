@@ -3,6 +3,7 @@ import { expect, test } from 'vitest'
 import { openStore } from '../../electron/data/db/open'
 import { legacyMessageSchema, schema, schemaVersion, selfOptOutSchema } from '../../electron/data/db/schema'
 import { temporaryStore } from './helpers'
+import type { LogEvent } from '../../src/shared/log-emitter'
 test('migrates and reopens a durable store with independent committed reads', () => {
   const temp = temporaryStore(); const store = openStore(temp.path)
   try {
@@ -23,6 +24,25 @@ test('rejects newer schemas without changing their contents', () => {
   db.exec(`PRAGMA user_version=${schemaVersion+1}; CREATE TABLE future(value TEXT); INSERT INTO future VALUES ('kept')`); db.close()
   try { expect(() => openStore(temp.path)).toThrow(/升级/)
     const check = new Database(temp.path); expect(check.prepare('SELECT value FROM future').get()).toEqual({value:'kept'}); check.close()
+  } finally { temp.cleanup() }
+})
+
+test('records a failed foreign key check and rolls back the migration', () => {
+  const temp = temporaryStore()
+  try {
+    const store = openStore(temp.path)
+    try {
+      store.writer.exec(`PRAGMA foreign_keys=OFF; DROP TABLE ai_insight_evidence_cards; PRAGMA user_version=17;
+        INSERT INTO source_conversations(conversation_id,platform,namespace) VALUES (999,'test','orphan')`)
+    } finally { store.close() }
+    const events: LogEvent[] = []
+    const detail = 'Database migration failed foreign key check'
+    expect(() => openStore(temp.path, undefined, event => events.push(event))).toThrow(detail)
+    expect(events.find(event => event.event === 'db.migration.failed')).toMatchObject({
+      lvl: 'ERROR', err: { detail, decisionCode: 'MIGRATION_FAILED' }, data: { fromVersion: 17, toVersion: schemaVersion },
+    })
+    const check = new Database(temp.path, { readonly: true })
+    try { expect(check.pragma('user_version', { simple: true })).toBe(17) } finally { check.close() }
   } finally { temp.cleanup() }
 })
 

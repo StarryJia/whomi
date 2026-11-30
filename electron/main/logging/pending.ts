@@ -3,7 +3,7 @@ import { closeSync, fstatSync, fsyncSync, lstatSync, opendirSync, readdirSync, r
 import { join } from 'node:path'
 import { validateLogInput, type LogInputRecord } from '../../../src/shared/logging-contract'
 import { serializeBoundedJsonlLine } from '../../../src/shared/log-sanitization'
-import { checkedLogFile, ensureLogDirectory, isExportName, JOURNAL_MAX_BYTES, listSegments, logPaths,
+import { checkDirectory, checkedLogFile, ensureLogDirectory, isExportName, JOURNAL_MAX_BYTES, listSegments, logPaths,
   openLogFile, PENDING_MAX_BYTES, type LogPaths } from './paths'
 
 const pendingName = /^(?:main|data|agent)-[\da-f]{32}-\d{16}-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.jsonl$/
@@ -36,7 +36,7 @@ function unchanged(a: Stats, b: Stats) {
   return a.dev === b.dev && a.ino === b.ino && a.size === b.size && a.mtimeMs === b.mtimeMs
 }
 
-function removeUnchanged(file: FileSnapshot) {
+export function removeUnchanged(file: FileSnapshot) {
   try {
     if (!unchanged(file.stat, checkedLogFile(file.path))) return false
     unlinkSync(file.path)
@@ -62,28 +62,49 @@ export function prunePending(paths: LogPaths) {
   return bytes
 }
 
+function retainedJournalBytes(paths: LogPaths) {
+  let bytes = 0
+  for (const path of listSegments(paths)) bytes += checkedLogFile(path).size
+  ensureLogDirectory(paths.exports)
+  for (const name of readdirSync(paths.exports)) if (isExportName(name)) bytes += checkedLogFile(join(paths.exports, name)).size
+  return bytes
+}
+
 function fitsBudget(paths: LogPaths, additional = 0) {
   let bytes = additional
   for (const file of pendingFiles(paths)) bytes += file.stat.size
   if (bytes > PENDING_MAX_BYTES) return false
-  // The main writer may already be gone when the last child tries to spool a crash.
-  for (const path of listSegments(paths)) bytes += checkedLogFile(path).size
-  ensureLogDirectory(paths.exports)
-  for (const name of readdirSync(paths.exports)) if (isExportName(name)) bytes += checkedLogFile(join(paths.exports, name)).size
-  return bytes <= JOURNAL_MAX_BYTES
+  try { return bytes + retainedJournalBytes(paths) <= JOURNAL_MAX_BYTES }
+  catch (error) {
+    // Main may rotate a segment or prune an export between listing and stat.
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return bytes + retainedJournalBytes(paths) <= JOURNAL_MAX_BYTES
+  }
 }
 
-export function writePendingSync(installDirectory: string, record: LogInputRecord, secrets?: readonly string[]): boolean {
+export function requiresChildLogAck(record: LogInputRecord) {
+  return record.lvl === 'ERROR' || record.lvl === 'FATAL' || record.event === 'ipc.rejected'
+}
+
+function sourcePrefix(bootId: string, proc: LogInputRecord['proc'], procInst: string) {
+  const source = createHash('sha256').update(bootId + '/' + procInst).digest('hex').slice(0, 32)
+  return proc + '-' + source + '-'
+}
+
+function sequencePrefix(srcSeq: number) {
+  return String(srcSeq).padStart(16, '0') + '-'
+}
+
+export function spoolPendingSync(installDirectory: string, record: LogInputRecord, secrets?: readonly string[]): string | undefined {
   let temporary: FileSnapshot | undefined
   try {
-    if (record.proc === 'renderer') return false
+    if (record.proc === 'renderer') return
     const line = serializeBoundedJsonlLine(record, secrets)
-    if (!validateLogInput(JSON.parse(line))) return false
+    if (!validateLogInput(JSON.parse(line))) return
     const paths = logPaths(installDirectory)
-    if (!fitsBudget(paths, Buffer.byteLength(line))) return false
-    const source = createHash('sha256').update(record.bootId + '/' + record.procInst).digest('hex').slice(0, 32)
-    const sequence = String(record.srcSeq).padStart(16, '0'), id = randomUUID()
-    const destination = join(paths.pending, [record.proc, source, sequence, id].join('-') + '.jsonl')
+    if (!fitsBudget(paths, Buffer.byteLength(line))) return
+    const prefix = sourcePrefix(record.bootId, record.proc, record.procInst), id = randomUUID()
+    const destination = join(paths.pending, prefix + sequencePrefix(record.srcSeq) + id + '.jsonl')
     const path = join(paths.pending, '.pending-' + id + '.tmp')
     const fd = openLogFile(path, 'wx')
     try { writeFileSync(fd, line); fsyncSync(fd) }
@@ -92,15 +113,28 @@ export function writePendingSync(installDirectory: string, record: LogInputRecor
       finally { closeSync(fd) }
     }
     // Include other processes' staged bytes before making this record visible to replay.
-    if (!fitsBudget(paths) || !unchanged(temporary.stat, checkedLogFile(path)) || lstatSync(destination, { throwIfNoEntry: false })) return false
+    if (!fitsBudget(paths) || !unchanged(temporary.stat, checkedLogFile(path)) || lstatSync(destination, { throwIfNoEntry: false })) return
     renameSync(path, destination)
     temporary = undefined
-    return true
-  } catch { return false }
+    return destination
+  } catch { return undefined }
   finally {
     if (temporary) {
       try { removeUnchanged(temporary) } catch { /* A later replay can collect an abandoned staging file. */ }
     }
+  }
+}
+
+export function writePendingSync(installDirectory: string, record: LogInputRecord, secrets?: readonly string[]): boolean {
+  return spoolPendingSync(installDirectory, record, secrets) !== undefined
+}
+
+export function removePendingSync(path: string) {
+  try {
+    checkedLogFile(path)
+    unlinkSync(path)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
   }
 }
 
@@ -121,6 +155,28 @@ function readPending({ path, stat }: FileSnapshot) {
   try { record = JSON.parse(text) } catch { return 'invalidJson' }
   if (!validateLogInput(record)) return 'invalidRecord'
   return record.proc === 'renderer' ? 'renderer' : record
+}
+
+export function readPendingForProcess(installDirectory: string, bootId: string, proc: 'agent' | 'data', procInst: string) {
+  const paths = logPaths(installDirectory)
+  const prefix = sourcePrefix(bootId, proc, procInst)
+  const entries: (FileSnapshot & { record: LogInputRecord })[] = []
+  let names: string[]
+  try {
+    checkDirectory(paths.pending)
+    names = readdirSync(paths.pending)
+  } catch { return entries }
+  for (const name of names) {
+    if (!name.startsWith(prefix) || !pendingName.test(name)) continue
+    const path = join(paths.pending, name)
+    try {
+      const stat = checkedLogFile(path)
+      const record = readPending({ path, stat })
+      if (record && typeof record !== 'string' && record.bootId === bootId && record.proc === proc && record.procInst === procInst &&
+        name.startsWith(sequencePrefix(record.srcSeq), prefix.length)) entries.push({ path, stat, record })
+    } catch { /* Other writers may remove a file while the exited child's records are being recovered. */ }
+  }
+  return entries.sort((a, b) => a.record.srcSeq - b.record.srcSeq)
 }
 
 export function* replayPendingBatches(paths: LogPaths, consume: (record: LogInputRecord) => boolean,

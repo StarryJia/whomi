@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import { readFile } from 'node:fs/promises'
+import { readdir, readFile } from 'node:fs/promises'
 import { dirname } from 'node:path'
 import { utilityProcess } from 'electron'
 import { startAgentHost } from '../../electron/main/ai-host'
@@ -15,8 +15,9 @@ import { defaultProcessing } from '../../src/shared/settings-contract'
 import { cherryAccountRunner, copilotBaseUrl, grokBaseUrl } from '../../electron/main/cherry-accounts-runner'
 import { serializableError } from '../../src/shared/desktop-validation'
 import { logPaths } from '../../electron/main/logging/paths'
+import { writePendingSync } from '../../electron/main/logging/pending'
 import { temporaryStore } from './helpers'
-import { journalFixture } from './journal-fixture'
+import { journalFixture, readJournalRecords } from './journal-fixture'
 
 it('preserves outer SDK codes when the nested provider error contains only a message', () => {
   const observed = new ProviderObservation(), signal = new AbortController().signal
@@ -265,6 +266,41 @@ it('preserves a string error raised by the OpenAI SSE decoder at HTTP 200', asyn
 })
 
 vi.mock('electron', () => ({ utilityProcess: { fork: vi.fn() } }))
+
+it('retains the exited agent’s spooled fatal evidence if its log message never arrives and journal ingestion fails', async () => {
+  const temp = temporaryStore(), directory = dirname(temp.path), paths = logPaths(directory)
+  const { journal } = journalFixture(directory)
+  const child = Object.assign(new EventEmitter(), { postMessage: vi.fn(), kill: vi.fn() })
+  vi.mocked(utilityProcess.fork).mockReturnValueOnce(child as unknown as ReturnType<typeof utilityProcess.fork>)
+  const host = startAgentHost(directory, { ...journal, installDirectory: directory, ingestChildRecord: async () => false })
+  const spoolFatal = (procInst: string, detail: string) => {
+    const fatal = captureFailure(new Error(detail), { origin: 'runtime' })
+    expect(writePendingSync(directory, { proc: 'agent', pid: 777, bootId: journal.bootId, procInst,
+      ts: new Date().toISOString(), monoMs: 1, srcSeq: 1, sub: 'process', event: 'process.uncaught_exception', lvl: 'FATAL', ...fatal })).toBe(true)
+    return fatal
+  }
+  try {
+    await journal.flush()
+    const pending = host.run(copilotInput, { signal: new AbortController().signal, onText() {} })
+    const fatal = spoolFatal(host.procInst, 'Agent runtime crashed')
+    const unrelated = spoolFatal('other-agent', 'Another agent crashed')
+    child.emit('exit', 1)
+    await expect(pending).rejects.toMatchObject({ code: 'AGENT_UNAVAILABLE', failureId: fatal.failureId, err: fatal.err })
+    expect(host.stackState).toBe('available')
+    await journal.flush()
+    expect(await readJournalRecords(paths.active)).toContainEqual(expect.objectContaining({ event: 'process.exit', failureId: fatal.failureId }))
+    expect(await readdir(paths.pending)).toHaveLength(2)
+    await journal.close()
+    const next = journalFixture(directory).journal
+    try {
+      await next.flush()
+      const rows = await readJournalRecords(paths.active)
+      expect(rows.filter(row => row.event === 'process.uncaught_exception').map(row => row.failureId).sort())
+        .toEqual([fatal.failureId, unrelated.failureId].sort())
+      expect(await readdir(paths.pending)).toEqual([])
+    } finally { await next.close() }
+  } finally { await journal.close(); temp.cleanup() }
+})
 
 it('transports child journal records, callback evidence and the last active request across exit', async () => {
   const logs: LogEvent[] = []

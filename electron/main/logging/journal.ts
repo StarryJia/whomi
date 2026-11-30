@@ -9,7 +9,7 @@ import { sanitizeDiagnosticError, sanitizeLogData, serializeBoundedJsonlLine } f
 import { createLogExporter, pruneExports } from './exporter'
 import { JournalIndex } from './journal-index'
 import { checkedLogFile, ensureLogDirectory, JOURNAL_MAX_BYTES, listSegments, logPaths, openLogFile } from './paths'
-import { prunePending, replayPendingBatches, writePendingSync } from './pending'
+import { prunePending, replayPendingBatches, requiresChildLogAck, writePendingSync } from './pending'
 import { readJournalLines } from './reader'
 import { createStackResolver } from './source-map'
 
@@ -300,7 +300,8 @@ export function createLogJournal(options: Options) {
     }
     yield* replayPendingBatches(paths, input => {
       if (!sourcePersisted(input, true)) append(prepare(input), false, true)
-      return true
+      // The current child's exit callback still needs its fatal evidence if the port dropped the message.
+      return !(input.bootId === bootId && input.proc !== 'main' && input.lvl === 'FATAL')
     }, (count, reasons) => {
       internal({ sub: 'journal', event: 'journal.pending_corrupt', lvl: 'WARN', data: { count, reasons } })
     })
@@ -376,7 +377,8 @@ export function createLogJournal(options: Options) {
       || (input.lvl === 'DEBUG' && !debugEnabled)) return Promise.resolve(false)
     let record: LogRecord
     try { record = prepare(input, secrets) } catch { return Promise.resolve(false) }
-    return enqueue(() => write(() => { if (!sourcePersisted(record, record.lvl === 'FATAL')) append(record, false) }, record.opId))
+    const durable = record.proc === 'renderer' ? record.lvl === 'FATAL' : requiresChildLogAck(record)
+    return enqueue(() => write(() => { if (!sourcePersisted(record, durable)) append(record, false, durable) }, record.opId))
   }
   function beginOperation({ sub, action, opId = randomUUID(), prevOpId }: StartOperation) {
     if (closed) throw Error('Journal is closed')

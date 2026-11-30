@@ -455,3 +455,34 @@ test.each(['半句', ''])('length-limited dialogue remains failed and retryable 
   expect(state.turn).toMatchObject({ state: 'failed', text })
   expect(state.turn).not.toHaveProperty('checkpoint', 'must-not-commit')
 })
+
+test.each(['diagnosed', 'failureIdOnly', 'diagnosticOnly', 'lengthOnly', 'completed'] as const)('retains the primary failure when saving usage for a %s result fails', async outcome => {
+  const fixture = turnStorage()
+  const logs: LogEvent[] = []
+  const limit = captureFailure({ detail: 'Model output limit reached' }, { origin: 'runtime', decisionCode: 'MODEL_OUTPUT_LIMIT' })
+  const service = createAiService({
+    storage: async (method, args) => {
+      if (method === 'modelSecret') return { ...await fixture.storage(method, args), encryptedKey: 'fixture-secret' }
+      if (method === 'recordUsage' && (args[0] as { usage: { outputTokens?: number } }).usage.outputTokens === 1000) throw new Error('Disk full: fixture-secret')
+      return fixture.storage(method, args)
+    },
+    log: event => logs.push(event), secrets: { encrypt: String, decrypt: String },
+    runtime: { run: async () => ({ text: '回答', usage: { outputTokens: 1000 }, checkpoint: '',
+      ...(outcome !== 'completed' && { stopReason: 'length' as const }), ...(outcome === 'diagnosed' && limit),
+      ...(outcome === 'failureIdOnly' && { failureId: limit.failureId }), ...(outcome === 'diagnosticOnly' && { err: limit.err }) }) },
+  })
+  await service.sendTurn({ threadId: '1', requestId: 'request', prompt: '问题', referenceIds: [], modelId: 'm' })
+  await service.idle()
+  const primary = logs.find(event => event.event === 'conversation.turn_failed')
+  expect(fixture.turn.state).toBe('failed')
+  if (outcome === 'completed') {
+    expect(primary?.err).toMatchObject({ detail: 'Disk full: [redacted]' })
+    return
+  }
+  if (outcome === 'diagnosed') expect(primary).toMatchObject(limit)
+  if (outcome === 'failureIdOnly') expect(primary?.failureId).toBe(limit.failureId)
+  if (outcome === 'diagnosticOnly') expect(primary?.err).toEqual(limit.err)
+  expect(primary).toMatchObject({ failureId: expect.any(String), err: { decisionCode: 'MODEL_OUTPUT_LIMIT' } })
+  expect(logs.find(event => event.event === 'persist.failed')).toMatchObject({ sub: 'storage', lvl: 'ERROR',
+    err: { detail: 'Disk full: [redacted]' }, causedBy: primary?.failureId, data: { target: 'usage' } })
+})

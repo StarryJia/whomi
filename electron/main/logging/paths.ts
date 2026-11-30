@@ -25,7 +25,7 @@ function canonical(path: string) {
   return process.platform === 'win32' ? resolved.toLowerCase() === path.toLowerCase() : resolved === path
 }
 
-function checkDirectory(path: string) {
+export function checkDirectory(path: string) {
   if (!lstatSync(path).isDirectory() || !canonical(path)) throw Error('Invalid log directory')
 }
 
