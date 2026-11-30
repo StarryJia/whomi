@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { SignJWT } from 'jose'
 import { afterEach, expect, test, vi } from 'vitest'
 import type { RuntimeInput } from '../../electron/main/ai-service'
+import type { LogEvent } from '../../src/shared/log-emitter'
 
 const getFactory = async () => {
   const module = await import('../../electron/main/cherry-accounts').catch(() => undefined)
@@ -25,6 +26,20 @@ test.each(['copilot','grok-cli'] as const)('unconfigured %s login stops before a
   const create=await getFactory(),o=options(),auth=create(provider,{...o,clientId:''})
   await expect(auth.signIn()).rejects.toMatchObject({code:'ACCOUNT_CLIENT_REQUIRED'})
   expect(o.fetch).not.toHaveBeenCalled();expect(o.openBrowser).not.toHaveBeenCalled()
+})
+
+test('device grant failure records provider evidence without persisting the device code or returned token', async () => {
+  const create = await getFactory(), o = options(), logs: LogEvent[] = []
+  o.fetch.mockResolvedValueOnce(Response.json({ device_code: 'device-example-secret', user_code: 'ABCD-1234',
+    verification_uri: 'https://github.com/login/device', expires_in: 120, interval: 1 }))
+  o.fetch.mockResolvedValueOnce(Response.json({ error: 'custom.denied', error_description: 'Denied device-example-secret, ABCD-1234 and response-token',
+    access_token: 'response-token' }, { status: 403 }))
+  const auth = create('copilot', { ...o, log: row => logs.push(row) })
+  cleanup.push(() => auth.close())
+  await expect(auth.signIn()).rejects.toHaveProperty('code', 'ACCOUNT_ACCESS')
+  expect(logs.at(-1)).toMatchObject({ event: 'auth.sign_in.failed', data: { provider: 'copilot' }, err: {
+    providerCode: 'custom.denied', httpStatus: 403, detail: 'Denied [redacted], [redacted] and [redacted]' } })
+  for (const secret of ['device-example-secret', 'ABCD-1234', 'response-token']) expect(JSON.stringify(logs)).not.toContain(secret)
 })
 
 test('Copilot device authorization keeps the device secret local, exchanges with Whomi identity and only streams complete text',async()=>{
@@ -91,11 +106,11 @@ test('Grok uses its registered callback and fixed local catalog, sends the selec
     expect(new Headers(init?.headers).has('openai-organization')).toBe(false)
     expect(new Headers(init?.headers).has('openai-project')).toBe(false)
     expect(new Headers(init?.headers).get('x-grok-client-identifier')).toBe('whomi')
-    expect(new Headers(init?.headers).get('x-grok-client-version')).toMatch(/^\d+\.\d+\.\d+/)
+    expect(new Headers(init?.headers).get('x-grok-client-version')).toBe('0.1.12-pr.54.4+build.7')
     expect(JSON.parse(String(init!.body))).toMatchObject({model:'grok-build',instructions:'测试',store:false,stream:true})
     return transcript([{type:'response.output_text.delta',delta:'好'},{type:'response.completed',response:{status:'completed'}}])
   })
-  const auth=create('grok-cli',o);cleanup.push(()=>auth.close())
+  const auth=create('grok-cli',{ ...o, appVersion: '0.1.12-pr.54.4+build.7' });cleanup.push(()=>auth.close())
   const result=auth.signIn();await vi.waitFor(()=>expect(o.openBrowser).toHaveBeenCalled())
   const cb=new URL(authUrl!.searchParams.get('redirect_uri')!)
   expect(cb.href).toBe('http://127.0.0.1:56121/callback')

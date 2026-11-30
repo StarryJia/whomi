@@ -1,3 +1,4 @@
+import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import type { ThinkingLevel } from '../conversation-ai/model-selector'
 import { useCallback, useRef, useState } from 'react'
 import type {
@@ -8,7 +9,7 @@ import type {
 const emptyEntry: ClarificationEntry = { mode: 'cards', draft: '', modelId: '' }
 
 function clearFeedback(entry: ClarificationEntry): ClarificationEntry {
-  return { ...entry, answer: undefined, failedAnswer: undefined, error: undefined, withdrawn: undefined }
+  return { ...entry, answer: undefined, failedAnswer: undefined, error: undefined, errorDetail: undefined, withdrawn: undefined }
 }
 
 function hasModel(models: readonly ClarificationModel[], modelId: string, level?: ThinkingLevel) {
@@ -61,13 +62,13 @@ export function useClarification(adapter?: ClarificationAdapter): ClarificationC
     if (!adapter || entry.pending || entry.receipt || entry.mode !== mode) return
     const snapshot = { ...answer }
     update(questionId, current => ({ ...current, pending: 'submit', answer: snapshot,
-      failedAnswer: undefined, error: undefined, withdrawn: undefined }))
+      failedAnswer: undefined, error: undefined, errorDetail: undefined, withdrawn: undefined }))
     try {
       const receipt = await adapter.submit(questionId, { ...snapshot })
       if (!receipt.answerId.trim()) throw new Error('Missing answer ID')
       update(questionId, current => ({ ...current, pending: undefined, receipt: { ...receipt } }))
-    } catch {
-      update(questionId, current => ({ ...current, pending: undefined, error: 'submit', failedAnswer: snapshot }))
+    } catch (cause) {
+      update(questionId, current => ({ ...current, pending: undefined, error: 'submit', errorDetail: presentDiagnosticFailure(cause), failedAnswer: snapshot }))
     }
   }, [adapter, update])
 
@@ -100,8 +101,8 @@ export function useClarification(adapter?: ClarificationAdapter): ClarificationC
       const withdrawn = await adapter.withdraw(questionId, answerId)
       update(questionId, current => ({ ...clearFeedback(current), pending: undefined,
         receipt: undefined, withdrawn: { ...withdrawn } }))
-    } catch {
-      update(questionId, current => ({ ...current, pending: undefined, error: 'withdraw' }))
+    } catch (cause) {
+      update(questionId, current => ({ ...current, pending: undefined, error: 'withdraw', errorDetail: presentDiagnosticFailure(cause) }))
     }
   }, [adapter, update])
 

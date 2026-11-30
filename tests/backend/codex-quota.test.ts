@@ -3,11 +3,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createCodexQuota } from '../../electron/main/codex-quota'
+import type { LogEvent } from '../../src/shared/log-emitter'
 
 const cleanup: (() => void)[] = []
 afterEach(() => { cleanup.splice(0).reverse().forEach(fn => fn()); vi.useRealTimers() })
 const jwt = (value: object) => 'fixture.' + Buffer.from(JSON.stringify(value)).toString('base64url') + '.fixture'
 function fixture() {
+  const logs: LogEvent[] = []
   const directory = mkdtempSync(join(tmpdir(), 'whomi-quota-test-')), authPath = join(directory, 'auth.json')
   cleanup.push(() => rmSync(directory, { recursive: true, force: true }))
   const writeAuth = (workspace = 'workspace-a', expires = Date.now() / 1000 + 3600) => writeFileSync(authPath, JSON.stringify({ auth_mode: 'chatgpt', tokens: {
@@ -17,10 +19,10 @@ function fixture() {
   writeAuth()
   const response = { plan_type: 'prolite', rate_limit: { primary_window: { used_percent: 38, limit_window_seconds: 604800, reset_at: 1794130454 }, secondary_window: null } }
   const request = vi.fn<typeof fetch>(async () => Response.json(response))
-  const options = { directory, authPath, vault: { encrypt: (s: string) => s, decrypt: (s: string) => s }, fetch: request }
+  const options = { directory, authPath, vault: { encrypt: (s: string) => s, decrypt: (s: string) => s }, fetch: request, log: (row: LogEvent) => logs.push(row) }
   const quota = createCodexQuota(options)
   cleanup.push(() => quota.close())
-  return { quota, options, response, request, writeAuth, authPath, directory }
+  return { quota, options, response, request, writeAuth, authPath, directory, logs }
 }
 
 test('requires explicit connection, retrieves real weekly quota without inventing five hours, and keeps source credentials unchanged', async () => {
@@ -49,6 +51,19 @@ test('preserves real zero, supports two returned windows, and does not infer a m
   f.request.mockResolvedValueOnce(Response.json({ rate_limit: { primary_window: { used_percent: 99.96, limit_window_seconds: 18000 } } }))
   const fraction = await f.quota.read('a', 'read')
   expect(fraction.state === 'ready' && fraction.windows[0].remainingPercent).toBeCloseTo(0.04)
+})
+
+test('quota retains upstream status, reason and open code while excluding all auth source and response credentials', async () => {
+  const f = fixture()
+  const { access_token } = JSON.parse(readFileSync(f.authPath, 'utf8')).tokens
+  f.request.mockResolvedValueOnce(Response.json({ error: { code: 'quota backend 42', message: 'Unavailable for workspace-a ' + access_token },
+    refresh_token: 'private-returned-token' }, { status: 503 }))
+  await expect(f.quota.read('private-local-owner', 'connect')).rejects.toHaveProperty('code', 'CODEX_QUOTA_NETWORK')
+  expect(f.logs.at(-1)).toMatchObject({ event: 'quota.request.failed', lvl: 'ERROR', err: { origin: 'provider', rawCode: 'quota backend 42',
+    httpStatus: 503, decisionCode: 'CODEX_QUOTA_NETWORK', detail: 'Unavailable for [redacted] [redacted]' } })
+  for (const secret of [access_token, 'private-local-owner', 'workspace-a', f.authPath, 'private-returned-token']) expect(JSON.stringify(f.logs)).not.toContain(secret)
+  await f.quota.read('private-local-owner', 'connect')
+  expect(f.logs.at(-1)).toMatchObject({ event: 'quota.request.end', data: { action: 'connect', state: 'ready', windowCount: 1 } })
 })
 
 test('same email does not match another workspace; switching before or during a request removes quota until explicitly reconnected', async () => {
@@ -93,8 +108,20 @@ test('rejects mismatched response identity, malformed windows, redirects, oversi
   await expect(f.quota.read('a', 'connect')).rejects.toMatchObject({ code: 'CODEX_QUOTA_NETWORK', message: expect.not.stringContaining('secret') })
   for (const status of [401, 403]) {
     f.request.mockResolvedValueOnce(new Response('private detail', { status }))
-    expect(await f.quota.read('a', 'connect')).toMatchObject({ state: 'unavailable', reason: 'login-required' })
+    expect(await f.quota.read('a', 'connect')).toMatchObject({ state: 'unavailable', reason: 'login-required', detail: '模型服务返回 HTTP ' + status })
   }
+})
+
+test('a denied quota response keeps its sanitized explanation alongside the sign-in state', async () => {
+  const f = fixture()
+  const { access_token } = JSON.parse(readFileSync(f.authPath, 'utf8')).tokens
+  f.request.mockResolvedValueOnce(Response.json({ error: { message: '工作区禁止访问：' + access_token } }, { status: 403 }))
+  expect(await f.quota.read('a', 'connect')).toEqual({ state: 'unavailable', reason: 'login-required', detail: '工作区禁止访问：[redacted]' })
+  f.request.mockImplementationOnce(async () => {
+    f.writeAuth('other-workspace')
+    return Response.json({ error: { message: 'Previous workspace denied' } }, { status: 403 })
+  })
+  expect(await f.quota.read('a', 'connect')).toEqual({ state: 'unavailable', reason: 'source-changed' })
 })
 
 test('coalesces concurrent reads and bounds network waiting without disclosing transport errors', async () => {

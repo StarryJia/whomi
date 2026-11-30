@@ -2,9 +2,10 @@ import type { SourceHandle } from '../../src/shared/desktop-api'
 import type { ImportSnapshot, StartImportRequest } from '../../src/shared/import-contract'
 import { importSnapshotStates, terminalImportStates } from '../../src/shared/import-contract'
 import { currentImportIssue } from '../../src/shared/import-diagnostics'
-import type { createOperationDiagnostics } from './operation-diagnostics'
+import { sanitizeDiagnosticError } from '../../src/shared/log-sanitization'
+import type { JournalOperations } from './logging/operations'
 
-type Diagnostics = Pick<ReturnType<typeof createOperationDiagnostics>, 'begin' | 'event' | 'end' | 'bind' | 'findByTask' | 'list' | 'resume'>
+type Diagnostics = Pick<JournalOperations, 'begin' | 'event' | 'end' | 'bind' | 'findByTask' | 'list' | 'resume'>
 type ImportTrace = {
   jobId?: string
   createdAt?: number
@@ -19,14 +20,14 @@ type ImportTrace = {
 }
 
 function errorCode(cause: unknown) {
-  return cause && typeof cause === 'object' && 'code' in cause && typeof cause.code === 'string'
-    ? cause.code.toUpperCase().replaceAll('-', '_') : 'OPERATION_FAILED'
+  const err = sanitizeDiagnosticError(cause)
+  return err.code ?? err.rawCode
 }
 
 function snapshotFailure(snapshot: ImportSnapshot) {
   if (snapshot.status !== 'failed' && snapshot.status !== 'partially_completed') return
   const phase = snapshot.failurePhase ?? 'save'
-  const code = (currentImportIssue(phase, snapshot.issues)?.code ?? 'IMPORT_FAILED').toUpperCase().replaceAll('-', '_')
+  const code = currentImportIssue(phase, snapshot.issues)?.code ?? 'IMPORT_FAILED'
   return { phase, code, signature: phase + ':' + code }
 }
 
@@ -53,7 +54,7 @@ export function createImportOperationTracker(log: Diagnostics) {
     const trace = active.get(id)
     if (!trace || trace.ended || trace.saved) return
     const code = errorCode(cause)
-    if (['SERVICE_UNAVAILABLE', 'DATA_PROCESS_GONE', 'INVALID_RESPONSE'].includes(code)) {
+    if (code && ['SERVICE_UNAVAILABLE', 'DATA_PROCESS_GONE', 'INVALID_RESPONSE'].includes(code)) {
       log.event(id, 'prepare', { result: 'unknown', code })
       log.end(id, 'unknown', { code })
       trace.ended = true
@@ -96,7 +97,7 @@ export function createImportOperationTracker(log: Diagnostics) {
       log.event(id, 'scan', { ...scan, result: status === 'failed' ? 'failed' : 'success' })
     }
     if (status === 'staging' || status === 'committing') {
-      log.event(id, status === 'staging' ? 'parse' : 'commit', fields, { progress: !changed })
+      log.event(id, status === 'staging' ? 'parse' : 'commit', fields)
     }
     if (status === 'awaiting_commit' || (status === 'failed' && snapshot.failurePhase === 'parse')) {
       trace.candidates = snapshot.candidates.length
@@ -110,7 +111,7 @@ export function createImportOperationTracker(log: Diagnostics) {
         group.ordinals.push(...samples.slice(0, 3 - group.ordinals.length))
         groups.set(issue.code, group)
       }
-      for (const [code, group] of groups) log.event(id, 'issues', { code: code.toUpperCase().replaceAll('-', '_'), count: group.count,
+      for (const [code, group] of groups) log.event(id, 'issues', { code: code.toUpperCase().replaceAll('-', '_'), rule: code, count: group.count,
         ...(group.ordinals.length && { ordinals: group.ordinals }) })
     }
     if (status === 'completed') {

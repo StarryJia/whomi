@@ -62,7 +62,7 @@ it('原文工具栏直接选择本人，取消和原生关闭后恢复入口焦�
 
 it('成员读取失败可重试，来源推测仍需用户确认', async () => {
   const user = userEvent.setup()
-  const api = { listMembers: vi.fn().mockRejectedValueOnce({ action: '请重新读取成员。' }).mockResolvedValue(members),
+  const api = { listMembers: vi.fn().mockRejectedValueOnce({ code: 'MEMBER_READ_FAILED', action: '请重新读取成员。' }).mockResolvedValue(members),
     confirmSelf: vi.fn(), deleteConversation: vi.fn() }
   render(<ConversationReader api={api} conversation={conversation} />)
   const dialog = await prompt()

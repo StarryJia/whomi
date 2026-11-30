@@ -1,5 +1,14 @@
 # 004 · 对话洞察
 
+- 2026-11-30，第 56 号工单（`codex/issue-56-unified-logging`，基线 `e114fb3`）已完成阶段 1 至阶段 3 全部实现与本机验证，待维护者审阅并决定提交与合并。
+  - **核心改动**：重构统一结构化日志系统（`logs/whomi.jsonl` 与按体积/日期轮转的归档段、`logs/.pending/` 进程崩落补写暂存、`logs/exports/` 按操作或启动切片导出并带完整性清单），覆盖主进程、数据子进程、代理子进程和渲染进程；移除 6 个旧日志写入器与旧版中文文本日志；新增统一脱敏管道与统一错误展示函数（模型明确返回的中英文说明按脱敏原文首屏显示，仅收到失败状态码显示对应状态码提示，无法判定原因统一显示「发生未知错误」）；对齐数据库版本 18 下任务与轮次错误长度上限为 4,096 字符；改版洞察失败通知首屏展示具体原因、超三行原地展开/收起、复制错误与打开本次操作日志；主进程、日志段头与关于页统一使用 Electron 运行时版本号，并输出剥离内嵌源码与本机绝对路径的映射文件及运行时堆栈还原。
+  - **自动化回归**：`npm run typecheck` 通过；`npm run desktop:build` 通过，核查 `out/` 下 10 个 `.map` 映射文件均无 `sourcesContent`、无 `sourceRoot`、无本机绝对路径；`npm run test:backend` 80 个文件 1,297 项全部通过；`VITEST_MAX_WORKERS=2 npm test` 64 个文件 725 项全部通过。[统一日志回归](../../../tests/backend/journal.test.ts) · [脱敏回归](../../../tests/backend/log-sanitization.test.ts) · [错误展示回归](../../../tests/backend/failure-presentation.test.ts) · [堆栈映射回归](../../../tests/backend/source-map.test.ts)
+  - **正常 Windows 用户桌面验证（保留 Electron 沙箱，`DEBUG=pw:browser*`，各轮独立保存）**：
+    - 首轮全量迁移用例（`release/issue-56-verification/desktop-run-1/`，因 PowerShell 启动进程未预取句柄导致 `meta.json` 中 `exitCode` 为空）：43 项通过，1 项跳过（[升级用例](../../../tests/desktop/upgrade.spec.mjs)需打包产物），3 项失败——[导入用例](../../../tests/desktop/import.spec.mjs)仍断言旧标准错误输出、[洞察失败诊断用例](../../../tests/desktop/insight-failure-diagnostics.spec.mjs)未兼容 Windows 剪贴板换行符、`window-shell.spec.mjs` 触发前置窗口遮挡检查（`The test window must be in front of the pointer.`）。
+    - 二轮定向复跑（`release/issue-56-verification/desktop-run-2/`，退出码 `1`）：`import.spec.mjs` 18/18 通过；`insight-failure-diagnostics.spec.mjs` 6 次失败尝试与真机映射堆栈均通过，仅末段断言事件名拼写错误（`op.prepare_failed` 应为 `insight.prepare_failed`）；`window-shell.spec.mjs` 仍因前置窗口遮挡失败。
+    - 三轮复跑（`release/issue-56-verification/desktop-run-3/`，退出码 `0`）：[洞察失败诊断用例](../../../tests/desktop/insight-failure-diagnostics.spec.mjs)全部通过，已人工核对 6 张首屏/窄窗/长文折叠/状态码/未知错误截图及导出的按行分隔 JSON 日志切片。
+  - **未覆盖项与下一步**：`window-shell.spec.mjs` 需无遮挡前台桌面焦点单独复核；`upgrade.spec.mjs` 需打包安装产物后复核。已执行 `npm run native:node` 还原 Node 运行时原生模块并复核类型检查与核心后端 SQLite 回归通过。下一步待维护者审阅差异并确认提交与发起拉取请求。
+
 - 2026-11-29，修复综合成稿时的长消息回查。首次按编号读取后，可用同一编号和片段结束位置继续读原话。用 6,008 字符合成消息复测，单次回查预算为 4,000 词元，第二次读到末句「我最终取消了聚会」。[末句回归](../../../tests/backend/insight-reader.test.ts)及[工具传参回归](../../../tests/backend/pi-runtime.test.ts)均已通过，待维护者复核。
 
 - 2026-11-29，修复拉取请求 #54 的九项审查问题，待维护者验收。

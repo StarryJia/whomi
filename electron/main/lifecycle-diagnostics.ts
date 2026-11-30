@@ -1,11 +1,13 @@
+import { isDiagnosticIdentifier } from '../../src/shared/logging-contract'
+import { operationContext } from './logging/operations'
 import type { SettingsApi } from '../../src/shared/settings-contract'
 import type { ConversationTrace } from '../../src/shared/operation-diagnostics-api'
 import { conversationActions } from '../../src/shared/operation-diagnostics-api'
 import { isOperationId } from '../../src/shared/operation-diagnostics'
-import type { createOperationDiagnostics } from './operation-diagnostics'
+import type { JournalOperations } from './logging/operations'
 import { serializableError } from './ipc'
 
-type Recorder = Pick<ReturnType<typeof createOperationDiagnostics>, 'begin' | 'event' | 'end'>
+type Recorder = Pick<JournalOperations, 'begin' | 'event' | 'end'>
 const categories: Partial<Record<keyof SettingsApi, string>> = {
   savePrompt: 'prompt', saveProcessing: 'processing', setDebug: 'debug',
   selectModel: 'model', saveModel: 'model', removeModel: 'model', syncModels: 'model',
@@ -19,7 +21,7 @@ export async function recordSetting<T>(store: Recorder, method: keyof SettingsAp
   const id = store.begin('settings', 'settingsChange')
   store.event(id, 'settingsSave', { category })
   try {
-    const result = await apply()
+    const result = await operationContext.run({ opId: id }, apply)
     store.end(id, 'success')
     return result
   } catch (error) {
@@ -41,10 +43,12 @@ export function createConversationRecorder(store: Recorder) {
     const id = active.get(trace.id)
     if (!id) return
     if (trace.kind === 'step' && ['read', 'write', 'locate', 'refresh', 'display'].includes(trace.stage)) {
+      if ((trace.count !== undefined && (!Number.isSafeInteger(trace.count) || trace.count < 0))
+        || (trace.hasMore !== undefined && typeof trace.hasMore !== 'boolean') || (trace.found !== undefined && typeof trace.found !== 'boolean')) return
       store.event(id, trace.stage, { count: trace.count, hasMore: trace.hasMore, found: trace.found })
     }
     if (trace.kind === 'end' && ['success', 'failed', 'unknown'].includes(trace.outcome)) {
-      store.end(id, trace.outcome, { code: trace.code })
+      store.end(id, trace.outcome, { code: isDiagnosticIdentifier(trace.code) ? trace.code : undefined })
       active.delete(trace.id)
     }
   }

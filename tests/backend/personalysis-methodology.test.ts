@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { defaultPrompts } from '../../src/shared/system-prompts'
 import { BoundaryError } from '../../src/shared/desktop-validation'
-import { diagnosticErrorCode } from '../../electron/main/app-error-logs'
+import { diagnosticErrorCode } from '../../electron/main/ai-operation-diagnostics'
 
 const sha256 = (text: string) => createHash('sha256').update(text).digest('hex')
 const vendor = new URL('../../electron/vendor/personalysis/', import.meta.url)

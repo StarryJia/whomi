@@ -25,7 +25,7 @@ test('登录成功后清除授权期间已经恢复的状态读取错误', async
   })
   fireEvent.click(screen.getByRole('button', { name: '使用 GitHub 登录' }))
   await act(async () => { await vi.advanceTimersByTimeAsync(400) })
-  expect(screen.getByRole('alert')).toHaveTextContent('账户状态读取失败，请重试。')
+  expect(screen.getByRole('alert')).toHaveTextContent('发生未知错误')
 
   await act(async () => { complete({ state: 'connected', email: 'fixture@example.invalid' }) })
 
@@ -47,7 +47,7 @@ test('授权等待期间状态读取恢复后清除暂时错误', async () => {
       refresh={async () => {}} onConnection={() => {}} />)
   })
   await act(async () => { await vi.advanceTimersByTimeAsync(400) })
-  expect(screen.getByRole('alert')).toHaveTextContent('账户状态读取失败，请重试。')
+  expect(screen.getByRole('alert')).toHaveTextContent('发生未知错误')
 
   await act(async () => { await vi.advanceTimersByTimeAsync(800) })
 
@@ -70,5 +70,5 @@ test('登录失败后的状态读取成功保留登录操作错误', async () =>
   await act(async () => { fireEvent.click(screen.getByRole('button', { name: '使用 GitHub 登录' })) })
 
   expect(screen.getByRole('button', { name: '使用 GitHub 登录' })).toBeEnabled()
-  expect(screen.getByRole('alert')).toHaveTextContent('登录失败，请重新登录。')
+  expect(screen.getByRole('alert')).toHaveTextContent('发生未知错误')
 })

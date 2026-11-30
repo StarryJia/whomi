@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, readFile, rm, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { windowsMouse } from './fixtures/windows-mouse.mjs'
-
+import { activeJournal } from './fixtures/journal.mjs'
 test('desktop shell preserves bounds and the right conversation strip moves the native window', async ({}, info) => {
   test.setTimeout(90000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-'))
@@ -35,8 +35,30 @@ test('desktop shell preserves bounds and the right conversation strip moves the 
       noMenu: Menu.getApplicationMenu() === null, version: app.getVersion(),
     }))
     expect(state.noMenu).toBe(true)
-    expect([version, '45.1.0']).toContain(state.version)
+    expect(await page.evaluate(() => window.whomi.appVersion)).toBe(state.version)
     if (process.env.WHOMI_PACKAGED_EXECUTABLE) expect(state.version).toBe(version)
+    const { logs, maps } = await application.evaluate(({ app }, dirs) => {
+      const path = process.getBuiltinModule('node:path')
+      const fs = process.getBuiltinModule('node:module').createRequire(path.join(app.getAppPath(), 'package.json'))('fs')
+      const output = app.isPackaged ? path.join(app.getAppPath(), 'out') : dirs.output
+      const assets = path.join(output, 'renderer', 'assets')
+      const renderer = fs.readdirSync(assets).filter(name => name.endsWith('.js.map')).map(name => path.join(assets, name))
+      const files = ['main/index.cjs.map', 'main/data/entry.cjs.map', 'main/agent/entry.cjs.map', 'preload/index.cjs.map'].map(name => path.join(output, name))
+      const maps = [...files, ...renderer].map(file => {
+        const map = JSON.parse(fs.readFileSync(file, 'utf8'))
+        return { version: map.version, mapped: !!map.mappings?.length, sources: map.sources.length, stripped: !('sourcesContent' in map) && !('sourceRoot' in map),
+          portable: map.sources.every(source => !path.win32.isAbsolute(source) && !path.posix.isAbsolute(source) && !source.startsWith('file:')) }
+      })
+      return { logs: path.join(app.isPackaged ? path.dirname(process.execPath) : dirs.profile, 'logs'), maps }
+    }, { output: resolve('out'), profile: directory })
+    expect(maps.length).toBeGreaterThan(4)
+    for (const map of maps) {
+      expect(map).toMatchObject({ version: 3, stripped: true, portable: true })
+    }
+    expect(maps.some(map => map.mapped && map.sources > 0)).toBe(true)
+    const records = await activeJournal(logs)
+    const start = records.findLast(row => row.event === 'app.start')
+    expect(start).toMatchObject({ appVersion: state.version, buildId: expect.stringMatching(/^(unknown|[a-f0-9]{40,64}(-[A-Za-z0-9._+-]+)?)$/) })
     expect(state.bounds.width).toBe(Math.min(1200, state.area.width))
     expect(state.bounds.height).toBe(Math.min(800, state.area.height))
     await expect(page.locator('.desktop-titlebar')).toHaveCount(0)

@@ -3,23 +3,26 @@ import { isThinkingLevel, type ThinkingLevel } from '../../src/shared/thinking'
 import { createHash, randomBytes } from 'node:crypto'
 import { chatgptBaseUrl, type ChatgptStatus } from '../../src/shared/chatgpt-plan'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import type { LogSink } from '../../src/shared/log-emitter'
+import { accountDiagnostics, accountError, authResponseError } from './auth-diagnostics'
 import { accountId, createAuthStore, type Account, type AuthVault, type Tokens } from './chatgpt-auth-store'
 import { openCallback } from './chatgpt-callback'
 import { canUsePlan, createOpenAiAuthClient, planScopes } from './chatgpt-oauth'
 
-type Options = { directory: string; vault: AuthVault; openBrowser: (url: string) => Promise<void>; fetch?: typeof fetch }
+type Options = { directory: string; vault: AuthVault; openBrowser: (url: string) => Promise<void>; fetch?: typeof fetch; log?: LogSink }
 const random = () => randomBytes(32).toString('base64url')
 const cancelled = () => new BoundaryError('CHATGPT_CANCELLED', '已取消 ChatGPT 登录。')
 const signInRequired = () => new BoundaryError('CHATGPT_RECONNECT', '请重新使用 ChatGPT 登录。')
 const accountChanged = () => new BoundaryError('CHATGPT_ACCOUNT_CHANGED', 'ChatGPT 账户已变化，请重新选择模型。')
 const permissionRequired = () => new BoundaryError('CHATGPT_PERMISSION', '请重新登录并允许 Whomi 使用 ChatGPT 套餐。')
 function safeError(error: unknown) {
-  return error instanceof BoundaryError ? error : new BoundaryError('CHATGPT_NETWORK', '连接 ChatGPT 失败，请重试。')
+  return error instanceof BoundaryError ? error : accountError(new BoundaryError('CHATGPT_NETWORK', '连接 ChatGPT 失败，请重试。'), error)
 }
 
 export function createChatgptAuth(options: Options) {
   const store = createAuthStore(options.directory, options.vault)
-  const client = createOpenAiAuthClient(options.fetch ?? fetch)
+  const diagnostics = accountDiagnostics('openai-codex', options.log)
+  const client = createOpenAiAuthClient(options.fetch ?? fetch, undefined, error => diagnostics.failed('revoke', error, error))
   const lifetime = new AbortController()
   let attempt: AbortController | undefined
   let session = new AbortController()
@@ -53,12 +56,14 @@ export function createChatgptAuth(options: Options) {
     attempt = controller
     const deadline = setTimeout(() => controller.abort(new BoundaryError('CHATGPT_TIMEOUT', '登录已超时，请重新登录。')), 5 * 60_000)
     const signal = controller.signal
+    const secrets: string[] = [original.hostId]
     let callback: Awaited<ReturnType<typeof openCallback>> | undefined
     try {
       store.save(original)
       const known = newAccount ? undefined : original.registration
       const endpoints = await client.discovery(signal)
       const state = random(), nonce = random(), verifier = random()
+      secrets.push(state, nonce, verifier)
       callback = await openCallback(state, signal)
       const url = new URL(endpoints.authorization_endpoint)
       url.search = new URLSearchParams({client_id:known?.clientId ?? 'dynamic_agent_client',ext_agent_host_id:original.hostId,
@@ -66,7 +71,9 @@ export function createChatgptAuth(options: Options) {
         code_challenge_method:'S256',code_challenge:createHash('sha256').update(verifier).digest('base64url'),
         ...(known?.needsConsent ? {prompt:'consent'} : {}),
         ...(known ? (known.email ? { login_hint:known.email } : {}) : {agent_name_hint:'Whomi'})}).toString()
+      secrets.push(url.href, url.searchParams.get('code_challenge')!)
       const [result] = await Promise.all([callback.result, options.openBrowser(url.href)])
+      secrets.push(result.code)
       signal.throwIfAborted()
       const clientId = result.clientId ?? known?.clientId
       if (!clientId || !/^[A-Za-z0-9_.:-]{1,256}$/.test(clientId) || clientId === 'dynamic_agent_client' ||
@@ -75,6 +82,7 @@ export function createChatgptAuth(options: Options) {
       store.save({hostId:original.hostId, registration})
       const token = await client.exchange(new URLSearchParams({grant_type:'authorization_code',code:result.code,client_id:clientId,
         code_verifier:verifier,redirect_uri:callback.uri,resource:chatgptBaseUrl}), signal)
+      secrets.push(token.access, token.refresh ?? '', token.id ?? '')
       if (!token.id) throw signInRequired()
       const identity = await client.verifyId(token.id, clientId, nonce)
       signal.throwIfAborted()
@@ -88,7 +96,10 @@ export function createChatgptAuth(options: Options) {
         tokens:{ access:token.access, refresh:token.refresh, id:token.id, expiresAt:token.expiresAt }})
       attempt = undefined
       return status()
-    } catch (error) { throw safeError(signal.aborted ? signal.reason : error) }
+    } catch (error) {
+      const cause = signal.aborted ? signal.reason : error
+      throw accountError(safeError(cause), cause, secrets)
+    }
     finally { clearTimeout(deadline); callback?.close(); if (attempt === controller) attempt = undefined }
   }
   async function renew(record: Account, clientId: string, old: Tokens) {
@@ -101,12 +112,14 @@ export function createChatgptAuth(options: Options) {
       if (store.read().tokens !== old || lifetime.signal.aborted) throw accountChanged()
       store.save({...record, registration:{...record.registration!,...identity},
         tokens:{access:token.access, refresh:token.refresh || old.refresh, id:token.id || old.id, expiresAt:token.expiresAt}})
+      diagnostics.end('refresh')
     } catch (error) {
+      const failure = diagnostics.failed('refresh', error, safeError(error), [old.access, old.refresh, old.id])
       if (error instanceof BoundaryError && ['CHATGPT_RECONNECT','CHATGPT_PERMISSION','CHATGPT_ACCOUNT_CHANGED','CHATGPT_IDENTITY'].includes(error.code) && store.read().tokens === old) {
         store.save({hostId:record.hostId, registration:error.code === 'CHATGPT_PERMISSION' ? {...record.registration!, needsConsent:true} : record.registration})
         stopSession()
       }
-      throw safeError(error)
+      throw failure
     }
   }
   async function accessToken(expected: string, signal?: AbortSignal) {
@@ -124,8 +137,8 @@ export function createChatgptAuth(options: Options) {
     const signal = session.signal
     const token = await accessToken(expected,signal)
     const response = await client.send(chatgptBaseUrl + '/models', {headers:{Authorization:'Bearer ' + token}}, signal)
-    if (response.status === 401 || response.status === 403) throw signInRequired()
-    if (!response.ok) throw new BoundaryError('CHATGPT_MODELS', '读取 ChatGPT 模型失败，请重试同步。')
+    if (!response.ok) throw await authResponseError(response.status === 401 || response.status === 403 ? signInRequired()
+      : new BoundaryError('CHATGPT_MODELS', '读取 ChatGPT 模型失败，请重试同步。'), response, [token])
     const value = await client.json(response)
     requireAccount(expected)
     if (!Array.isArray(value.models)) throw new BoundaryError('CHATGPT_MODELS', '未收到 ChatGPT 模型列表，请重试同步。')
@@ -150,8 +163,8 @@ export function createChatgptAuth(options: Options) {
     }
     try {
       await client.revoke(record.registration.clientId,record.tokens.refresh,lifetime.signal)
-    } catch {
-      throw new BoundaryError('CHATGPT_REVOCATION', '本机已退出，可在 ChatGPT 设置中断开 Whomi。')
+    } catch (error) {
+      throw accountError(new BoundaryError('CHATGPT_REVOCATION', '本机已退出，可在 ChatGPT 设置中断开 Whomi。'), error, [record.tokens.refresh, record.tokens.access, record.tokens.id])
     } finally {
       store.save({hostId:record.hostId, registration:record.registration})
     }
@@ -161,5 +174,15 @@ export function createChatgptAuth(options: Options) {
     return signingOut
   }
   function close() { cancel(); lifetime.abort(cancelled()); stopSession() }
-  return {getStatus:async () => status(), signIn, cancel, signOut, accessToken, listModels, close}
+  return { getStatus: async () => {
+    try { return status() } catch (error) { throw diagnostics.failed('status', error, safeError(error)) }
+  }, cancel, close,
+    signIn: (newAccount = false) => diagnostics.observe('sign_in', () => signIn(newAccount), ({ state }) => ({ state })),
+    signOut: () => diagnostics.observe('sign_out', signOut),
+    accessToken: async (expected: string, signal?: AbortSignal) => {
+      try { return await accessToken(expected, signal) }
+      catch (error) { throw diagnostics.failed('access', error, safeError(error)) }
+    },
+    listModels: (expected: string) => diagnostics.observe('list_models', () => listModels(expected), models => ({ modelCount: models.length })),
+  }
 }

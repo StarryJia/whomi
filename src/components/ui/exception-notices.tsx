@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { ChevronDown, CircleAlert, X } from 'lucide-react'
 import './exception-notices.css'
 
-type Notice = { key: string; title: string; detail?: ReactNode }
+type Notice = { key: string; title: string; detail?: ReactNode; body?: ReactNode }
 type NoticeSource = { notice: Notice; visible: boolean } | { unresolved: ReadonlySet<string> }
 type NoticeState = { sources: ReadonlyMap<string, NoticeSource>; dismissed: ReadonlySet<string> }
 type NoticeContext = {
@@ -37,10 +37,10 @@ export function useUnresolvedExceptionNotices(keys: ReadonlySet<string>) {
 export function useExceptionNotice(notice: Notice | null): void {
   const update = useNoticeSource()
   const visible = useContext(ScopeVisibility)
-  const { key, title, detail } = notice ?? {}
+  const { key, title, detail, body } = notice ?? {}
   useLayoutEffect(() => {
-    update(key && title ? { notice: { key, title, detail }, visible } : undefined)
-  }, [update, visible, key, title, detail])
+    update(key && title ? { notice: { key, title, detail, body }, visible } : undefined)
+  }, [update, visible, key, title, detail, body])
 }
 
 export function useExceptionNoticeDismissed(key?: string): boolean {
@@ -55,13 +55,15 @@ export function useExceptionNoticeLayer(ref: RefObject<HTMLElement | null>, acti
   }, [active, addLayer, ref])
 }
 
-export function ExceptionNotice({ title, detail, noticeKey, className }: {
-  title: string; detail?: ReactNode; noticeKey?: string; className?: string
+export function ExceptionNotice({ title, detail, body, noticeKey, className }: {
+  title: string; detail?: ReactNode; body?: ReactNode; noticeKey?: string; className?: string
 }) {
   const source = useId()
   const context = useContext(ExceptionNotices)
-  useExceptionNotice({ key: noticeKey ?? source, title, detail: detail === title ? undefined : detail })
-  return context ? null : <span className={className} role="alert">{detail || title}</span>
+  useExceptionNotice({ key: noticeKey ?? source, title, detail: detail === title ? undefined : detail, body })
+  if (context) return null
+  if (body) return <div className={className}><strong role="alert">{title}</strong>{body}</div>
+  return <span className={className} role="alert">{detail || title}</span>
 }
 
 function ExceptionNoticeCard({ notice, dismiss }: { notice: Notice; dismiss: () => void }) {
@@ -73,6 +75,7 @@ function ExceptionNoticeCard({ notice, dismiss }: { notice: Notice; dismiss: () 
       <span className="exception-notice-title" role="alert">{notice.title}</span>
       <button type="button" className="exception-notice-control" aria-label="关闭提醒" onClick={dismiss}><X aria-hidden="true" size={16} /></button>
     </div>
+    {notice.body}
     {notice.detail && <p id={detailId} className="exception-notice-detail" hidden={!expanded}>{notice.detail}</p>}
     {notice.detail && <button type="button" className="exception-notice-control exception-notice-disclosure" aria-label={expanded ? '收起详情' : '展开详情'}
       aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}><ChevronDown aria-hidden="true" size={14} /></button>}

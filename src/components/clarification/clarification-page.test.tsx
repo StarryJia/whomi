@@ -143,7 +143,7 @@ describe('问一问页面', () => {
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: question.options[0].title }))
     await user.click(await screen.findByRole('button', { name: '撤回回答' }))
-    expect(await screen.findByText('撤回失败，请重试。')).toBeInTheDocument()
+    expect(await screen.findByText('发生未知错误')).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '重试撤回' })).toHaveFocus()
     expect(screen.getByText(question.options[0].title)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: '重试撤回' }))

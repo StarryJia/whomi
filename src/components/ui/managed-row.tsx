@@ -1,9 +1,12 @@
+import { presentDiagnosticFailure as actionError } from '../../shared/failure-presentation'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import { Pencil, Pin, PinOff, Trash2 } from 'lucide-react'
 import type { ListArrangement } from '../../shared/desktop-api'
 import { ExceptionNotice, useExceptionNoticeLayer } from './exception-notices'
+
+export { actionError }
 
 export function ReaderDialog({ children, busy, onDismiss, returnFocus, labelledBy }: {
   children: ReactNode
@@ -34,11 +37,6 @@ export function ReaderDialog({ children, busy, onDismiss, returnFocus, labelledB
 }
 
 
-export function actionError(error: unknown) {
-  if (error instanceof Error) return error.message
-  if (error && typeof error === 'object' && 'action' in error && typeof error.action === 'string') return error.action
-  return '操作失败，请重试。'
-}
 
 export function DeleteListItem({ title, thread, description, onDelete, onDismiss, returnFocus }: {
   title: string; thread?: boolean; onDelete: () => Promise<void> | void; onDismiss: () => void

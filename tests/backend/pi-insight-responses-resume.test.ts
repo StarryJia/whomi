@@ -489,7 +489,8 @@ it.each([
   await expect(new PiRuntime(directory).run(task, options)).rejects.toMatchObject({ code: 'MODEL_CONTEXT_LIMIT' })
   expect(requests).toHaveLength(0)
   expect(events.some(event => event.type === 'checkpoint')).toBe(true)
-  expect(events.filter(event => event.type !== 'checkpoint')).toEqual([{ type: 'requestBlocked', kind: 'inference', code: 'MODEL_CONTEXT_LIMIT' }])
+  expect(events.filter(event => event.type !== 'checkpoint')).toMatchObject([{ type: 'requestBlocked', kind: 'inference',
+    code: 'MODEL_CONTEXT_LIMIT', failureId: expect.any(String), err: { origin: 'whomi', code: 'MODEL_CONTEXT_LIMIT' } }])
 }, 30000)
 
 const signatureCases = [
@@ -645,7 +646,8 @@ it('替换模型窗口不足以压缩已有历史时明确报错，原断点可�
   await expect(new PiRuntime(directory).run({ ...input, checkpoint: first.checkpoint,
     model: { ...model, id: 'tiny', contextWindow: 2048, maxInputTokens: 1200, maxTokens: 800 },
     insightSession: { ...input.insightSession, modelSessionKey: 'tiny' } }, options)).rejects.toMatchObject({ code: 'MODEL_CONTEXT_LIMIT' })
-  expect(events.slice(priorEvents)).toContainEqual({ type: 'requestBlocked', kind: expect.stringMatching(/inference|compaction/), code: 'MODEL_CONTEXT_LIMIT' })
+  expect(events.slice(priorEvents)).toContainEqual(expect.objectContaining({ type: 'requestBlocked',
+    kind: expect.stringMatching(/inference|compaction/), code: 'MODEL_CONTEXT_LIMIT', failureId: expect.any(String) }))
   expect(requests.length).toBe(requestCount)
   const resumed = await new PiRuntime(directory).run({ ...large, checkpoint: first.checkpoint, prompt: '继续成稿。' }, options)
   expect(resumed.text).toBe('已保存阅读笔记。')

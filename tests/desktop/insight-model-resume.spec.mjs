@@ -75,7 +75,7 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
     await page.getByLabel('结束日期', { exact: true }).fill('2026-10-07')
     await expect(page.locator('.insight-scope')).toContainText('8 条消息')
     await button('开始洞察').click()
-    await expect.poll(task, { timeout: 30_000 }).toMatchObject({ state: 'failed', analyzedMessages: 1, totalMessages: 8, error: expect.stringContaining('额度或消费上限') })
+    await expect.poll(task, { timeout: 30_000 }).toMatchObject({ state: 'failed', analyzedMessages: 1, totalMessages: 8, error: 'You have no credits remaining.' })
     const failed = await task()
     await writeFile(info.outputPath('failed-task.json'), JSON.stringify(failed, null, 2))
     await button('更换模型并继续').click()

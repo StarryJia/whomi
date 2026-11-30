@@ -1,3 +1,5 @@
+import { BoundaryError } from '../../shared/boundary-error'
+import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowRight, Pause, Play, Box, Check, ChevronDown, FileText, MessageCircle, PanelLeft, RotateCw, Square, SquarePen, X } from 'lucide-react'
@@ -22,7 +24,6 @@ import { forgetScrollPosition } from '../../vendor/cherry-chat/messages/list/use
 import { ConversationAcceptancePendingError, ConversationTurnError, isConversationNotSubmitted, matchesConversationRequest } from '../../data/conversation-ai-client'
 import '../../vendor/cherry-chat/shared/theme.css'
 
-function errorText(error: unknown) { return error instanceof Error ? error.message : error && typeof error === 'object' && 'action' in error && typeof error.action === 'string' ? error.action : '操作失败，请重试。' }
 
 function discardPreparation(adapter: ConversationAiAdapter | undefined, token: string) {
   // 后台过期清理会补偿离页时的释放失败。
@@ -226,7 +227,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const [skillId, setSkillId] = useState('')
   const [turns, setTurns] = useState<Turn[]>([])
   const failedReply = replyFailure && turns.find(turn => turn.status === 'failed' && turn.request.requestId === replyFailure.requestId && turn.attempt === replyFailure.attempt)
-  useExceptionNotice(failedReply && replyFailure ? { key: replyFailure.key, title: '回答生成失败', detail: failedReply.error ?? '请重试回答。' } : null)
+  useExceptionNotice(failedReply && replyFailure ? { key: replyFailure.key, title: '回答生成失败', detail: failedReply.error || UNKNOWN_ERROR_MESSAGE } : null)
   const latestTurns = useRef(turns)
   const latestReferences = useRef(references)
   latestTurns.current = turns
@@ -443,7 +444,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
           return { id: value.id, remote: true, eventSequence: value.eventSequence, attempt: value.attempt, request: { conversationId, threadId, turnId: value.id, referenceIds: value.referenceIds, requestId: value.requestId, prompt: value.prompt,
             modelId: value.modelId, thinkingLevel: value.thinkingLevel, skillId: value.skillId, references: existing?.request.references ?? [] },
             modelIdentity: value.modelIdentity, referenceIds: value.referenceIds, text: value.text, usage: value.usage,
-            error: value.error ?? (value.state === 'interrupted' ? '回答中断，请重试。' : undefined),
+            error: value.error || (value.state === 'interrupted' || value.state === 'failed' ? UNKNOWN_ERROR_MESSAGE : undefined),
             status: ['queued', 'running'].includes(value.state) ? 'running' : value.state === 'completed' ? 'done' : value.state === 'stopped' ? 'stopped' : 'failed' }
         })
         return [...restored, ...previous.filter(turn => !turn.remote && !values.some(value => value.requestId === turn.request.requestId))]
@@ -514,7 +515,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
       request: { ...request, turnId: value.id, requestId: value.requestId, modelId: value.modelId,
         thinkingLevel: value.thinkingLevel, skillId: value.skillId, referenceIds: value.referenceIds },
       modelIdentity: value.modelIdentity, referenceIds: value.referenceIds, text: value.text, usage: value.usage,
-      error: value.error ?? (value.state === 'interrupted' ? '回答中断，请重试。' : undefined),
+      error: value.error || (value.state === 'interrupted' || value.state === 'failed' ? UNKNOWN_ERROR_MESSAGE : undefined),
       status: ['queued', 'running'].includes(value.state) ? 'running' : value.state === 'completed' ? 'done' : value.state === 'stopped' ? 'stopped' : 'failed' }
   }
   function replaceTurn(next: Turn) {
@@ -530,7 +531,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     const existing = stoppingTurns.current.get(id)
     if (existing) return existing
     const work = (async () => {
-      if (!adapter?.stopTurn) throw new Error('请重新打开当前对话，停止回答。')
+      if (!adapter?.stopTurn) throw new BoundaryError('STOP_UNAVAILABLE', '请重新打开当前对话，停止回答。')
       await adapter.stopTurn(id)
     })().finally(() => stoppingTurns.current.delete(id))
     stoppingTurns.current.set(id, work)
@@ -667,7 +668,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
             error = new ConversationAcceptancePendingError(request.requestId!, { stopRequested: submission.stopRequested, retryBaseline: submission.retryBaseline })
           }
           if (error instanceof ConversationAcceptancePendingError && !accepted) {
-            setSendError(error.message)
+            setSendError(errorText(error))
             setPendingAcceptance({ request, stopRequested: error.stopRequested, accept: onAccepted,
               confirm: error.stopRequested || request.turnId ? undefined : observe, reject: () => {
                 writeSubmission(request.requestId!)
@@ -727,16 +728,16 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
       if (!pending) return
       if (pending.confirm) { await pending.confirm(); return }
       const request = pending.request
-      if (!adapter?.restoreThread) throw new Error('请重新打开当前对话，确认发送状态。')
+      if (!adapter?.restoreThread) throw new BoundaryError('CONFIRM_UNAVAILABLE', '请重新打开当前对话，确认发送状态。')
       const values = await adapter.restoreThread(request.conversationId, request.threadId)
       if (!stillPending()) return
       const saved = values.find(value => value.requestId === request.requestId)
       if (!saved) { pending.reject(); setSendError('未发送，请重新发送。'); return }
-      if (!matchesConversationRequest(saved, request)) throw new Error('发送状态待确认，请再次确认。')
+      if (!matchesConversationRequest(saved, request)) throw new BoundaryError('CONVERSATION_ACCEPTANCE_PENDING', '发送状态待确认，请再次确认。')
       const submission = unconfirmedSubmissions.get(request.requestId!)
-      if (request.turnId && (!submission || !retryAdvanced(saved, submission))) throw new Error('重试状态待确认，请再次确认。')
+      if (request.turnId && (!submission || !retryAdvanced(saved, submission))) throw new BoundaryError('CONVERSATION_ACCEPTANCE_PENDING', '重试状态待确认，请再次确认。')
       if (submission?.stopRequested && ['queued', 'running'].includes(saved.state)) {
-        if (!adapter.stopTurn) throw new Error('请重新打开当前对话，停止回答。')
+        if (!adapter.stopTurn) throw new BoundaryError('STOP_UNAVAILABLE', '请重新打开当前对话，停止回答。')
         await stopPersistedTurn(saved.id)
         if (!stillPending()) return
       }
@@ -901,10 +902,9 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
           </dl>
           <InsightTaskModel task={activeTask} model={selectedAnalysisModel?.label} />
           <InsightTaskDetails usage={analysisUsage} range={activeTask ? insightRange(activeTask) : undefined} outputSpeed={progress?.outputTokensPerSecond} />
-          {analysisError && (activeTask && (activeTask.error === analysisError || analysis.errorOperation)
-            ? <InsightFailureNotice task={activeTask} className="conversation-error"
-                actionFailure={analysis.errorOperation && { detail: analysisError, operation: analysis.errorOperation }} />
-            : <ExceptionNotice title="会话洞察异常" detail={analysisError} className="conversation-error" />)}
+          {analysis.failureTask && (analysisError || failure)
+            ? <InsightFailureNotice task={analysis.failureTask} className="conversation-error" actionFailure={analysis.actionFailure} />
+            : analysisError && <ExceptionNotice title="会话洞察异常" detail={analysisError} className="conversation-error" />}
           {replacingAnalysisModel && activeTask && analysis.replaceable ? <InsightResumeModel task={activeTask} models={adapter?.models ?? []} reloadModels={adapter?.reloadModels}
             busy={!!analysis.resuming} onCancel={cancelAnalysisReplacement} onContinue={replacement => {
               void analysis.run(undefined, replacement).then(accepted => { if (accepted) setReplacingAnalysisModel(false) })

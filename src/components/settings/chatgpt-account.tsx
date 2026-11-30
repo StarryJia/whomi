@@ -24,11 +24,6 @@ function hasSeen(key: string) {
 function markSeen(key: string) {
   try { localStorage.setItem(key, '1') } catch { /* 当前操作不依赖本地偏好存储。 */ }
 }
-function accountError(cause: unknown) {
-  if (cause && typeof cause === 'object' && 'action' in cause && typeof cause.action === 'string' && cause.action.trim()) return cause.action
-  return errorText(cause)
-}
-
 export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
   id: SubscriptionProviderId; api: SettingsApi; provider: Provider; refresh: (isCurrent: () => boolean) => Promise<void>; onConnection: (value: ChatgptStatus['state'] | 'unknown', accountId?: string) => void
 }) {
@@ -49,7 +44,7 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
     if (value.state === 'connected') { setHadAccount(true); markSeen(seenKey) }
   }
   function unreadable(cause: unknown) {
-    setUnverified(true); onConnection('unknown'); setReadError(accountError(cause))
+    setUnverified(true); onConnection('unknown'); setReadError(errorText(cause))
   }
   async function settle(value: ChatgptStatus, live: () => boolean) {
     if (!live()) return
@@ -83,7 +78,7 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
         if (live()) setReadError('')
         if (live() && value.state === 'pending') receive(value)
         else if (live() && !signing.current) await settle(value, live)
-      } catch (cause) { if (live()) setReadError(accountError(cause)) }
+      } catch (cause) { if (live()) setReadError(errorText(cause)) }
       if (active) timer = setTimeout(poll, 800)
     }
     timer = setTimeout(poll, 400)
@@ -107,7 +102,7 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
     } catch (cause) {
       if (live()) {
         receive(disconnected)
-        setError(accountError(cause))
+        setError(errorText(cause))
         try { await reconcile(live) } catch (cause) { if (live()) unreadable(cause) }
       }
     } finally { if (live()) signing.current = false }
@@ -122,7 +117,7 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
       if (action === 'toggle') await api.setAccountEnabled(id, !provider.enabled)
       else if (action === 'cancel') await api.cancelAccountSignIn(id)
       else if (action === 'logout') await api.signOutAccount(id)
-    } catch (cause) { failure = accountError(cause) }
+    } catch (cause) { failure = errorText(cause) }
     if (!live()) return
     signing.current = false; setConfirmExit(false)
     try { await reconcile(live) } catch (cause) { if (live()) unreadable(cause) }

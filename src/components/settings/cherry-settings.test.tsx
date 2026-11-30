@@ -94,7 +94,7 @@ test('连接配置失焦自动保存，保存失败保留输入并可重试', as
   vi.mocked(api.saveProvider).mockRejectedValueOnce(new Error('保存失败，请重试。'))
   const address = screen.getByLabelText('接口地址')
   await user.clear(address); await user.type(address, 'http://localhost:5678/v1'); await user.tab()
-  expect(await screen.findByRole('alert')).toHaveTextContent('保存失败，请重试。')
+  expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
   expect(address).toHaveValue('http://localhost:5678/v1')
   await user.click(screen.getByRole('button', { name: '重试保存' }))
   await waitFor(() => expect(api.saveProvider).toHaveBeenLastCalledWith(expect.objectContaining({ baseUrl: 'http://localhost:5678/v1' })))

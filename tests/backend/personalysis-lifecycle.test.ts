@@ -45,7 +45,8 @@ async function setup(contextWindow = 8000) {
     return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }], relationship: [{ content: [{ text: '你向 ta 发出散步邀请。', citationId: 'walk' }] }],
       citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }], judgments: sampleJudgments() }), checkpoint: 'insight-checkpoint', usage: {} }
   } }
-  const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args), runtime, secrets: { encrypt: String, decrypt: String }, logError: entry => errors.push(entry.error) })
+  const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args), runtime, secrets: { encrypt: String, decrypt: String },
+    log: entry => { if (entry.event === 'insight.failed' || entry.event === 'conversation.turn_failed') errors.push(entry.err) } })
   const closeService = () => service.close()
   cleanup.push(closeService)
   return { temp, store, write, ai, settings, thread, task, turn, raw, requests, runtime, service, errors, closeService }

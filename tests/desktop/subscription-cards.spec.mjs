@@ -46,7 +46,7 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
         else if (method === 'getCodexQuota') value = disconnected
         else if (method === 'getAccountUsage') {
           if (statuses.get(id)?.state !== 'connected') throw Error('用量查询缺少当前账号')
-          if (!globalThis.localUsageFixture) return {ok:false, error:{code:'READ_FAILED', action:'读取本机用量失败，请重试。'}}
+          if (!globalThis.localUsageFixture) return {ok:false, error:{code:'OPERATION_FAILED', action:'发生未知错误'}}
           value = globalThis.localUsageFixture
         }
         else if (method === 'setAccountEnabled') snapshot.providers.find(item => item.id === 'cherry:'+id).enabled = next
@@ -141,7 +141,7 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
     const notices = page.getByRole('region', { name: '异常提醒' })
     await expect(notices.getByRole('alert')).toHaveText('无法读取本机用量')
     await notices.getByRole('button', { name: '展开详情' }).click()
-    await expect(notices.getByText('读取本机用量失败，请重试。')).toBeVisible()
+    await expect(notices.getByText('发生未知错误')).toBeVisible()
     await app.evaluate(() => { globalThis.localUsageFixture = { requests:1, inputTokens:0, outputTokens:null, partial:true } })
     await button('重读本机用量').click()
     await expect(usage.getByText('0',{exact:true})).toBeVisible()

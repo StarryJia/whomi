@@ -5,6 +5,7 @@ import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import type { InsightRuntimeCallbacks } from '../../electron/agent/protocol'
 import type { InsightReadSpan } from '../../src/shared/insight-reader'
+import type { LogEvent } from '../../src/shared/log-emitter'
 import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 
 const sources = Array.from({ length: 4 }, (_, index) => ({ id: String(11 + index), revision: 'a'.repeat(64),
@@ -28,13 +29,14 @@ async function infer(io: InsightRuntimeCallbacks, requestId: string, spans: Insi
 }
 
 test.each([0, 1])('已送阅 %i 条时，多次提前结束仍按新增进度继续并完成同一报告', async initial => {
+  const events: LogEvent[] = []
   let saved: PiInsightCheckpoint | undefined
   const checkpoint: PiInsightCheckpoint | null = initial ? {
     version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'old-leaf', processing: defaultProcessing,
     coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 5, stalled: 0, input: 100, output: 25,
   } : null
   let turns = 0
-  const report = await generatePiInsight({ ...options, checkpoint, save: async state => { saved = structuredClone(state) },
+  const report = await generatePiInsight({ ...options, checkpoint, log: row => events.push(row), save: async state => { saved = structuredClone(state) },
     run: async (input, io) => {
       const index = initial + turns++
       expect(index).toBeLessThan(sources.length)
@@ -49,6 +51,10 @@ test.each([0, 1])('已送阅 %i 条时，多次提前结束仍按新增进度继
         checkpoint: 'stop-' + turns, usage: {} }
     } })
   expect(turns).toBe(4 - initial)
+  expect(events.filter(row => row.data?.site === 'readingProgress').map(row => row.data)).toContainEqual(expect.objectContaining({
+    action: 'advance', coveredBefore: 1 + initial, coveredAfter: 2 + initial, partialAdvanced: false,
+    correctedBefore: true, correctedAfter: false, reviewing: false, stalledCount: 0 }))
+  expect(events.filter(row => row.data?.site === 'reportValidation').map(row => row.data?.action)).toEqual(Array(turns - 1).fill('correct'))
   expect(report.aboutYou).toEqual(section)
   expect(saved).toMatchObject({ taskId: '7', coverage: { coveredMessageIds: ['11', '12', '13', '14'], partial: {} },
     requests: (initial ? 5 : 0) + turns * 2, input: (initial ? 100 : 0) + turns * 40, report: { aboutYou: section } })
@@ -76,9 +82,10 @@ test('长消息完整条数不变但分片持续送阅时，仍可多次补读�
 })
 
 test.each(['repeat', 'compaction'])('补读只有 %s 而没有新增送阅范围时停止并保留断点', async kind => {
+  const events: LogEvent[] = []
   let saved: PiInsightCheckpoint | undefined
   let turns = 0
-  await expect(generatePiInsight({ ...options, save: async state => { saved = structuredClone(state) }, run: async (_, io) => {
+  await expect(generatePiInsight({ ...options, log: row => events.push(row), save: async state => { saved = structuredClone(state) }, run: async (_, io) => {
     expect(++turns).toBeLessThan(3)
     const page = await io.read({ messageId: turns === 2 && kind === 'compaction' ? '12' : '11', before: 0, after: 0 }, 1000)
     if (turns === 2 && kind === 'compaction') {
@@ -90,6 +97,9 @@ test.each(['repeat', 'compaction'])('补读只有 %s 而没有新增送阅范围
     return { text: '尚未完成。', checkpoint: 'stop-' + turns, usage: {} }
   } })).rejects.toMatchObject({ code: 'ANALYSIS_INCOMPLETE' })
   expect(turns).toBe(2)
+  expect(events.filter(row => row.data?.site === 'reportValidation').map(row => row.data)).toMatchObject([
+    { action: 'correct', correctedBefore: false, rule: 'incompleteCoverage' },
+    { action: 'terminate', correctedBefore: true, rule: 'incompleteCoverage' }])
   expect(saved).toMatchObject({ checkpoint: 'stop-2', coverage: { coveredMessageIds: ['11'], partial: {} } })
 })
 

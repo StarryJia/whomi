@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { ArrowUpRight } from 'lucide-react'
-import packageMetadata from '../../../../package.json'
 import symbol from '../../../../assets/branding/whomi-symbol.png'
 import wordmark from '../../../../assets/branding/whomi-wordmark.png'
 import './about-whomi.css'
@@ -15,7 +14,7 @@ export function AboutWhomi() {
     <section className="aw-identity" aria-label="Whomi 项目信息">
       <img className="aw-symbol" src={symbol} alt="Whomi 图形标识" />
       <span className="aw-wordmark"><img src={wordmark} alt="Whomi" /></span>
-      <p className="aw-version">版本 {packageMetadata.version}</p>
+      <p className="aw-version">版本 {import.meta.env.VITE_WHOMI_PREVIEW_VERSION}</p>
       <p className="aw-introduction">一个了解你的程序</p>
     </section>
 
@@ -41,7 +40,7 @@ export function AboutWhomi() {
         <p>演示信息</p>
         <dl>
           <div><dt>运行环境</dt><dd>独立前端预览</dd></div>
-          <div><dt>版本</dt><dd>{packageMetadata.version}</dd></div>
+          <div><dt>版本</dt><dd>{import.meta.env.VITE_WHOMI_PREVIEW_VERSION}</dd></div>
         </dl>
       </div>
     </section>

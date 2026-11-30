@@ -30,7 +30,7 @@ describe('Whomi 首页', () => {
     expect(screen.queryByRole('region', { name: '异常提醒' })).not.toBeInTheDocument()
   })
   it('在窗口异常卡片显示会话列表读取失败，并保留侧栏的重试操作', async () => {
-    const listConversations = vi.fn().mockRejectedValueOnce({ action: '请检查保存目录的访问权限。' })
+    const listConversations = vi.fn().mockRejectedValueOnce({ code: 'STORAGE_UNAVAILABLE', action: '请检查保存目录的访问权限。' })
       .mockResolvedValue({ items: [], nextCursor: null })
     const user = userEvent.setup()
     render(<App client={{ listConversations, readMessages: vi.fn(), locateSource: vi.fn() }} />)

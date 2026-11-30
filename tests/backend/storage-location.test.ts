@@ -6,8 +6,8 @@ import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { createStorageLocationService, resolveStorageLocation, resolveStorageSelection } from '../../electron/main/storage-location'
-import { createAppErrorLogs } from '../../electron/main/app-error-logs'
-import { createImportDiagnostics } from '../../electron/main/import-diagnostics'
+import { journalFixture, readExport } from './journal-fixture'
+import { createJournalImportDiagnostics } from '../../electron/main/logging/import-diagnostics'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 
 const temporaryDirectories: string[] = []
@@ -137,46 +137,26 @@ describe('data location authorization', () => {
     const install = join(root, 'Whomi'), second = join(root, 'second')
     await Promise.all([mkdir(install), mkdir(second)])
     const openPath = vi.fn(async (_path: string) => '')
-    const application = createAppErrorLogs(install, source, 'test', openPath)
-    const initial = await service.relocateStorage(1, (await service.issueChoice(1, first)).token)
-    application.setDataArchives(initial.path, initial.retainedErrorLogDirectories)
-    const imports = createImportDiagnostics(source, 'test', openPath, undefined, application)
-    await imports.report({ phase: 'parse', code: 'INVALID_RECORD', jobId: '11' })
-    await application.record({ area: 'model', phase: 'testModel', error: new BoundaryError('MODEL_REQUEST_FAILED') })
-    const logs = join(install, 'logs')
-    const names = await readdir(logs)
-    const resumed = createStorageLocationService({ userDataPath: source, stopServices: async () => {}, resumeServices: async () => {} })
-    await resumed.relocateStorage(1, (await resumed.issueChoice(1, second)).token)
-    const saved = await resolveStorageSelection(source)
-    const reopened = createAppErrorLogs(install, source, 'test', openPath)
-    reopened.setDataArchives(saved.path, saved.retainedErrorLogDirectories)
-    expect(await reopened.open()).toEqual({ path: logs })
-    expect(await readdir(logs)).toEqual(names)
-    await createImportDiagnostics(source, 'test', openPath, undefined, reopened).open('11')
-    expect(openPath.mock.lastCall![0]).toContain(join(logs, 'import-errors'))
-    for (const path of [source, first, second]) expect(await readdir(path)).not.toContain('logs')
-  })
-
-  it('opens the installation directory and keeps per-job log files readable after migrating twice and restarting', async () => {
-    const { root, source, target: first, service } = await fixture()
-    const second = join(root, 'second')
-    await mkdir(second)
-    await service.relocateStorage(1, (await service.issueChoice(1, first)).token)
-    const openPath = vi.fn(async (_path: string) => '')
-    const retained = join(first, 'logs')
-    await mkdir(retained)
-    await createImportDiagnostics(retained, 'old', openPath).report({ phase: 'parse', code: 'INVALID_RECORD', jobId: '11' })
-    const moving = createStorageLocationService({ userDataPath: source, stopServices: async () => {}, resumeServices: async () => {} })
-    const choice = await moving.issueChoice(1, second)
-    await moving.relocateStorage(1, choice.token)
-    const selection = await resolveStorageSelection(source)
-    const install = join(root, 'Whomi')
-    await mkdir(install)
-    const reopened = createAppErrorLogs(install, source, 'test', openPath)
-    reopened.setDataArchives(selection.path, selection.retainedErrorLogDirectories)
-    await expect(reopened.open()).resolves.toEqual({ path: join(install, 'logs') })
-    await createImportDiagnostics(source, 'test', openPath, undefined, reopened).open('11')
-    expect(openPath.mock.lastCall![0]).toContain(join(retained, 'import-errors'))
+    const receipts = { find: async () => undefined, acknowledge: async () => {} }
+    const getImport = async () => { throw new BoundaryError('IMPORT_NOT_FOUND') }
+    let { journal } = journalFixture(install)
+    try {
+      await service.relocateStorage(1, (await service.issueChoice(1, first)).token)
+      const imports = createJournalImportDiagnostics(journal, openPath, getImport, receipts)
+      await imports.report({ phase: 'parse', code: 'INVALID_RECORD', jobId: '11' })
+      await imports.open('11')
+      const originalExport = openPath.mock.lastCall![0]
+      await journal.close()
+      const resumed = createStorageLocationService({ userDataPath: source, stopServices: async () => {}, resumeServices: async () => {} })
+      await resumed.relocateStorage(1, (await resumed.issueChoice(1, second)).token)
+      expect((await resolveStorageSelection(source)).path).toBe(second)
+      journal = journalFixture(install).journal
+      expect(await journal.openLogDirectory(openPath)).toBe(join(install, 'logs'))
+      await createJournalImportDiagnostics(journal, openPath, getImport, receipts).open('11')
+      expect(openPath.mock.lastCall![0]).toBe(originalExport)
+      expect((await readExport(originalExport)).records).toContainEqual(expect.objectContaining({ event: 'import.failure', taskId: '11' }))
+      for (const path of [source, first, second]) expect(await readdir(path)).not.toContain('logs')
+    } finally { await journal.close() }
   })
 
   it('moves healthy data and leaves historical logs and directory links in place', async () => {
@@ -188,7 +168,7 @@ describe('data location authorization', () => {
     await symlink(outside, join(source, 'logs'), process.platform === 'win32' ? 'junction' : 'dir')
     const choice = await service.issueChoice(1, target)
     await expect(service.relocateStorage(1, choice.token)).resolves.toMatchObject({
-      path: target, restartRequired: true, retainedErrorLogDirectories: [join(source, 'logs')],
+      path: target, restartRequired: true,
     })
     expect(await resolveStorageLocation(source)).toBe(target)
     expect(await readdir(target)).toContain('whomi.db')

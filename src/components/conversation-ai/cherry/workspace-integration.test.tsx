@@ -59,7 +59,7 @@ describe('正式工作区的受理交接', () => {
   })
   it('未受理的错误保留原稿和引用，不制造可重试的历史轮次', async () => {
     const user = userEvent.setup(), api = client()
-    api.respond = vi.fn(async () => { throw new Error('模型不可用，请选择模型。') })
+    api.respond = vi.fn().mockRejectedValue({ code: 'INVALID_MODEL', action: '模型不可用，请选择模型。' })
     render(<Fixture client={api} scope="rejected-boundary" />)
     await user.click(screen.getByRole('button', { name: 'AI 对话' }))
     await enter('尚未保存的问题')
@@ -142,13 +142,13 @@ describe('正式工作区的受理交接', () => {
     await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('最新正文'))
     expect(screen.getByRole('log')).not.toHaveTextContent('旧正文')
   })
-  it('恢复没有错误详情的中断轮次时显示中断并允许末轮重试', async () => {
+  it('恢复中断轮次时保留部分回答，缺少原因时显示未知错误并允许重试', async () => {
     const user = userEvent.setup(), api = client()
     api.restoreThread = async () => [{ id: 'interrupted-1', requestId: 'interrupted-request',
       prompt: '重启前的问题', referenceIds: [], modelId: 'm1', text: '已经保存的部分', state: 'interrupted' }]
     render(<Fixture client={api} scope="interrupted-restoration" />)
     await user.click(screen.getByRole('button', { name: 'AI 对话' }))
-    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('回答中断'))
+    await waitFor(() => expect(screen.getByRole('log')).toHaveTextContent('发生未知错误'))
     expect(screen.getByRole('log')).toHaveTextContent('已经保存的部分')
     expect(screen.getByRole('button', { name: '重试回答' })).toBeInTheDocument()
   })
@@ -157,7 +157,7 @@ describe('正式工作区的受理交接', () => {
     let calls = 0
     api.respond = async request => {
       if (++calls === 1) throw new ConversationAcceptancePendingError(request.requestId!)
-      throw new Error('模型不可用，请选择模型。')
+      throw { code: 'INVALID_MODEL', action: '模型不可用，请选择模型。' }
     }
     render(<Fixture client={api} scope="pending-rejected-boundary" />)
     await user.click(screen.getByRole('button', { name: 'AI 对话' }))

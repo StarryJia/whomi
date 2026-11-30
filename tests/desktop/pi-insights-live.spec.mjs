@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { meetingChat, parseReadResult } from './fixtures/pi-insight-model.mjs'
+import { createLogExporter } from '../../electron/main/logging/exporter.ts'
+import { jsonlRecords } from './fixtures/journal.mjs'
 
 const selected = process.env.WHOMI_REAL_INSIGHT_COUNT
 test.skip(!['8', '12', '4600'].includes(selected), '通过 verify-pi-insights.mjs --live 选择合成样本。')
@@ -58,11 +60,18 @@ async function takeOverInterruptedRun(count, priorRun, expectedState, title) {
 
 async function snapshotEvidence(directory, target, taskId) {
   await mkdir(target, { recursive: true })
-  const logs = join(directory, 'logs', 'operations')
-  for (const file of await files(logs)) {
-    if (file.includes('洞察') && file.endsWith('.txt')) await copyFile(join(logs, file), join(target, file))
-  }
   if (!taskId) return
+  const logs = join(directory, 'logs')
+  const segments = (await files(logs)).filter(name => /^whomi(?:\.\d{4}-\d{2}-\d{2}T\d{6}Z\.\d+)?\.jsonl$/.test(name))
+  let latest
+  for (const name of segments) {
+    const rows = await jsonlRecords(join(logs, name))
+    for (const row of rows) if (row.sub === 'insight' && row.event === 'op.bind' && row.taskId === taskId && (!latest || row.seq > latest.seq)) latest = row
+  }
+  if (latest) {
+    const slice = await createLogExporter(directory).exportOperation(latest.opId)
+    await copyFile(slice, join(target, basename(slice)))
+  }
   const sessionKey = createHash('sha256').update('insight:' + taskId).digest('hex')
   const sessions = join(directory, 'ai-runtime', 'sessions', sessionKey)
   const turns = [], drafts = []

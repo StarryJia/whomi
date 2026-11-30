@@ -1,6 +1,7 @@
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import { accountError, authHttpError } from './auth-diagnostics'
 
 type Result = { code: string; clientId: string | null }
 export async function openCallback(state: string, signal: AbortSignal, path = '/auth/callback', port = 0) {
@@ -26,7 +27,8 @@ export async function openCallback(state: string, signal: AbortSignal, path = '/
     consumed = true
     if (params.has('error')) {
       reply(200, '登录已取消，请返回 Whomi。')
-      reject(new BoundaryError('CHATGPT_DENIED', '授权未完成，请重新使用 ChatGPT 登录。'))
+      reject(authHttpError(new BoundaryError('CHATGPT_DENIED', '授权未完成，请重新使用 ChatGPT 登录。'), undefined,
+        { error: params.get('error'), error_description: params.get('error_description') }, [state, params.get('code') ?? '']))
     } else if (params.getAll('code').length === 1 && params.get('code') && params.getAll('client_id').length <= 1) {
       reply(200, '请返回 Whomi 完成连接。')
       resolve({ code: params.get('code')!, clientId: params.get('client_id') })
@@ -53,6 +55,6 @@ export async function openCallback(state: string, signal: AbortSignal, path = '/
   } catch (error) {
     close()
     if (signal.aborted) throw signal.reason
-    throw new BoundaryError('CHATGPT_CALLBACK', '无法接收浏览器登录结果，请重试。')
+    throw accountError(new BoundaryError('CHATGPT_CALLBACK', '无法接收浏览器登录结果，请重试。'), error)
   }
 }

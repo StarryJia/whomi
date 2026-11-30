@@ -62,7 +62,7 @@ export function CodexUsage({ api, accountId }: { api: UsageApi; accountId: strin
       const result = await api.getCodexQuota(accountId, action)
       if (sequence === version.current) {
         setQuota(result)
-        setAnnouncement(result.state === 'ready' ? '已更新本机 Codex 额度。' : result.state === 'unavailable' ? unavailableText[result.reason] : action === 'disconnect' ? '已断开本机 Codex 用量。' : '')
+        setAnnouncement(result.state === 'ready' ? '已更新本机 Codex 额度。' : result.state === 'unavailable' ? result.detail ?? unavailableText[result.reason] : action === 'disconnect' ? '已断开本机 Codex 用量。' : '')
       }
     } catch (cause) {
       if (sequence !== version.current) return
@@ -98,7 +98,7 @@ export function CodexUsage({ api, accountId }: { api: UsageApi; accountId: strin
         </div>
       </> : <div className="codex-quota-empty">
         {busy ? <p role="status">{busy === 'connect' ? '正在连接本机 Codex…' : busy === 'disconnect' ? '正在断开…' : '正在读取额度…'}</p>
-          : <>{quota.state === 'unavailable' && <p>{unavailableText[quota.reason]}</p>}<div className="codex-empty-actions"><button data-quota-primary className="ms-button" type="button" onClick={() => void run('connect')}>{quota.state === 'unavailable' ? '重新连接本机 Codex' : '连接本机 Codex 用量'}</button>{(quota.state === 'unavailable' || error) && <button className="ms-text-button" type="button" onClick={() => void run('disconnect')}>断开</button>}</div></>}
+          : <>{quota.state === 'unavailable' && <>{quota.detail && <p>{quota.detail}</p>}<p>{unavailableText[quota.reason]}</p></>}<div className="codex-empty-actions"><button data-quota-primary className="ms-button" type="button" onClick={() => void run('connect')}>{quota.state === 'unavailable' ? '重新连接本机 Codex' : '连接本机 Codex 用量'}</button>{(quota.state === 'unavailable' || error) && <button className="ms-text-button" type="button" onClick={() => void run('disconnect')}>断开</button>}</div></>}
         {busy === 'connect' && <button data-quota-primary className="ms-text-button" type="button" onClick={() => void run('disconnect')}>取消连接</button>}
       </div>}
       {error && <ExceptionNotice title="额度操作失败" detail={error + (ready ? ' 当前显示上次结果。' : '')} className="ms-error codex-quota-error" />}

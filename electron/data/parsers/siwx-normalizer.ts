@@ -93,11 +93,11 @@ function readSiwxPayload(content: unknown) {
   let subtypeProblem: UnknownTypeDetail | undefined
   if (subtype === undefined) {
     if (applications > 1 || typeField.count > 1 || (typeField.count === 1 && (!elementType || (attributeType !== undefined && !attribute)))) {
-      subtypeProblem = { reason: '应用消息格式无效' }
+      subtypeProblem = { reason: 'invalidApplicationFormat' }
     } else if (typeField.count === 1 && elementType && attribute) {
-      subtypeProblem = { reason: '应用消息子类型冲突', subtype: elementType, alternateSubtype: attribute }
+      subtypeProblem = { reason: 'conflictingApplicationSubtype', subtype: elementType, alternateSubtype: attribute }
     } else {
-      subtypeProblem = { reason: '缺少应用消息子类型' }
+      subtypeProblem = { reason: 'missingApplicationSubtype' }
     }
   }
   const serverId = referenceField.text.trim()
@@ -123,30 +123,30 @@ export function siwxKind(raw: Record<string, any>, report?: ReportUnknownType, m
     if (typeof raw.rawContent === 'string' && raw.rawContent.trim()) {
       const xml = withoutTrailingNullPadding(raw.rawContent)
       const payload = readSiwxPayload(xml)
-      if (!payload) return unknownKind(report, { reason: '应用消息格式无效', type })
+      if (!payload) return unknownKind(report, { reason: 'invalidApplicationFormat', type })
       if (xml !== raw.rawContent) {
         // 已核实导出工具会为分享链接和表情附加尾部空字符。
         const paddedKind = payload.subtype === undefined ? undefined : applicationKinds[payload.subtype]
-        if (paddedKind !== 'link' && paddedKind !== 'sticker') return unknownKind(report, { reason: '应用消息格式无效', type })
+        if (paddedKind !== 'link' && paddedKind !== 'sticker') return unknownKind(report, { reason: 'invalidApplicationFormat', type })
         padded = true
       }
       if (payload.subtype === undefined) return unknownKind(report, { ...payload.subtypeProblem!, type })
       subtype = payload.subtype
       if (packedSubtype && packedSubtype !== subtype) {
-        return unknownKind(report, { reason: '应用消息子类型冲突', type, subtype, alternateSubtype: packedSubtype })
+        return unknownKind(report, { reason: 'conflictingApplicationSubtype', type, subtype, alternateSubtype: packedSubtype })
       }
     }
-    if (!subtype) return unknownKind(report, { reason: '缺少应用消息子类型', type })
+    if (!subtype) return unknownKind(report, { reason: 'missingApplicationSubtype', type })
     if (padded || subtype === 36 || subtype === 76) markExpandedShare?.()
-    return applicationKinds[subtype] ?? unknownKind(report, { reason: '应用消息子类型尚未支持', type, subtype })
+    return applicationKinds[subtype] ?? unknownKind(report, { reason: 'unsupportedApplicationSubtype', type, subtype })
   }
   const kind = localType === undefined ? undefined : numeric[localType]
   if (kind) return kind
   if (localType !== undefined && label === `类型${localType}` && raw.content === `[${label}]` &&
       (typeof raw.rawContent !== 'string' || !raw.rawContent.trim())) {
-    return unknownKind(report, { reason: '导出正文为类型占位', type })
+    return unknownKind(report, { reason: 'placeholderBody', type })
   }
-  return unknownKind(report, { reason: label || localType ? '消息类型尚未支持' : '缺少消息类型', type })
+  return unknownKind(report, { reason: label || localType ? 'unsupportedType' : 'missingType', type })
 }
 
 function siwxQuote(raw: Record<string, any>) {

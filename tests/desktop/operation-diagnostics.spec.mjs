@@ -1,13 +1,14 @@
 import { expect, test, _electron as electron } from '@playwright/test'
 import { basename, dirname, join, resolve } from 'node:path'
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
+import { activeJournal, jsonlRecords, operationSlice } from './fixtures/journal.mjs'
 import { tmpdir } from 'node:os'
 
 test('migration keeps the original operation through the first successful database reopen', async ({}, info) => {
   const root = await realpath(tmpdir())
   const directory = await realpath(await mkdtemp(join(root, 'whomi-runtime-operation-')))
   const target = await realpath(await mkdtemp(join(root, 'whomi-migrated-operation-')))
-  const logs = join(directory, 'logs', 'operations')
+  const logs = join(directory, 'logs')
   let app
   const launch = () => electron.launch({ args: [resolve('out/main/index.cjs'), '--whomi-runtime-test'], env: { ...process.env, WHOMI_RUNTIME_TEST: directory } })
   try {
@@ -21,23 +22,22 @@ test('migration keeps the original operation through the first successful databa
       return settings.relocateStorage(choice.token)
     })
     expect(location.path).toBe(target)
-    const migrations = async () => (await readdir(logs)).filter(name => name.includes('-数据存储-'))
+    const migrations = async () => (await activeJournal(logs)).filter(r => r.sub === 'storage' && r.event === 'op.start' && r.data?.action === 'migrate')
     await expect.poll(migrations).toHaveLength(1)
-    const [filename] = await migrations()
-    const contents = () => readFile(join(logs, filename), 'utf8')
-    await expect.poll(contents).toContain('等待重启')
+    const [{ opId }] = await migrations()
+    const rows = async () => (await activeJournal(logs)).filter(row => row.opId === opId)
+    await expect.poll(rows).toContainEqual(expect.objectContaining({ event: 'op.waitingForRestart' }))
     await app.close()
     app = await launch()
     const second = await app.firstWindow()
     expect((await second.evaluate(() => window.whomi.settings.getStorage())).path).toBe(target)
-    await expect.poll(contents).toContain('结果：成功')
-    const text = await contents()
-    expect(text).toContain('记录：完整')
-    expect(text).toContain('阶段=重新打开')
-    expect(text).toMatch(/文件数=[1-9]/)
-    expect(text).not.toContain(target)
-    expect(await migrations()).toEqual([filename])
-    await info.attach('migration-reopen.txt', { body: text, contentType: 'text/plain' })
+    await expect.poll(rows).toContainEqual(expect.objectContaining({ event: 'op.end', data: expect.objectContaining({ outcome: 'success' }) }))
+    const records = await rows()
+    expect(records).toContainEqual(expect.objectContaining({ event: 'op.reopen' }))
+    expect(records.some(row => row.data?.fileCount > 0)).toBe(true)
+    expect(JSON.stringify(records).replaceAll('\\\\', '\\')).not.toContain(target)
+    expect(await migrations()).toHaveLength(1)
+    await info.attach('migration-reopen.jsonl', { body: records.map(r => JSON.stringify(r)).join('\n') + '\n', contentType: 'application/x-ndjson' })
   } finally {
     await app?.close()
     if (dirname(directory) === root && basename(directory).startsWith('whomi-runtime-operation-')) await rm(directory, { recursive: true, force: true })
@@ -77,35 +77,34 @@ test('files selected from a failed import and from storage are standalone issue 
         return response
       })
     }, [good, folder])
-    const logFolder = join(directory, 'logs', 'operations')
-    const importFiles = async () => (await readdir(logFolder)).filter(name => name.includes('-导入-') && name.endsWith('.txt'))
+    const logs = join(directory, 'logs')
+    const operations = async sub => (await activeJournal(logs)).filter(row => row.sub === sub && row.event === 'op.start')
+    let concurrentModel
     async function choose(label, count) {
       await button(label).click()
       await expect.poll(() => app.evaluate(() => !!globalThis.releaseOperationReply)).toBe(true)
-      await expect.poll(importFiles).toHaveLength(count)
+      await expect.poll(() => operations('import')).toHaveLength(count)
       expect(await page.evaluate(() => localStorage.getItem('whomi:import-job'))).toBe(null)
-      if (count === 1) {
-        const modelId = await page.evaluate(async () => {
+      if (!concurrentModel) {
+        concurrentModel = await page.evaluate(async () => {
           const provider = await window.whomi.settings.saveProvider({ name: '合成服务', baseUrl: 'http://127.0.0.1:1/v1', enabled: true })
           const model = await window.whomi.settings.saveModel({ providerId: provider.id, label: '合成模型', model: 'test-model', enabled: false, contextWindow: 16000, maxTokens: 1000 })
           return model.id
         })
-        await expect(page.evaluate(id => window.whomi.settings.testModel(id), modelId)).rejects.toThrow()
-        await expect.poll(async () => (await readdir(logFolder)).filter(name => name.includes('-模型-'))).toHaveLength(1)
       }
+      await expect(page.evaluate(id => window.whomi.settings.testModel(id), concurrentModel)).rejects.toThrow()
+      await expect.poll(() => operations('model')).toHaveLength(count)
       await app.evaluate(() => globalThis.releaseOperationReply())
     }
     await button('导入会话').click()
     await choose('选择文件', 1)
     await expect(page.getByText('导入完成', { exact: true })).toBeVisible()
-    const [savedName] = await importFiles()
-    const savedPath = join(logFolder, savedName)
-    const savedText = () => readFile(savedPath, 'utf8')
-    await expect.poll(savedText).toContain('结果：成功')
-    const saved = await savedText()
-    expect(saved).toContain('文件数=1')
-    expect(saved).toContain('新增消息数=2')
-    expect(saved).toContain('阶段=刷新')
+    const [{ opId: savedId }] = await operations('import')
+    const savedRows = async () => (await activeJournal(logs)).filter(row => row.opId === savedId)
+    await expect.poll(savedRows).toContainEqual(expect.objectContaining({ event: 'op.end', data: expect.objectContaining({ outcome: 'success' }) }))
+    const saved = await savedRows()
+    expect(saved.some(row => row.data?.inserted === 2)).toBe(true)
+    expect(saved.some(row => row.event === 'op.refresh')).toBe(true)
     await button('继续导入').click()
     await choose('选择文件夹', 2)
     const failure = page.getByRole('region', { name: '导入失败' })
@@ -114,27 +113,36 @@ test('files selected from a failed import and from storage are standalone issue 
     const opens = () => app.evaluate(() => globalThis.operationOpened)
     await expect.poll(opens).toHaveLength(1)
     const [failurePath] = await opens()
-    expect(dirname(failurePath)).toBe(logFolder)
-    expect(failurePath).not.toBe(savedPath)
-    const failed = await readFile(failurePath, 'utf8')
-    expect(failed).toContain('结果：失败')
-    expect(failed).toContain('所选来源数=1')
-    expect(failed).toContain('文件数=2')
-    expect(failed).toContain('NO_IMPORTABLE_CONVERSATIONS')
-    expect(failed).not.toContain(saved.match(/操作编号：([^\n]+)/)[1])
-    const modelName = (await readdir(logFolder)).find(name => name.includes('-模型-'))
-    const model = await readFile(join(logFolder, modelName), 'utf8')
-    expect(model).toContain('结果：失败')
-    const modelId = model.match(/操作编号：([^\n]+)/)[1]
-    expect(saved).not.toContain(modelId)
-    expect(failed).not.toContain(modelId)
-    expect(failed).not.toContain(privateText)
-    expect(failed).not.toContain(directory)
+    const failedId = basename(failurePath, '.jsonl').slice('operation-'.length)
+    expect(failurePath).toBe(join(logs, 'exports', 'operation-' + failedId + '.jsonl'))
+    const failed = await operationSlice(failurePath, failedId, 'failed')
+    expect(failed).toContainEqual(expect.objectContaining({ sub: 'import', event: 'op.accepted', data: expect.objectContaining({ sourceCount: 1 }) }))
+    expect(failed.some(row => row.data?.fileCount === 2)).toBe(true)
+    expect(failed.some(row => row.err?.code === 'NO_IMPORTABLE_CONVERSATIONS' || row.data?.code === 'NO_IMPORTABLE_CONVERSATIONS')).toBe(true)
+    const [{ opId: modelId }] = await operations('model')
+    for (const row of failed) if (row.opId) expect(row.opId).toBe(failedId)
+    expect(failedId).not.toBe(savedId)
+    expect(savedId).not.toBe(modelId)
+    expect(JSON.stringify(failed)).not.toContain(privateText)
+    expect(JSON.stringify(failed).replaceAll('\\\\', '\\')).not.toContain(directory)
     await page.screenshot({ path: info.outputPath('failure-operation.png') })
     await button('设置').click()
     await button('数据存储').click()
     await button('打开错误日志目录').click()
-    await expect.poll(opens).toEqual([failurePath, dirname(logFolder)])
+    await expect.poll(opens).toEqual([failurePath, logs])
+    await button('打开本次运行日志').click()
+    await expect.poll(opens).toHaveLength(3)
+    const bootPath = (await opens())[2]
+    const [manifest, ...boot] = await jsonlRecords(bootPath)
+    expect(manifest).toMatchObject({ scope: 'boot', event: 'export.manifest', outcome: 'running', complete: false, missing: ['app.shutdown'] })
+    expect(bootPath).toBe(join(logs, 'exports', 'boot-' + manifest.bootId + '.jsonl'))
+    expect(boot.some(row => row.event === 'app.start' && row.bootId === manifest.bootId)).toBe(true)
+    const bound = saved.find(row => row.event === 'op.bind')
+    await page.evaluate(({ taskId, opId }) => window.whomi.importDiagnostics.open(taskId, opId), bound)
+    const savedPath = join(logs, 'exports', 'operation-' + savedId + '.jsonl')
+    await expect.poll(opens).toEqual([failurePath, logs, bootPath, savedPath])
+    const success = await operationSlice(savedPath, savedId, 'success')
+    expect(success.every(row => !row.opId || row.opId === savedId)).toBe(true)
     await app.evaluate(({ BrowserWindow }) => {
       const win = BrowserWindow.getAllWindows()[0]
       win.setMinimumSize(320, 320)
@@ -150,10 +158,10 @@ test('files selected from a failed import and from storage are standalone issue 
     // 本地附件控件验证选择的原文件，不向 GitHub 发送内容。
     await page.evaluate(() => { const input = document.createElement('input'); input.type = 'file'; input.id = 'local-attachment'; document.body.append(input) })
     const input = page.locator('#local-attachment')
-    for (const [path, expected] of [[savedPath, saved], [failurePath, failed]]) {
+    for (const path of [bootPath, failurePath, savedPath]) {
       await input.setInputFiles(path)
-      expect(await input.evaluate(async el => (await el.files[0].text()))).toBe(expected)
-      await info.attach(basename(path), { path, contentType: 'text/plain' })
+      expect(await input.evaluate(async el => el.files[0].text())).toBe(await readFile(path, 'utf8'))
+      await info.attach(basename(path), { path, contentType: 'application/x-ndjson' })
     }
   } catch (error) {
     await page?.screenshot({ path: info.outputPath('failure.png') }).catch(() => {})
