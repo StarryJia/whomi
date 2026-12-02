@@ -76,7 +76,7 @@ AI 回答右下角显示输出 token 数与生成速度；token 是模型计量�
 - 减少动态效果模式下侧窗过渡时长为 0；引用浮层的 ArrowDown 进入与 Escape 返回通过浏览器检查。
 - impeccable 机械检查返回空结果。独立复查提出的旧请求清理、浮层键盘访问和列表 Tab 停靠点三项问题已修正；复核结论为 ship，仅针对这三项修复的静态检查。
 
-截图证据：[发送前](assets/conversation-ai/desktop-before.png)、[侧窗与统计](assets/conversation-ai/desktop-after.png)、[分析状态](assets/conversation-ai/desktop-analysis.png)、[窄屏原文](assets/conversation-ai/narrow-before.png)、[窄屏对话](assets/conversation-ai/narrow-after.png)。截图均使用虚构资料和模拟适配器。
+使用虚构资料和模拟适配器核对了发送前、对话侧窗、统计与分析状态，以及窄屏原文与对话切换。
 
 浏览器触摸模拟不等于实机触屏验收。本轮没有验证真实模型效果、完整 Pi 集成、真实画像更新、技能包管理、桌面重新打包或重启恢复。现有白色侧栏、浅冷灰内容区、系统字体、品牌资产和全局设计规则保持；本轮扩展不重写设计系统文件。
 

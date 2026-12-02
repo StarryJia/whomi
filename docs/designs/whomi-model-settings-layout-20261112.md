@@ -22,23 +22,13 @@
 | 1280 × 800 | 744 px | 24 / 24 px | 24 / 24 px | 自适应宽度保持正常 |
 | 960 × 720 | 424 px | 24 / 24 px | 24 / 24 px | 说明换行，长模型名省略，按钮可见 |
 
-九组检查均无详情区域横向溢出、无页面运行错误；服务商列表左边界始终为 240 px。真实桌面截图见下方；完整前后截图与测量文件保存在本分支工作目录的 `artifacts/model-settings-layout/`。
+九组检查均无详情区域横向溢出、无页面运行错误；服务商列表左边界始终为 240 px。当次截图与测量文件保存在本机的 `artifacts/model-settings-layout/`。
 
 - `npm run desktop:build`：通过。
 - `node node_modules/@playwright/test/cli.js test tests/desktop/cherry-settings.spec.mjs --workers=1`：1 项通过，覆盖自动保存、同步失败重试、取消后不保存、确认添加、模型编辑、960 与 360 窗口。
 - `git diff --check`：通过。
 
 本次仅修改样式，复用现有交互用例；未新增业务测试。没有验证真实账号授权、外部模型连通性或重新制作安装包。
-
-## 视觉证据
-
-![修改前大窗口：详情贴左](assets/model-settings-layout/desktop-before.png)
-
-![大窗口：右侧详情居中](assets/model-settings-layout/desktop.png)
-
-![修改前窄窗口](assets/model-settings-layout/narrow-before.png)
-
-![窄窗口：同一内容列收缩并换行](assets/model-settings-layout/narrow.png)
 
 ## 设计复核
 

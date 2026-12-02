@@ -70,11 +70,10 @@
 
 保留的范围：已发送引用、待发送引用及消息选择数据仍按原流程管理；本次修改进入选择时的定位取消行为，不改发送和移除引用规则。
 
-截图均来自 Windows Electron 桌面与虚构测试数据：
+在 Windows 桌面用虚构数据复测了两种状态：
 
-- [描边修复前](assets/reference-selection/outlines-before.png)与[描边修复后](assets/reference-selection/outlines-after.png)。
-- [查看引用后开启选择](assets/reference-selection/selection-after.png)：引用描边撤掉，选区与草稿保留。
-- [360 像素窄窗](assets/reference-selection/selection-narrow.png)：仅保留选择标识，正文无横向溢出。
+- 查看引用后开启选择：引用描边撤掉，选区与草稿保留。
+- 360 像素窄窗：仅保留选择标识，正文无横向溢出。
 
 定向前端测试 21 项、类型检查与桌面构建通过。桌面三项完整流程通过，覆盖 1280 × 800、360 × 800、逐组移除与清空、19 条引用跨页加载、定位失败重试和重启恢复。测试使用隔离数据库及本机模拟服务，未使用私人聊天或真实模型服务；尚未重新打包安装版。
 
@@ -98,11 +97,7 @@
 | 跨页定位等待或失败后重试 | 开始定位即退出选择；失败保留重试入口，重试成功只显示引用描边；中途改为选择时，迟到结果不恢复描边或错误 |
 | 查看待发送引用时移除其中一组 | 仅保留仍有效的引用描边；重新进入选择时结束全部描边，原草稿保持不变 |
 
-使用虚构野餐会话进行 Windows Electron 验收，未访问用户聊天数据：
-
-- 修复前：[1280 像素两种标记叠加](assets/reference-selection/reverse/before-1280.png)、[360 像素](assets/reference-selection/reverse/before-360.png)。
-- 查看引用后：[1280 像素仅引用描边](assets/reference-selection/reverse/reference-1280.png)、[360 像素](assets/reference-selection/reverse/reference-360.png)。
-- 切回选择后：[1280 像素仅选区](assets/reference-selection/reverse/selection-1280.png)、[360 像素](assets/reference-selection/reverse/selection-360.png)。
+在虚构野餐会话中，1280 像素和 360 像素宽的桌面窗口均曾复现两种标记叠加。修复后查看引用只显示引用描边，切回选择只显示选区。
 
 新增 4 项组件场景并加强 1 项既有场景，修改前 5 项均因互斥缺失失败；桌面宽窄两项也在旧构建中复现选择开关未关闭。修改后相关组件回归 42 项、类型检查及桌面构建通过。旧有取消选择、清空与部分移除用例按双向互斥更新操作步骤，保留迟到回执和有效引用范围的断言。
 

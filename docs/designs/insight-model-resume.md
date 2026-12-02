@@ -49,5 +49,3 @@
 各目录保留命令、代码版本与文件摘要、执行环境、起止时间、退出码及完整标准输出和错误。桌面额外保留启动诊断、截图、运行数据目录和失败追踪。
 
 交付 Windows x64 `Whomi-Setup-0.1.12-pr.54.4-x64.exe`，179,721,198 字节。安装包内归档与已验证构建的 37 个文件逐一一致，校验结果见证据根目录的 verification.json。安装向导与真实服务商留待维护者试用。打开现有失败洞察，选择「更换模型并继续」，核对原编号和进度，然后查看完成报告的引用。
-
-[窄窗口换模](conversation-insights/model-resume/02-switch-narrow.png) · [完成报告](conversation-insights/model-resume/04-report.png)

@@ -5,28 +5,11 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { mockReadAction, safetyReport, suggestionReport, syntheticInsightConversation, syntheticInsightScope } from './fixtures/insight-model.mjs'
 import { completeModel } from './fixtures/pi-insight-model.mjs'
-
-const designStates = {
-  'startup-current-conversation-v2': ['04-startup-dates'],
-  'startup-scope-states-v1': ['01-startup-all', '02-startup-invalid-dates', '03-startup-empty-range', '25-startup-no-model'],
-  'startup-self-required-v1': ['24-self-required'],
-  'progress-collapsed-v1': ['05-progress-collapsed'],
-  'progress-expanded-v1': ['06-progress-expanded'],
-  'progress-task-states-v1': ['07-progress-paused', '08-progress-failed', '09-progress-complete'],
-  'management-g-v2': ['20-management-running', '22-management-paused', '23-management-failed', '18-narrow-management'],
-  'management-task-details-v1': ['21-management-details'],
-  'management-list-read-states-v1': ['simulated-26-management-loading', 'simulated-27-management-read-failed'],
-  'report-reader-rename-v1': ['11-report-rename', 'simulated-rename-save-failed'],
-  'source-dialog-v2': ['12-source-first'],
-  'source-dialog-states-v1': ['13-source-browse-earlier', 'simulated-source-next-failed'],
-  'report-delete-confirm-v1': ['19-delete-confirm'],
-}
+import { insightViewports } from './fixtures/insight-viewports.mjs'
 
 async function captureDesignState(app, page, evidence, name) {
-  const design = Object.entries(designStates).find(([, states]) => states.includes(name))?.[0]
-  if (!design) return
-  const png = await readFile(resolve('docs/designs/conversation-insights/assets', design + '.png'))
-  const size = [png.readUInt32BE(16), png.readUInt32BE(20)]
+  const size = insightViewports.get(name)
+  if (!size) return
   const viewport = () => page.evaluate(() => [innerWidth, innerHeight])
   const original = await viewport()
   async function resize(dimensions) {

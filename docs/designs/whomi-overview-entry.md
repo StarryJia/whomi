@@ -2,7 +2,7 @@
 
 2026-11-01 修订：启动时即读取本地会话和记忆；封面只悬停时隐藏私人细节。点开后直接显示已有的个人总览，切换侧栏不会重复读取同一批记忆。例如磁盘读取尚未结束时立即点 Hello，先在总览中看到读取状态，结果返回后就地显示，无需再点一次。
 
-新版侧栏中，个人总览下方为收纳盒图标的「记忆仓库」。界面位置与状态见[整理成记忆与记忆仓库](whomi-memory-library.md)；本文以下截图对应较早版本。
+新版侧栏中，个人总览下方为收纳盒图标的「记忆仓库」。界面位置与状态见[整理成记忆与记忆仓库](whomi-memory-library.md)。
 
 - 日期：2026-10-28。
 - 状态：按用户最新要求完成前端实现与验证，替代此前总览仅从 Hello 进入的约定。
@@ -49,15 +49,6 @@
 - 实播中观察到中间透明度与模糊值，随后遮罩卸载并聚焦总览；例如一次采样为透明度约 0.79、模糊约 8.16 像素，属于过渡中间状态，不作为精确耗时或性能测量。
 - 生产构建页面显示无材料空状态、`????` 和空 Spark；未出现开发示例。正式页与开发预览均未发现控制台警告或错误。
 - 减少动态效果由行为测试覆盖，系统设置、其他浏览器及桌面打包未实测。
-
-本次修订的[无文字提示封面](assets/overview-entry/cover-without-hint.png)。以下截图保留此前入口版本，部分画面仍含已移除的提示：
-
-- [桌面封面](assets/overview-entry/desktop-cover.png)
-- [桌面悬停透视](assets/overview-entry/desktop-peek.png)
-- [遮罩消退中间状态](assets/overview-entry/desktop-revealing.png)
-- [进入后的总览](assets/overview-entry/desktop-overview.png)
-- [窄屏封面](assets/overview-entry/narrow-cover.png)
-- [生产构建空状态](assets/overview-entry/production-empty.png)
 
 ## 预览
 

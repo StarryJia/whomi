@@ -4,33 +4,25 @@ GitHub 工单：[#11](https://github.com/StarryJia/whomi/issues/11)；2026-11-15
 
 **2026-11-15 实施回填：** 已按14份有效设计图实现并检查实际 Electron 窗口，覆盖正常、暂停、失败重试及960 × 640窄窗。头像与气泡、进度环问题已修复复查。逐图映射、37张实际截图与三项技能执行边界见[实施验证](../../../research/conversation-insights-validation.md)；下方为发布时设计要求。
 
-规划编号：I01。首期七类主要界面已有设计图；本工单维护设计依据和交付约束，不重新组织一轮选图。静态设计已确认，功能实现与真实页面验收仍待完成。
+规划编号：I01。本工单记录首期七类主要界面发布时确认的交互和交付约束。
 
 ## 使用场景与目标
 
-以下为虚构场景：用户在小林会话点击会话洞察，选择十月范围并开始分析；生成后在报告中点击那次汇报准备，查看原文再回到原阅读位置。实现者需要从同一套图和规则完成这条路径，避免从历史候选恢复全局新建入口、重复选择本人或更早/更晚按钮。
+以下为虚构场景：用户在小林会话点击会话洞察，选择十月范围并开始分析；生成后在报告中点击那次汇报准备，查看原文再回到原阅读位置。实现者需要按下表的交互规则完成这条路径，避免从历史候选恢复全局新建入口、重复选择本人或更早/更晚按钮。
 
 ## 已确认设计及所属工单
 
-所有图片中的人物、日期、报告编号、正文及统计均为虚构示例。图外方案名称、状态标题和说明不进入应用；全局外壳继续遵守现有产品规范。
+人物、日期、报告编号、正文及统计均为虚构示例。方案名称和状态标题仅供验收使用。
 
-| 界面 | 当前设计依据 | 实施工单 |
+| 界面 | 发布时确认的状态 | 实施工单 |
 |---|---|---|
-| 会话内启动与范围检查 | [日期范围正常态](../../../designs/conversation-insights/assets/startup-current-conversation-v2.png)、[全部记录／日期错误／空范围／无模型](../../../designs/conversation-insights/assets/startup-scope-states-v1.png) | [I05](05-report-interface.md) |
-| 未选择本人入口提醒 | [本人选择](../../../designs/conversation-insights/assets/startup-self-required-v1.png) | [I05](05-report-interface.md) |
-| 生成进度 | [收起](../../../designs/conversation-insights/assets/progress-collapsed-v1.png)、[展开](../../../designs/conversation-insights/assets/progress-expanded-v1.png)、[暂停／失败／完成](../../../designs/conversation-insights/assets/progress-task-states-v1.png) | [I05](05-report-interface.md) |
-| 报告管理 | [G管理方案](../../../designs/conversation-insights/assets/management-g-v2.png)、[生成中详情](../../../designs/conversation-insights/assets/management-task-details-v1.png)、[首次读取与失败](../../../designs/conversation-insights/assets/management-list-read-states-v1.png) | [I05](05-report-interface.md) |
-| 报告阅读与改名 | [阅读页A](../../../designs/conversation-insights/assets/report-reader-a-v2.png)、[原位改名与失败](../../../designs/conversation-insights/assets/report-reader-rename-v1.png) | [I05](05-report-interface.md) |
-| 引用原文 | [弹窗V2](../../../designs/conversation-insights/assets/source-dialog-v2.png)、[自由浏览／读取失败](../../../designs/conversation-insights/assets/source-dialog-states-v1.png)，后者仅上方两格有效 | [I06](06-source-dialog.md) |
-| 删除已完成报告 | [删除确认](../../../designs/conversation-insights/assets/report-delete-confirm-v1.png) | [I05](05-report-interface.md) |
-
-报告阅读基线：
-
-![已确认报告阅读页A，虚构示例](../../../designs/conversation-insights/assets/report-reader-a-v2.png)
-
-管理布局基线：
-
-![已确认G管理方案，虚构示例](../../../designs/conversation-insights/assets/management-g-v2.png)
+| 会话内启动与范围检查 | 日期范围正常态、全部记录／日期错误／空范围／无模型 | [I05](05-report-interface.md) |
+| 未选择本人入口提醒 | 本人选择 | [I05](05-report-interface.md) |
+| 生成进度 | 收起、展开、暂停／失败／完成 | [I05](05-report-interface.md) |
+| 报告管理 | G管理方案、生成中详情、首次读取与失败 | [I05](05-report-interface.md) |
+| 报告阅读与改名 | 阅读页A、原位改名与失败 | [I05](05-report-interface.md) |
+| 引用原文 | 只读弹窗、自由浏览、下一段读取失败 | [I06](06-source-dialog.md) |
+| 删除已完成报告 | 删除确认 | [I05](05-report-interface.md) |
 
 ## 实现约束
 
@@ -47,15 +39,15 @@ GitHub 工单：[#11](https://github.com/StarryJia/whomi/issues/11)；2026-11-15
 
 名称长度与空白处理、保存中取消或离页、失败行返回目标等尚未定的行为，由 I05 在实施前明确。只有现有布局无法承载且改变实际操作的差异才重新讨论。
 
-历史整图及原文四状态下方两格不作为实现依据，具体清单见[设计清点表](../../../designs/conversation-insights/design-inventory.md)。当前正常业务没有单条消息编辑、删除或替换后仍保留报告的流程，不为该假设增加页面。个人总览本期只要求数据联动；问一问和心事屋保持独立计划。
+已排除的历史方案见[设计清点表](../../../designs/conversation-insights/design-inventory.md)。当前正常业务没有单条消息编辑、删除或替换后仍保留报告的流程，不为该假设增加页面。个人总览本期只要求数据联动；问一问和心事屋保持独立计划。
 
 ## 待办与验收
 
-- [x] 各实施工单已附固定版本的当前设计图及适用状态，发布后链接检查通过。
+- [x] 发布工单时已核对设计版本和适用状态。
 - [x] I05、I06 的主要流程已在正常 Windows 用户环境复测，覆盖正常、取消、失败恢复及 960 × 640 窄窗。
 - [x] 核对侧栏「对话洞察」、工具栏「会话洞察」、本人检查时机、默认报告名、进度字段和原文跳转。
 - [x] 总览已打开时新增报告会增加来源，单份删除保留其他报告和聊天，整会话删除退出失效报告或原文并撤回来源。
-- [x] 对照仅使用当前有效图，历史候选和原文状态图下方两格留档。
+- [x] 验收仅覆盖最终选定的布局、原文浏览和读取失败恢复。
 
 2026-11-18 验收记录包含图稿映射、18 张实机截图、修复复查和待验证的补充状态。首轮桥接用例超时，保留原始日志，后续完整复测 6 项通过。 [桌面验收记录](../../../research/conversation-insights-design-baseline-20261118.md)
 
@@ -117,7 +109,7 @@ GitHub 工单：[#11](https://github.com/StarryJia/whomi/issues/11)；2026-11-15
 | 2 操作状态 | 6 → 10 | 区分两类失败。补齐空侧栏、分页末项和重试后的阅读行为 |
 | 3 用户路径 | 8 → 10 | 用户确认删除后可继续浏览其余会话，原文翻页失败后可从第一段继续读到第二段 |
 | 4 视觉表达 | 10 → 10 | 桌面操作界面沿用会话行、确认框、只读聊天和单行反馈，七类通用模板问题均未命中 |
-| 5 设计规范 | 10 → 10 | 复用既有字体、主题颜色、焦点和模态组件。原文状态图只参照上方两格 |
+| 5 设计规范 | 10 → 10 | 复用既有字体、主题颜色、焦点和模态组件。原文弹窗按自由浏览和下一段读取失败两种状态复核 |
 | 6 窄窗与无障碍 | 6 → 10 | 定义 960 × 640 键盘重试后的焦点、滚动及关闭返回。实测覆盖键盘，读屏软件表现尚未实测 |
 | 7 待定设计 | 3 项已决定，0 项暂缓 | 删除告知、侧栏恢复、原文重试后的键盘操作 |
 | 整体（维度 1–6 最低分） | **6 → 10** | 实现与复测见 T1–T3 |

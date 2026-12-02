@@ -49,17 +49,6 @@
 | B 开放画布 | 用户主要拖放文件时，大面积边界容易命中；常驻虚线也更占画面 | 未选候选 |
 | C 阅读页衔接 | 横向导入区与阅读页共用顶部标题结构；窄屏需要转为纵向排列 | 未选候选 |
 
-本机设计目录：`C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/`。
-
-- [A 聚焦导入](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-A.png>)
-- [A 最新修订：移除标题并增加管理图标](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-A-v2.png>)
-- [B 开放画布](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-B.png>)
-- [C 阅读页衔接](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-C.png>)
-- [会话阅读第一版](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/reader-companion.png>)
-- [抽屉状态修订图](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/reader-drawer-v2.png>)
-
-这些是按 design-shotgun 规则存放的本机设计素材，不是仓库内可跨设备解析的链接。原始生成文件仍保留；后续确定交付时再归档需要的定稿。
-
 A 最新修订只移除主区左上方文件导入文字，中央文件接收区及其说明保持原有构图。会话标题与导入加号之间新增水平省略号图标，名称为管理会话，用于后续查看会话信息与删除会话。本轮实现不可用的管理图标入口，不展开菜单、不执行管理操作，也不据此增加批量管理或新的管理页面。例：用户能区分会话抽屉开关、管理图标与导入加号，三者不共用点击区域；真实管理行为以后单独设计。
 
 画稿只约束构图与关系。生成图存在品牌笔画、按钮颜色、文字尺度及图标细节偏差，正式界面必须引用现有原始品牌图和 src/styles.css 的设计值，不能重新描摹 Logo，也不能将整张生成图当作页面背景。图底的视觉提案说明属于设计评审，不放进产品界面。

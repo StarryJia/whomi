@@ -1,6 +1,6 @@
 # 会话界面设计审查与前端修订
 
-> 历史验收记录，文中按钮名、空状态和截图对应当时的程序。现行生成入口「整理成记忆」、侧栏「记忆仓库」及成稿阅读流程以[整理成记忆与记忆仓库](whomi-memory-library.md)为准。
+> 历史验收记录，文中按钮名和空状态对应当时的程序。现行生成入口「整理成记忆」、侧栏「记忆仓库」及成稿阅读流程以[整理成记忆与记忆仓库](whomi-memory-library.md)为准。
 
 日期：2026-10-30。基线提交 `52f8602`；继续用户已批准的 `main`。本轮遵循：让复杂的功能看起来简单，让简单的操作感到愉悦，让整个页面既有设计感，又不需要用户思考如何使用。
 
@@ -43,12 +43,12 @@ token 是模型计量文本的单位。分析统计来自适配器的用量回�
 
 4 项发现已修订并验证，未回退。FINDING-001 与 FINDING-004 共用阅读组件，合并在一次选择模式修订中；FINDING-002 独立提交，导航独立提交。本轮只做本地提交，未推送。
 
-| 发现 | 状态与提交 | 主要文件 | 对比证据 |
+| 发现 | 状态与提交 | 主要文件 | 修订前后 |
 |---|---|---|---|
-| FINDING-001 | verified；`bae7dd8` | `conversations.tsx/css`、`conversation-ai/selection.ts` 及行为测试 | [原阅读界面](assets/conversation-review/before-desktop.png) → [光标激活及滚轮选区](assets/conversation-review/after-selection.png) |
-| FINDING-002 | verified；`a697954` | `conversation-ai/workspace.tsx/css`、`types.ts`、分析测试及开发适配器 | [原分析完成态](assets/conversation-review/before-analysis.png) → [先确认](assets/conversation-review/after-confirm.png)、[分析统计](assets/conversation-review/after-analysis.png) |
-| FINDING-003 | verified；`fdf18e7` | `App.tsx`、问一问标题、开发菜单及导航测试 | [原导航](assets/conversation-review/before-desktop.png) → [新导航及对话侧窗](assets/conversation-review/after-ai.png) |
-| FINDING-004 | verified；`bae7dd8`、`a697954` | 阅读标题、工具栏、窄屏输入样式 | [原窄屏](assets/conversation-review/before-mobile.png) → [新窄屏初始状态](assets/conversation-review/after-mobile.png) |
+| FINDING-001 | verified；`bae7dd8` | `conversations.tsx/css`、`conversation-ai/selection.ts` 及行为测试 | 原阅读界面 → 光标激活及滚轮选区 |
+| FINDING-002 | verified；`a697954` | `conversation-ai/workspace.tsx/css`、`types.ts`、分析测试及开发适配器 | 原分析完成态 → 先确认、分析统计 |
+| FINDING-003 | verified；`fdf18e7` | `App.tsx`、问一问标题、开发菜单及导航测试 | 原导航 → 新导航及对话侧窗 |
+| FINDING-004 | verified；`bae7dd8`、`a697954` | 阅读标题、工具栏、窄屏输入样式 | 原窄屏 → 新窄屏初始状态 |
 
 实际验证：
 

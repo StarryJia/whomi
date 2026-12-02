@@ -1,6 +1,6 @@
 # Whomi 设置独立预览
 
-这是 A 专注分栏的设计与交互演示，不接入正式客户端入口。在仓库根目录运行 `npm run dev`，再打开 `/docs/designs/previews/settings/index.html`。视觉修订与首轮比较见上级 `whomi-settings-concepts.html`。
+这是 A 专注分栏的设计与交互演示，不接入正式客户端入口。在仓库根目录运行 `npm run dev`，再打开 `/docs/designs/previews/settings/index.html`。选型和修订见[设置界面设计](../../whomi-settings-design.md)。
 
 三个分类共用 Whomi 既有字体、颜色变量和品牌资产。数据仅存在于当前页面内存；刷新或重置演示会恢复演示起点。切换分类、返回示意入口再进入不会主动保存配置。
 

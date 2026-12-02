@@ -10,7 +10,7 @@ GitHub 工单：[#17](https://github.com/StarryJia/whomi/issues/17)；2026-11-15
 
 按 2026-11-20 确认的范围，正式发布前开发和验收从全新资料库开始，跨版本兼容留待发布后评估。以下“已保存的报告”和“暂停的任务”均指本开发版本创建的记录。
 
-工作编号：I07。首期主要界面已有有效设计图；本工单记录待执行验收，静态选图不代表产品已实现或验证通过。
+工作编号：I07。下文保留首期主要界面的验收要求。
 
 ## 用户场景与目标
 
@@ -20,19 +20,19 @@ GitHub 工单：[#17](https://github.com/StarryJia/whomi/issues/17)；2026-11-15
 
 ## 已确认设计依据
 
-完整有效范围见 [I01](01-page-design.md) 和[设计清点表](../../../designs/conversation-insights/design-inventory.md)。各图均为虚构示例，实际图和操作要求由 I05、I06 维护。
+完整有效范围见 [I01](01-page-design.md) 和[设计清点表](../../../designs/conversation-insights/design-inventory.md)。交互和操作要求分别见 [I05](05-report-interface.md) 与 [I06](06-source-dialog.md)。
 
-| 场景 | 设计依据 |
+| 场景 | 验收状态 |
 |---|---|
-| 当前会话启动、范围与模型异常 | [启动正常态](../../../designs/conversation-insights/assets/startup-current-conversation-v2.png)、[范围与异常四态](../../../designs/conversation-insights/assets/startup-scope-states-v1.png) |
-| 未选择本人 | [本人缺失提醒](../../../designs/conversation-insights/assets/startup-self-required-v1.png) |
-| 进度、详情及暂停／失败／完成 | [收起](../../../designs/conversation-insights/assets/progress-collapsed-v1.png)、[展开](../../../designs/conversation-insights/assets/progress-expanded-v1.png)、[任务状态](../../../designs/conversation-insights/assets/progress-task-states-v1.png) |
-| 列表、管理与读取 | [G管理方案](../../../designs/conversation-insights/assets/management-g-v2.png)、[任务详情](../../../designs/conversation-insights/assets/management-task-details-v1.png)、[列表读取](../../../designs/conversation-insights/assets/management-list-read-states-v1.png) |
-| 报告阅读与改名 | [阅读页A](../../../designs/conversation-insights/assets/report-reader-a-v2.png)、[重命名](../../../designs/conversation-insights/assets/report-reader-rename-v1.png) |
-| 原文浏览与临时读取失败 | [原文V2](../../../designs/conversation-insights/assets/source-dialog-v2.png)、[状态图仅上方两格](../../../designs/conversation-insights/assets/source-dialog-states-v1.png) |
-| 删除已完成报告 | [删除确认](../../../designs/conversation-insights/assets/report-delete-confirm-v1.png) |
+| 当前会话启动、范围与模型异常 | 启动正常态、范围与异常四态 |
+| 未选择本人 | 本人缺失提醒 |
+| 进度、详情及暂停／失败／完成 | 收起、展开、任务状态 |
+| 列表、管理与读取 | G管理方案、任务详情、列表读取 |
+| 报告阅读与改名 | 阅读页A、重命名 |
+| 原文浏览与临时读取失败 | 只读原文弹窗、自由浏览、下一段读取失败 |
+| 删除已完成报告 | 删除确认 |
 
-启动四状态已确认，不再次选图。原文状态图下方两格、旧版列表与原文图、部分引用缺失图不作为本期正常流程；常规窄窗和同布局补充状态复用已选设计，不能因没有独立图片自动判为缺图。
+常规窄窗和同布局补充状态复用已选设计。原文已修改、来源会话已删除后返回报告，以及部分引用缺失均不在本期正常流程内。
 
 ## 分析质量与运行控制验收
 
@@ -63,7 +63,7 @@ GitHub 工单：[#17](https://github.com/StarryJia/whomi/issues/17)；2026-11-15
 - [x] 点击经历文字打开只读原文弹窗，精确定位并区分引用与普通上下文；上下滚动自动加载，没有查看更早或更晚的独立按钮。
 - [x] 上一段位于上方、下一段位于下方，无相关片段标签；切换成功后才更新定位和计数。自由浏览不改变当前引用计数，回到引用恢复目标，首尾不循环。
 - [x] 下一段临时失败保留当前聊天及目标，重试成功后才切换；关闭恢复报告滚动位置和焦点。快速切换、关闭后的迟到响应不跳错目标或重开弹窗。
-- [x] 按 I05 删除确认图核对名称、编号及范围；取消和明确失败不移除报告，成功后移除目标报告、生成记录及总览贡献。
+- [x] 按 I05 的删除确认要求核对名称、编号及范围；取消和明确失败不移除报告，成功后移除目标报告、生成记录及总览贡献。
 - [x] 在普通桌面窄窗、长名称、首批未保存、暂停/重试过渡及其他详情状态下验证信息和操作完整；复用已选布局，不新增逐图审批门槛。
 
 虚构统计对照：600 / 1,000 条已保存、累计有效运行 30 秒时为 20 消息数/s；输出 1,260 词元、累计请求 28 秒时为 45 词元/秒。两种速度分母不同，回读不增加消息进度。数值只用于测试口径，不是产品固定参数。

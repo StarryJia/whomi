@@ -2,19 +2,19 @@
 
 2026-11-18，想法 004 与[工单 #11](https://github.com/StarryJia/whomi/issues/11)。从远端 `main` 的 `9b4f6d9` 建立 `codex/issue-11-insight-design-baseline`。所有人物、日期、聊天和模型响应均为合成数据。通过实际 Windows Electron 窗口、本地数据库和 `127.0.0.1` 上的固定响应服务操作。
 
-## 图稿与实机对照
+## 设计与实机对照
 
-使用[有效设计清单](../designs/conversation-insights/design-inventory.md)及[完整图稿映射](assets/conversation-insights-20261115/ui-evidence.md)。下表记录今天重跑的代表场景。运行截图按用例输出到本地桌面测试产物目录。
+当时使用的设计依据见[设计清单](../designs/conversation-insights/design-inventory.md)及[桌面验证状态](assets/conversation-insights-20261115/ui-evidence.md)。下表记录今天重跑的代表场景。运行截图按用例输出到本地桌面测试产物目录。
 
-| 界面与图稿 | 实际操作及结果 |
+| 界面与状态 | 实际操作及结果 |
 | --- | --- |
-| 启动与范围，[日期与异常](../designs/conversation-insights/assets/startup-scope-states-v1.png) | 会话工具栏打开「会话洞察」，取消后任务为空。倒置日期和空范围均禁用开始。改回 10 月 9 日至 10 日后，284 条本地消息中只提交范围内的 3 条。 |
-| 本人选择，[入口提醒](../designs/conversation-insights/assets/startup-self-required-v1.png) | 未确认本人时先弹出成员选择。保存回原聊天，须再次点击「会话洞察」。无模型时开始按钮禁用。 |
-| 进度，[展开](../designs/conversation-insights/assets/progress-expanded-v1.png)及[任务状态](../designs/conversation-insights/assets/progress-task-states-v1.png) | 核对已覆盖消息数、有效运行时间、消息分析速度、只读模型和详情用量。消息覆盖达到 3 / 3 时仍可暂停，成稿失败后重试原任务，保存后才出现「查看报告」。 |
-| 报告管理，[G 布局](../designs/conversation-insights/assets/management-g-v2.png)及[首次读取](../designs/conversation-insights/assets/management-list-read-states-v1.png) | 侧栏使用「对话洞察」，列表按会话分组。首次读取失败可原地重试。已有两份报告时，刷新失败保留两行，重试不发起模型请求。 |
-| 报告阅读与改名，[阅读页 A](../designs/conversation-insights/assets/report-reader-a-v2.png)及[原位改名](../designs/conversation-insights/assets/report-reader-rename-v1.png) | 默认名「会话洞察」，报告分为「关于你」「你们的相处」，范围单独展示。取消改名恢复原标题和焦点，模拟保存失败保留输入，成功后同步列表。 |
-| 引用原文，[弹窗 V2](../designs/conversation-insights/assets/source-dialog-v2.png)及[上方两个状态](../designs/conversation-insights/assets/source-dialog-states-v1.png) | 点击经历文字定位，保留发送者和聊天原文，普通上下文不高亮。滚动自动向两端加载，分页锚点位移小于 2 像素。下一段失败保持当前聊天和 1 / 2，重试成功才变成 2 / 2。长报告中按 Escape 恢复滚动位置和经历入口焦点。 |
-| 删除报告，[确认图](../designs/conversation-insights/assets/report-delete-confirm-v1.png) | 对照名称、编号、范围。取消和模拟删除失败保留报告，成功删除一份后另一份仍可回查原文，原聊天仍可打开。 |
+| 启动与日期范围检查 | 会话工具栏打开「会话洞察」，取消后任务为空。倒置日期和空范围均禁用开始。改回 10 月 9 日至 10 日后，284 条本地消息中只提交范围内的 3 条。 |
+| 本人选择入口提醒 | 未确认本人时先弹出成员选择。保存回原聊天，须再次点击「会话洞察」。无模型时开始按钮禁用。 |
+| 进度详情与任务状态 | 核对已覆盖消息数、有效运行时间、消息分析速度、只读模型和详情用量。消息覆盖达到 3 / 3 时仍可暂停，成稿失败后重试原任务，保存后才出现「查看报告」。 |
+| 报告管理与首次读取 | 侧栏使用「对话洞察」，列表按会话分组。首次读取失败可原地重试。已有两份报告时，刷新失败保留两行，重试不发起模型请求。 |
+| 报告阅读与原位改名 | 默认名「会话洞察」，报告分为「关于你」「你们的相处」，范围单独展示。取消改名恢复原标题和焦点，模拟保存失败保留输入，成功后同步列表。 |
+| 引用原文与读取失败恢复 | 点击经历文字定位，保留发送者和聊天原文，普通上下文不高亮。滚动自动向两端加载，分页锚点位移小于 2 像素。下一段失败保持当前聊天和 1 / 2，重试成功才变成 2 / 2。长报告中按 Escape 恢复滚动位置和经历入口焦点。 |
+| 删除报告确认 | 对照名称、编号、范围。取消和模拟删除失败保留报告，成功删除一份后另一份仍可回查原文，原聊天仍可打开。 |
 
 ## 修复复查
 

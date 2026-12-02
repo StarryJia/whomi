@@ -19,22 +19,22 @@
 
 ## 设计依据与已验证状态
 
-| 设计依据 | 桌面验证状态 |
+| 当时验收的界面 | 桌面验证状态 |
 | --- | --- |
-| startup-current-conversation-v2.png | 全部聊天和日期范围 |
-| startup-scope-states-v1.png | 日期倒置、空范围、有效范围和缺少模型 |
-| startup-self-required-v1.png | 需先选择本人 |
-| progress-collapsed-v1.png | 收起进度 |
-| progress-expanded-v1.png | 展开进度 |
-| progress-task-states-v1.png | 暂停、失败与完成 |
-| management-g-v2.png | 窄窗口中的运行、暂停与失败 |
-| management-task-details-v1.png | 管理页展开任务详情 |
-| management-list-read-states-v1.png | 模拟首次读取等待和失败 |
-| report-reader-a-v2.png | 报告阅读、窄窗口和长文章末尾 |
-| report-reader-rename-v1.png | 修改名称、保存失败及长标题换行 |
-| source-dialog-v2.png | 第一与第二段原文及窄窗显示 |
-| source-dialog-states-v1.png，仅上两格 | 前后浏览及模拟下一段读取失败 |
-| report-delete-confirm-v1.png | 确认删除及模拟删除失败 |
+| 会话内启动 | 全部聊天和日期范围 |
+| 日期范围检查 | 日期倒置、空范围、有效范围和缺少模型 |
+| 本人确认 | 需先选择本人 |
+| 进度收起 | 收起进度 |
+| 进度展开 | 展开进度 |
+| 任务状态 | 暂停、失败与完成 |
+| 报告管理 | 窄窗口中的运行、暂停与失败 |
+| 任务详情 | 管理页展开任务详情 |
+| 首次读取报告 | 模拟首次读取等待和失败 |
+| 报告阅读 | 报告阅读、窄窗口和长文章末尾 |
+| 原位改名 | 修改名称、保存失败及长标题换行 |
+| 引用原文 | 第一与第二段原文及窄窗显示 |
+| 原文浏览与读取失败 | 前后浏览及模拟下一段读取失败 |
+| 删除确认 | 确认删除及模拟删除失败 |
 
 ## 可重复操作与结果
 

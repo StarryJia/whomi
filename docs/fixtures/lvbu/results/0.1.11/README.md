@@ -4,10 +4,10 @@
 
 | 界面 | 本轮核对 |
 | --- | --- |
-| [个人总览](../../../../readme/screenshots/personal-overview.png) | 新版「你的人格倾向」及「你在不同关系中的表现」显示 ?STP，貂蝉关系显示 ?SFP。[页面原文](overview.txt) |
+| 个人总览 | 新版「你的人格倾向」及「你在不同关系中的表现」显示 ?STP，貂蝉关系显示 ?SFP。[页面原文](overview.txt) |
 | [引用原文提问](../../../../readme/screenshots/conversation-question.png) | 使用「从这段聊天看，我们相处的时候，有什么是我没留意到的？」这一问。回答与选定的原始记录逐字相同，八条引用定位到西门原文，完整回答同屏可读。 |
-| [记忆仓库](../../../../readme/screenshots/memory-library.png) | 董卓、高顺各两份记忆，貂蝉一份，均保留原始生成时间与模型。 |
-| [记忆文稿](../../../../readme/screenshots/memory-manuscript.png) | 新版逐维显示中文结论、字母和解释，并居中呈现未知维度。 |
+| 记忆仓库 | 董卓、高顺各两份记忆，貂蝉一份，均保留原始生成时间与模型。 |
+| 记忆文稿 | 新版逐维显示中文结论、字母和解释，并居中呈现未知维度。 |
 | [导入结果](../../../../readme/screenshots/sample-import.png) | 重复导入貂蝉的 62 条记录，正式版显示新增 0 条、重复 62 条。 |
 | [隐私设置](../../../../readme/screenshots/message-privacy.png) | 昵称匿名化、数据脱敏及当前选中的规则。 |
 

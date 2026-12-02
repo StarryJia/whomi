@@ -32,9 +32,7 @@
 
    本轮覆盖选择窗口失败、来源失效、没有可导入会话、多会话解析失败、解析中发现异常记录和单文件解析失败。例如用户导入时发现异常记录，顶部正中出现异常消息卡片，展开后可查看对应提示。因异常无法继续导入时，操作按第 15 项执行。全局视觉要求已同步到 [DESIGN.md](../../DESIGN.md#全局异常消息提醒)。
 
-   2026-11-19 补充确认。提醒右侧的 × 可关闭卡片，详情使用下方居中的小箭头。例如导入失败后先关闭提醒，再从总览回到导入页，仍可查看本批错误日志或取消导入。参考图原件如下。
-
-   ![用户提供的 Cherry 消息提醒参考](assets/whomi-notification-cherry-reference-20261117.png)
+   2026-11-19 补充确认。提醒右侧的 × 可关闭卡片，详情使用下方居中的小箭头。例如导入失败后先关闭提醒，再从总览回到导入页，仍可查看本批错误日志或取消导入。
 
    [审核项 8](../../release/import-design-audit-20261117/copy-review.html#s8) · [9](../../release/import-design-audit-20261117/copy-review.html#s9) · [22](../../release/import-design-audit-20261117/copy-review.html#s22) · [24](../../release/import-design-audit-20261117/copy-review.html#s24) · [28](../../release/import-design-audit-20261117/copy-review.html#s28) · [30](../../release/import-design-audit-20261117/copy-review.html#s30)
 
