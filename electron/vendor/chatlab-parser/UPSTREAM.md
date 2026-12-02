@@ -2,7 +2,7 @@
 
 Source: https://github.com/ChatLab/ChatLab/tree/f19beeadda27bd57eedc1bfbe75e7ed1b9e86833
 
-License: AGPL-3.0; see LICENSE. Local integration only; public combined distribution licensing remains unresolved (GSAP). No whole-project license chosen. Original file comments retained. All fixtures are independently authored synthetic data.
+License: AGPL-3.0; see LICENSE. Local integration only; public combined distribution licensing remains unresolved (GSAP). Whomi is licensed under AGPL-3.0, as stated in its root LICENSE. Original file comments retained. All fixtures are independently authored synthetic data.
 
 Changes on 2026-10-29: relative shared-type imports; extract only parser enums/interfaces; remove native-wrapper imports and calls; remove unused preprocessing hooks. Any subsequent modifications are listed below. Runtime dependencies: stream-json 1.9.1 and stream-chain 2.2.5 (BSD-3-Clause); types 1.7.8 and 2.1.0 (MIT), pinned from upstream lockfile. No node-runtime, native binaries, samples or package entry service copied.
 
