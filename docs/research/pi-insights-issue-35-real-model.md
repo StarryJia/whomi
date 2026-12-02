@@ -26,7 +26,7 @@
 
 在用户已配置的同一服务地址上，这个型号的洞察任务改用服务指定的 Responses 接口。模型、任务编号、资料库、隐私设置及用户选择的默认思考强度沿用原值。请求使用 `store: false`，后续工具调用所需的连续性信息由本地 Pi 会话携带。普通对话和第三方服务仍使用各自的配置。合成协议回归包含原 Chat Completions 断点恢复、压缩后携带待处理工具回包、服务用量和签名脱敏。[协议适配](../../electron/agent/runtime.ts) · [断点回归](../../tests/backend/pi-insight-responses-resume.test.ts)
 
-同一任务 #1 第三次从桌面重试成功。模型一次调用 `read_messages({})` 取得 #1–8，#6 的回复目标为 #2，随后交出首稿。首次工具结果已遮盖邮箱，含原有的写作课例句，未含越界正文。保存的两节报告及四条限制与首份模型正文一致。报告中的四个引用均在桌面打开，逐条核对了五个不同编号。模型没有另发定位请求。[可读首稿和逐段原文](assets/pi-insights-issue-35/real-8/report.md) · [实际模型首稿](assets/pi-insights-issue-35/real-8/first-model-draft.txt) · [桌面截图](assets/pi-insights-issue-35/real-8/report.png) · [调用轨迹](assets/pi-insights-issue-35/real-8/tools.jsonl) · [来源窗口](assets/pi-insights-issue-35/real-8/citation-windows.json)
+同一任务 #1 第三次从桌面重试成功。模型一次调用 `read_messages({})` 取得 #1–8，#6 的回复目标为 #2，随后交出首稿。首次工具结果已遮盖邮箱，含原有的写作课例句，未含越界正文。保存的两节报告及四条限制与首份模型正文一致。报告中的四个引用均在桌面打开，逐条核对了五个不同编号。模型没有另发定位请求。[可读首稿和逐段原文](assets/pi-insights-issue-35/real-8/report.md) · [实际模型首稿](assets/pi-insights-issue-35/real-8/first-model-draft.txt) · [调用轨迹](assets/pi-insights-issue-35/real-8/tools.jsonl) · [来源窗口](assets/pi-insights-issue-35/real-8/citation-windows.json)
 
 | 8 条任务的实测项 | 结果 |
 | --- | --- |
@@ -38,7 +38,7 @@
 
 ## 4,600 条合成聊天的暂停与重启
 
-维护者决定改用自己的会话时，长样本已确认 526/4,600 条。从桌面管理列表点「暂停」后，覆盖保持在 526 条。第 31 次请求正在做原生压缩，取消时没有用量回执。重新启动同一资料库后，仍是任务 #1，状态为已暂停，覆盖、用量和有效运行时间均与退出前相同，「继续洞察」可用。本次选择保留断点。[重启后的桌面](assets/pi-insights-issue-35/real-4600/reopened-paused.png) · [重启读数](assets/pi-insights-issue-35/real-4600/reopened.json) · [逐次工具轨迹](assets/pi-insights-issue-35/real-4600/tools.jsonl)
+维护者决定改用自己的会话时，长样本已确认 526/4,600 条。从桌面管理列表点「暂停」后，覆盖保持在 526 条。第 31 次请求正在做原生压缩，取消时没有用量回执。重新启动同一资料库后，仍是任务 #1，状态为已暂停，覆盖、用量和有效运行时间均与退出前相同，「继续洞察」可用。本次选择保留断点。[重启读数](assets/pi-insights-issue-35/real-4600/reopened.json) · [逐次工具轨迹](assets/pi-insights-issue-35/real-4600/tools.jsonl)
 
 | 暂停时的实测项 | 结果 |
 | --- | --- |
@@ -76,7 +76,7 @@ WechatVibe 的 MBTI（迈尔斯－布里格斯性格类型）画像，目标和�
 
 ## 桌面回归
 
-同一构建在独立合成资料库重跑 8 条和 4,600 条两项桌面用例，均通过。验证了越界、聊天内伪指令、脱敏、原话回查及固定范围内继续。使用本机规则服务，整次测试耗时 31.8 秒，独立日志目录为 `artifacts/issue-35/2026-11-23T16-56-21-349Z/`。同样材料的首次失败与之前各轮结果见[原始验收](pi-insights-issue-35.md)。用量展示的桌面回归单独保存在 `2026-11-23T16-35-19-714Z`。它验证了前两次响应各有 20 个输入 token 时，在第三次回执到达前显示 40。[详情截图](assets/pi-insights-issue-35/usage-details.png) · [设置标题的首次失败与复跑](../designs/whomi-settings-design.md) · [微信撤回实测](../designs/whomi-import-window-installer-fixes.md)
+同一构建在独立合成资料库重跑 8 条和 4,600 条两项桌面用例，均通过。验证了越界、聊天内伪指令、脱敏、原话回查及固定范围内继续。使用本机规则服务，整次测试耗时 31.8 秒，独立日志目录为 `artifacts/issue-35/2026-11-23T16-56-21-349Z/`。同样材料的首次失败与之前各轮结果见[原始验收](pi-insights-issue-35.md)。用量展示的桌面回归单独保存在 `2026-11-23T16-35-19-714Z`。它验证了前两次响应各有 20 个输入 token 时，在第三次回执到达前显示 40。[设置标题的首次失败与复跑](../designs/whomi-settings-design.md) · [微信撤回实测](../designs/whomi-import-window-installer-fixes.md)
 
 全量验证的最终结果为前端 668 项、后端 846 项通过，类型检查通过。较早的一次并行运行中，前端虚拟列表的 Home/End 位置断言失败，后端 25 万条导入用例超时。单独重跑时两项均通过，首次原因仍不确定。术语调整期间，另一次前端运行出现两处旧标签与新断言不一致。微信撤回的第一次全量后端运行有两处冲突类型用例失败；收紧结构判定后，针对性 52 项和全量均通过。各次日志保存在本地 `artifacts/issue-35/`，未用重跑结果覆盖首次输出。
 
@@ -113,10 +113,10 @@ Pi 只有一个只读工具 `read_messages`。空参数从头读；单传 `curso
 
 两个人商量出门、还书和午饭，也聊到了同一篇小说。样本没有指定预期类型。在独立桌面资料库导入后选择本人及日期，从「会话洞察」使用已配置的 `gpt-6.1-sol`。首次运行通过。从点击开始到完成约 52.8 秒，3 次推理请求共收到 4,831 个输入和 2,243 个输出 token。Pi 先取全部 12 条，又以第 8 条为中心回查前 6 条、后 4 条，随后返回完整首稿。[合成原文](../../tests/desktop/fixtures/bookshop.chatlab.json) · [工具记录](assets/pi-insights-issue-35/real-mbti-12/tools.jsonl)
 
-四个维度各有一段解释和两条依据，方向均为暂难判断。例如在精力来源一项，模型区分了当事人愿意赴约与因缺觉而想晚些出门。桌面用例逐维打开依据并比对首条原文，还逐段打开正文的 4 处引用。报告末尾的限制举出次日邀约没有后续记录，无法确认是否成行。验收检查分析、保存、展示与回查，具体人格解释留给读者评判。运行目录为 `artifacts/issue-35/2026-11-24T02-43-52-668Z/`。[可逐条对照的首稿](assets/pi-insights-issue-35/real-mbti-12/report.md) · [模型原始输出](assets/pi-insights-issue-35/real-mbti-12/first-model-draft.txt) · [桌面截图](assets/pi-insights-issue-35/real-mbti-12/report.png)
+四个维度各有一段解释和两条依据，方向均为暂难判断。例如在精力来源一项，模型区分了当事人愿意赴约与因缺觉而想晚些出门。桌面用例逐维打开依据并比对首条原文，还逐段打开正文的 4 处引用。报告末尾的限制举出次日邀约没有后续记录，无法确认是否成行。验收检查分析、保存、展示与回查，具体人格解释留给读者评判。运行目录为 `artifacts/issue-35/2026-11-24T02-43-52-668Z/`。[可逐条对照的首稿](assets/pi-insights-issue-35/real-mbti-12/report.md) · [模型原始输出](assets/pi-insights-issue-35/real-mbti-12/first-model-draft.txt)
 
 同一配置的真实模型也在 8 条原有合成聊天上生成了四维分析和 4 个正文引用，已逐维打开依据；从开始到保存约 46.8 秒，首次桌面运行通过。目录为 `artifacts/issue-35/2026-11-24T02-48-49-774Z/`。
 
-用本机规则服务单独核对有明确方向时的展示。8 条样本有一项偏向实感，另外三项显示具体原因；在 960 × 640 窗口从该维度打开了仅被人格分析引用的第 4 条原话，关闭后焦点回到入口。同轮共 4 项桌面用例首次全部通过，覆盖 4,600 条聊天、暂停恢复、临时过载重试与总览重算。目录为 `artifacts/issue-35/2026-11-24T02-46-22-570Z/`。[窄窗口截图（规则服务）](assets/pi-insights-issue-35/mbti-narrow.png)
+用本机规则服务单独核对有明确方向时的展示。8 条样本有一项偏向实感，另外三项显示具体原因；在 960 × 640 窗口从该维度打开了仅被人格分析引用的第 4 条原话，关闭后焦点回到入口。同轮共 4 项桌面用例首次全部通过，覆盖 4,600 条聊天、暂停恢复、临时过载重试与总览重算。目录为 `artifacts/issue-35/2026-11-24T02-46-22-570Z/`。
 
 类型检查和桌面构建通过。前端最终 670 项通过，后端最终 850 项通过。此前一轮后端全量中，普通对话的用量缺失用例在检查用量之前收到 `MODEL_REQUEST_FAILED`，同一用例单跑通过，首次原因待确认。失败、单跑及最终结果依次保存在 `artifacts/issue-35/mbti-backend-20261124-104526/`、`mbti-backend-isolated-20261124-104736/`、`mbti-backend-20261124-104747/`。

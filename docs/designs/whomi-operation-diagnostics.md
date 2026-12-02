@@ -80,7 +80,7 @@
 
 2026-11-23，使用 Windows 桌面应用、临时资料库和合成数据验证。模型故障来自本地服务或受控响应，未使用真实用户聊天或订阅账号。
 
-可查看[设置中的两个入口](evidence/issue25-operation-diagnostics/storage-log-actions.png)、[一次成功的附件样例](evidence/issue25-operation-diagnostics/import-success.txt)和[一次失败的附件样例](evidence/issue25-operation-diagnostics/import-failure.txt)。这两份文档样例取自桌面验收，仅去除摘要行末的排版空格；测试报告另存了逐字比对的磁盘原件。
+可查看[一次成功的附件样例](evidence/issue25-operation-diagnostics/import-success.txt)和[一次失败的附件样例](evidence/issue25-operation-diagnostics/import-failure.txt)。这两份文档样例取自桌面验收，仅去除摘要行末的排版空格；测试报告另存了逐字比对的磁盘原件。
 
 | 项目 | 实测结果和证据 |
 | --- | --- |

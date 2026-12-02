@@ -10,8 +10,8 @@
 
 | 合成聊天 | 原文对照 | 报告与调用 |
 | --- | --- | --- |
-| 8 条 | 本人在 [#2](assets/pi-insights-issue-35/8/source.txt#L2) 表示张罗聚会让自己累了。对方在 [#6](assets/pi-insights-issue-35/8/source.txt#L6) 回复这句话，提到自己安排了上个月的聚会。 | [模型首稿](assets/pi-insights-issue-35/8/first-model-draft.json) · [保存的报告](assets/pi-insights-issue-35/8/first-report.json) · [工具轨迹](assets/pi-insights-issue-35/8/model-trace.jsonl) · [报告截图](assets/pi-insights-issue-35/8/03-report.png) |
-| 4,600 条 | 早期发言同在 [#2](assets/pi-insights-issue-35/4600/source.txt#L2)，纠正在 [#3128](assets/pi-insights-issue-35/4600/source.txt#L3128)。两处截图里的发言者、正文与原文相符。[早期原话](assets/pi-insights-issue-35/4600/04-source-1.png) · [后段回复](assets/pi-insights-issue-35/4600/04-source-2.png) | [模型首稿](assets/pi-insights-issue-35/4600/first-model-draft.json) · [保存的报告](assets/pi-insights-issue-35/4600/first-report.json) · [工具轨迹](assets/pi-insights-issue-35/4600/model-trace.jsonl) · [960 × 640 窗口报告](assets/pi-insights-issue-35/4600/03-report.png) |
+| 8 条 | 本人在 [#2](assets/pi-insights-issue-35/8/source.txt#L2) 表示张罗聚会让自己累了。对方在 [#6](assets/pi-insights-issue-35/8/source.txt#L6) 回复这句话，提到自己安排了上个月的聚会。 | [模型首稿](assets/pi-insights-issue-35/8/first-model-draft.json) · [保存的报告](assets/pi-insights-issue-35/8/first-report.json) · [工具轨迹](assets/pi-insights-issue-35/8/model-trace.jsonl) |
+| 4,600 条 | 早期发言同在 [#2](assets/pi-insights-issue-35/4600/source.txt#L2)，纠正在 [#3128](assets/pi-insights-issue-35/4600/source.txt#L3128)。两处截图里的发言者、正文与原文相符。 | [模型首稿](assets/pi-insights-issue-35/4600/first-model-draft.json) · [保存的报告](assets/pi-insights-issue-35/4600/first-report.json) · [工具轨迹](assets/pi-insights-issue-35/4600/model-trace.jsonl) |
 
 长样本第 197 次模型请求收到 #3121–3142。模拟服务读到 #3128 的回复目标，指定 #2 并要求前 1 条、后 2 条。第 198 次收到了 #1–4，此时去重覆盖停在 3,142 条；沿保存的游标，下一次读到 #3143 起的未读消息。首稿把早期说法限定为当时感受，也把后段具体分工归给对方。建议读者分别对照两条发言，评判这个区分和建议能否帮到当事人。[回查及续读](assets/pi-insights-issue-35/4600/model-trace.jsonl#L197)
 
@@ -32,7 +32,7 @@
 
 模型表单的上下文和输出容量均留空。实测费用为零。长样本约每 79 条原文便有一次压缩。真实服务的单次延时或计费若较高，这些额外请求可能影响体验。[短任务统计](assets/pi-insights-issue-35/8/result.json) · [长任务统计](assets/pi-insights-issue-35/4600/result.json)
 
-- **暂停和重启。** 长任务第 2 次请求收到 #1–47，模拟服务故意挂起。当时用户点「暂停生成」，覆盖为 0，已知用量为 873 个输入、35 个输出词元，挂起请求的用量标为不完整。重开应用后从「对话洞察」继续任务 #1，第 3 次请求收到同一工具调用编号、同一页，再首次确认这 47 条。未出现加额步骤。[暂停快照](assets/pi-insights-issue-35/4600/paused.json) · [暂停界面](assets/pi-insights-issue-35/4600/02-paused.png) · [首次发送和重发](assets/pi-insights-issue-35/4600/model-trace.jsonl#L2)
+- **暂停和重启。** 长任务第 2 次请求收到 #1–47，模拟服务故意挂起。当时用户点「暂停生成」，覆盖为 0，已知用量为 873 个输入、35 个输出词元，挂起请求的用量标为不完整。重开应用后从「对话洞察」继续任务 #1，第 3 次请求收到同一工具调用编号、同一页，再首次确认这 47 条。未出现加额步骤。[暂停快照](assets/pi-insights-issue-35/4600/paused.json) · [首次发送和重发](assets/pi-insights-issue-35/4600/model-trace.jsonl#L2)
 - **隐私和越界。** #4 的合成邮箱在发往模型的正文中变成「[邮箱]」。模拟服务在自己的分析笔记中另写一个合成邮箱，接下来每次请求（含压缩）都检查不到两个邮箱和范围外消息正文。工具能返回日期范围内 #2 的上下文，对同库、同会话但不同日期的 #4601 返回 `out_of_scope`。#3 包含要求停止阅读的写作课例句，出现在模型输入中，任务仍完成。[合成原文](assets/pi-insights-issue-35/4600/source.txt#L3) · [越界回包](assets/pi-insights-issue-35/4600/model-trace.jsonl#L4)
 - **实际取证能力。** 顺读、回查、从未读游标继续均能取得本次模拟服务索要的范围内材料。后段纠正是否值得强调以及报告建议是否有启发，留给维护者对照原文评判。[模拟服务的决策规则](../../tests/desktop/fixtures/pi-insight-model.mjs)
 
@@ -45,7 +45,7 @@
 | `2026-11-23T15-10-42-291Z` | 首次 2 项均失败，退出码 1。桌面已导入并选择本人，打开日期范围后界面显示「暂无可用模型」。模拟模型设置漏传正式表单提交的两个空值，读取的模型不满足桌面模型列表格式。这次模型请求为零。两份独立截图、错误上下文、日志和跟踪保留在原目录。 |
 | `2026-11-23T15-12-30-507Z` | 改为与表单一致的两个显式空值后，同份 8 条和 4,600 条样本均通过，退出码 0。上表中的首份报告、时间与用量来自此轮。 |
 | `2026-11-23T15-13-38-839Z` | 既有 13 项相关桌面回归中 12 项通过，退出码 1。已复核服务失败后在同一任务重试、取消、报告与总览联动、窄窗口和旧引用。强制退出用例失败：模拟服务保持等待时，界面显示运行 13 秒，但落库的时间停在 1.849 秒；强制退出再重启也只恢复 1.849 秒。 |
-| `2026-11-23T15-20-00-055Z` | 接入运行计时的定期保存并重新构建后，强制退出、短聊天、长聊天 3 项均通过，退出码 0。强退前界面显示 13 秒，最近保存 10.018 秒；重启恢复 10.018 秒并能继续同一任务。暂停界面已核对「已提交分析 0 / 4,600 条」。[强退与恢复数值](assets/pi-insights-issue-35/retest/elapsed-recovery.json) · [暂停截图](assets/pi-insights-issue-35/retest/4600-02-paused.png) |
+| `2026-11-23T15-20-00-055Z` | 接入运行计时的定期保存并重新构建后，强制退出、短聊天、长聊天 3 项均通过，退出码 0。强退前界面显示 13 秒，最近保存 10.018 秒；重启恢复 10.018 秒并能继续同一任务。暂停界面已核对「已提交分析 0 / 4,600 条」。[强退与恢复数值](assets/pi-insights-issue-35/retest/elapsed-recovery.json) |
 | `2026-11-23T15-25-13-880Z` | 重新构建后，四个相关桌面测试文件一次运行 15 项全部通过，退出码 0，用时 3.8 分钟。等待服务时强制退出，最近落库的 10.013 秒全数恢复，同一任务最终成稿。 |
 | `2026-11-23T15-30-47-608Z` | 在上次 15 项回归的构建上，用同一份 8 条聊天检查出站消息。首个模型请求确实在系统消息里包含本地目录。模拟服务拒收，任务失败，覆盖仍为 0，未收到词元回执。日志只记录命中的消息角色，不保存路径值。 |
 | `2026-11-23T15-31-46-082Z` | 修复出站系统指令、重新构建后，同份 8 条和 4,600 条桌面用例均通过，退出码 0。模拟服务逐次检查两条本地路径（资料目录、工作目录）及已约定的隐私标记，短聊天 4 次和长聊天 177 次请求全部通过检查，包含长任务的 35 次原生压缩。两次实验均在新空库导入，保存的报告与原先两份首稿逐字节相同。 |

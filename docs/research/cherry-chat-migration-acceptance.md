@@ -50,17 +50,9 @@ Whomi 使用固定提交 `263667f7a99dfed736c939708a55deb435164820` 的 Cherry �
 
 两项跳过分别是 `memory-capacity-upgrade.spec.mjs` 的旧版容量升级和 `upgrade.spec.mjs` 的安装包升级；未提供旧版/新版可执行程序及容量升级阶段参数。没有把它们算入通过项，也没有为本次迁入新增跳过条件。
 
-实际运行日志位于隔离工作区的 `artifacts/cherry-chat-migration/`；源码与测试文件随代码保留，诊断的精简证据与关键截图位于本目录 `assets/cherry-chat-migration/`。
+实际运行日志位于隔离工作区的 `artifacts/cherry-chat-migration/`，精简的诊断数据保存在 `assets/cherry-chat-migration/`。
 
-| 关键状态 | 正式桌面截图 |
-|---|---|
-| 表格、正文和原输入器 | [正常回答](assets/cherry-chat-migration/C01-whomi-after-1280x800.png) |
-| 生成中向上阅读、停止后保留部分内容 | [上滚阅读](assets/cherry-chat-migration/C05-whomi-stream-reading-1280x800.png)、[已停止](assets/cherry-chat-migration/C06-whomi-stopped-1280x800.png) |
-| 重试保留下一条草稿、失败可恢复 | [原轮重试](assets/cherry-chat-migration/C18-whomi-retry-draft-1280x800.png)、[窄窗失败与草稿](assets/cherry-chat-migration/C19-whomi-failure-draft-360x800.png) |
-| 窄窗菜单和统计 | [960 像素模型菜单](assets/cherry-chat-migration/C19-whomi-models-960x720.png)、[360 像素统计](assets/cherry-chat-migration/C19-whomi-statistics-360x800.png) |
-| 保存后的桌面重开 | [历史恢复](assets/cherry-chat-migration/C11-whomi-restored-1280x800.png) |
-
-对应[阅读锚点](assets/cherry-chat-migration/reading-geometry.json)、[窗口与代码滚动几何](assets/cherry-chat-migration/window-geometry.json)和[阅读用例运行错误记录](assets/cherry-chat-migration/runtime-errors.json)随截图归档。图片全部来自合成数据，没有与完整 Cherry 应用的同版截图混用。
+对应[阅读锚点](assets/cherry-chat-migration/reading-geometry.json)、[窗口与代码滚动几何](assets/cherry-chat-migration/window-geometry.json)和[阅读用例运行错误记录](assets/cherry-chat-migration/runtime-errors.json)记录了上述桌面操作的测量结果。
 
 ## 包体、维护与回退
 

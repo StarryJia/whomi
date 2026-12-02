@@ -48,13 +48,9 @@
 
 两轮都在交互桌面枚举可见窗口，持续观察至测试进程退出后10秒。窗口监测未发现新的 Electron 错误弹窗，Windows 应用事件未记录对应崩溃，启动诊断未出现 `0x80000003` 或原生致命错误。这两轮未复现先前弹窗。首轮生成了错误上下文，测试未生成截图。两轮归档保留完整文本内容，统一了换行与行尾空格，本地保留原始文件。[首轮窗口记录](assets/conversation-insights-review-fixes-20261116/desktop-popup-recheck/first/window-monitor.jsonl)、[重跑窗口记录](assets/conversation-insights-review-fixes-20261116/desktop-popup-recheck/followup/window-monitor.jsonl)
 
-## 关键状态截图
+## 桌面状态核验
 
-截图来自本轮构建的实际 Electron 窗口，数据及模型响应为合成材料。沿用已确认的单列报告和管理列表布局，未修改视觉设计。核对结果：报告保留两节正文、返回与引用入口；失败状态保留重试操作；窄窗口中列表名称与范围信息可见。
-
-- [正常完成后的报告，1280×900](assets/conversation-insights-review-fixes-20261116/report.png)
-- [成稿失败与重试入口，1280×900](assets/conversation-insights-review-fixes-20261116/retry.png)
-- [管理列表，960×640](assets/conversation-insights-review-fixes-20261116/narrow.png)
+使用实际 Electron 窗口与合成数据核对已确认的单列报告和管理列表布局。1280 × 900 下，报告保留两节正文、返回与引用入口，失败状态保留重试操作。960 × 640 下，管理列表的名称与范围可见。
 
 ## 边界与下一步
 

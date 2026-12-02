@@ -46,11 +46,7 @@
 
 最终复跑的控制台错误与页面外网请求计数均为 0，请求监听在页面导航前建立，没有拦截网络。后台模型端点固定为 127.0.0.1；本次未进行系统级流量审计。
 
-关键截图均为同一原型的真实窗口，使用合成数据，不是 Cherry 原应用的视觉一致性对照：
-
-- [初始窗口](assets/cherry-chat-alignment/01-initial-1280.png)、[表格与下一条草稿](assets/cherry-chat-alignment/02-table-and-next-draft.png)。
-- [生成期间上滚阅读](assets/cherry-chat-alignment/03-streaming-reading-held.png)、[停止保留部分回答](assets/cherry-chat-alignment/04-stopped-partial-answer.png)。
-- [失败时保留新草稿](assets/cherry-chat-alignment/05-failure-and-draft.png)、[原轮重试完成](assets/cherry-chat-alignment/06-retry-completed.png)、[960×720 窗口](assets/cherry-chat-alignment/07-narrow-960.png)。
+本次在合成数据原型上核对了上述场景，未与 Cherry 原应用作视觉对照。
 
 ## 试验暴露的接入工作
 

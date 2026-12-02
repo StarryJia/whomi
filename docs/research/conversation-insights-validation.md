@@ -28,7 +28,7 @@
 
 已运行的真实桌面桥接用例为 `tests/desktop/conversation-insights.spec.mjs`：选择包含 3 条消息的日期范围，第四条范围外原文不发送；核查中暂停，重启后继续；成稿请求失败后重试原任务；完成后检查两个引用片段；改名保留范围与正文；删除报告后聊天仍在。该用例已通过，模型响应来自 127.0.0.1 的合成服务。
 
-实际 Electron 界面完成 4 个不同用例，连同桥接共 5 个用例；[桌面证据](assets/conversation-insights-20261115/ui-evidence.md)保存 14 份有效设计图的逐项映射、37 张截图和边界，测试数据与故障注入均有标记。截图不来自静态设计图。关键状态：[范围设置](assets/conversation-insights-20261115/04-startup-dates.png)、[暂停](assets/conversation-insights-20261115/07-progress-paused.png)、[生成失败](assets/conversation-insights-20261115/08-progress-failed.png)、[报告](assets/conversation-insights-20261115/10-report-reader.png)、[窄窗原文](assets/conversation-insights-20261115/17-narrow-source.png)、[长标题](assets/conversation-insights-20261115/28-narrow-long-title.png)、[删除失败](assets/conversation-insights-20261115/simulated-delete-failed.png)。
+实际 Electron 界面完成 4 个不同用例，连同桥接共 5 个用例。[桌面验收记录](assets/conversation-insights-20261115/ui-evidence.md)列出 14 份设计依据与实机操作的对应关系、合成测试数据、故障注入方式及未覆盖的边界。
 
 使用 impeccable 核对连续操作区域、信息重复和当前主操作；使用 ui-ux-pro-max 核对表单、焦点、禁用状态和 960 × 640 窗口；按 gstack-design-review 标准检查真实运行截图、问题和修复。Windows 环境未运行 gstack 的 Aside 浏览器，实际窗口驱动使用项目已有 Playwright/Electron。发现的头像与气泡脱离、管理进度环黑实心问题已修复并重新截图；进度环修复前后材料均保留。
 

@@ -4,24 +4,24 @@
 
 ## 图稿与实机对照
 
-使用[有效设计清单](../designs/conversation-insights/design-inventory.md)及[完整图稿映射](assets/conversation-insights-20261115/ui-evidence.md)。下表记录今天重跑的代表场景。完整截图按用例保存在桌面产物目录，选取下列截图纳入仓库。
+使用[有效设计清单](../designs/conversation-insights/design-inventory.md)及[完整图稿映射](assets/conversation-insights-20261115/ui-evidence.md)。下表记录今天重跑的代表场景。运行截图按用例输出到本地桌面测试产物目录。
 
 | 界面与图稿 | 实际操作及结果 |
 | --- | --- |
-| 启动与范围，[日期与异常](../designs/conversation-insights/assets/startup-scope-states-v1.png) | 会话工具栏打开「会话洞察」，取消后任务为空。倒置日期和空范围均禁用开始。改回 10 月 9 日至 10 日后，284 条本地消息中只提交范围内的 3 条。 [日期范围](assets/conversation-insights-design-baseline-20261118/04-startup-dates.png) |
-| 本人选择，[入口提醒](../designs/conversation-insights/assets/startup-self-required-v1.png) | 未确认本人时先弹出成员选择。保存回原聊天，须再次点击「会话洞察」。无模型时开始按钮禁用。 [本人选择](assets/conversation-insights-design-baseline-20261118/24-self-required.png) |
-| 进度，[展开](../designs/conversation-insights/assets/progress-expanded-v1.png)及[任务状态](../designs/conversation-insights/assets/progress-task-states-v1.png) | 核对已覆盖消息数、有效运行时间、消息分析速度、只读模型和详情用量。消息覆盖达到 3 / 3 时仍可暂停，成稿失败后重试原任务，保存后才出现「查看报告」。 [展开详情](assets/conversation-insights-design-baseline-20261118/06-progress-expanded.png) |
-| 报告管理，[G 布局](../designs/conversation-insights/assets/management-g-v2.png)及[首次读取](../designs/conversation-insights/assets/management-list-read-states-v1.png) | 侧栏使用「对话洞察」，列表按会话分组。首次读取失败可原地重试。已有两份报告时，刷新失败保留两行，重试不发起模型请求。 [首次读取失败](assets/conversation-insights-design-baseline-20261118/simulated-27-management-read-failed.png) · [保留列表的刷新失败](assets/conversation-insights-design-baseline-20261118/simulated-management-refresh-failed-with-reports.png) |
-| 报告阅读与改名，[阅读页 A](../designs/conversation-insights/assets/report-reader-a-v2.png)及[原位改名](../designs/conversation-insights/assets/report-reader-rename-v1.png) | 默认名「会话洞察」，报告分为「关于你」「你们的相处」，范围单独展示。取消改名恢复原标题和焦点，模拟保存失败保留输入，成功后同步列表。 [阅读页](assets/conversation-insights-design-baseline-20261118/10-report-reader.png) · [改名失败](assets/conversation-insights-design-baseline-20261118/simulated-rename-save-failed.png) |
-| 引用原文，[弹窗 V2](../designs/conversation-insights/assets/source-dialog-v2.png)及[上方两个状态](../designs/conversation-insights/assets/source-dialog-states-v1.png) | 点击经历文字定位，保留发送者和聊天原文，普通上下文不高亮。滚动自动向两端加载，分页锚点位移小于 2 像素。下一段失败保持当前聊天和 1 / 2，重试成功才变成 2 / 2。长报告中按 Escape 恢复滚动位置和经历入口焦点。 [窄窗原文](assets/conversation-insights-design-baseline-20261118/17-narrow-source.png) |
-| 删除报告，[确认图](../designs/conversation-insights/assets/report-delete-confirm-v1.png) | 对照名称、编号、范围。取消和模拟删除失败保留报告，成功删除一份后另一份仍可回查原文，原聊天仍可打开。 [删除确认](assets/conversation-insights-design-baseline-20261118/19-delete-confirm.png) |
+| 启动与范围，[日期与异常](../designs/conversation-insights/assets/startup-scope-states-v1.png) | 会话工具栏打开「会话洞察」，取消后任务为空。倒置日期和空范围均禁用开始。改回 10 月 9 日至 10 日后，284 条本地消息中只提交范围内的 3 条。 |
+| 本人选择，[入口提醒](../designs/conversation-insights/assets/startup-self-required-v1.png) | 未确认本人时先弹出成员选择。保存回原聊天，须再次点击「会话洞察」。无模型时开始按钮禁用。 |
+| 进度，[展开](../designs/conversation-insights/assets/progress-expanded-v1.png)及[任务状态](../designs/conversation-insights/assets/progress-task-states-v1.png) | 核对已覆盖消息数、有效运行时间、消息分析速度、只读模型和详情用量。消息覆盖达到 3 / 3 时仍可暂停，成稿失败后重试原任务，保存后才出现「查看报告」。 |
+| 报告管理，[G 布局](../designs/conversation-insights/assets/management-g-v2.png)及[首次读取](../designs/conversation-insights/assets/management-list-read-states-v1.png) | 侧栏使用「对话洞察」，列表按会话分组。首次读取失败可原地重试。已有两份报告时，刷新失败保留两行，重试不发起模型请求。 |
+| 报告阅读与改名，[阅读页 A](../designs/conversation-insights/assets/report-reader-a-v2.png)及[原位改名](../designs/conversation-insights/assets/report-reader-rename-v1.png) | 默认名「会话洞察」，报告分为「关于你」「你们的相处」，范围单独展示。取消改名恢复原标题和焦点，模拟保存失败保留输入，成功后同步列表。 |
+| 引用原文，[弹窗 V2](../designs/conversation-insights/assets/source-dialog-v2.png)及[上方两个状态](../designs/conversation-insights/assets/source-dialog-states-v1.png) | 点击经历文字定位，保留发送者和聊天原文，普通上下文不高亮。滚动自动向两端加载，分页锚点位移小于 2 像素。下一段失败保持当前聊天和 1 / 2，重试成功才变成 2 / 2。长报告中按 Escape 恢复滚动位置和经历入口焦点。 |
+| 删除报告，[确认图](../designs/conversation-insights/assets/report-delete-confirm-v1.png) | 对照名称、编号、范围。取消和模拟删除失败保留报告，成功删除一份后另一份仍可回查原文，原聊天仍可打开。 |
 
 ## 修复复查
 
-- **下一段读取失败**。在 1280 × 900 窗口浏览到当前引用后方，点击「下一段」并模拟读取失败。旧版聊天视口由距顶部 207 像素移到 244 像素。按已确认图将提示移至聊天区下方、片段导航上方，复测中视口顶部和滚动值保持一致，成功重试后定位到下一段。 [修复前](assets/conversation-insights-design-baseline-20261118/before-source-next-failed.png) · [修复后](assets/conversation-insights-design-baseline-20261118/simulated-source-next-failed.png)
-- **已有报告刷新失败**。总览显示第一份报告时，生成同一会话另一日期范围的同名报告，保存后总览增加第二个来源。改名其中一份并注入一次列表读取错误。两份报告保持可见，重试后错误消失并聚焦列表标题。删除改过名的一份时，总览由两个来源变成一个。 [删除前](assets/conversation-insights-design-baseline-20261118/overview-two-report-sources.png) · [删除后](assets/conversation-insights-design-baseline-20261118/overview-one-report-source-after-deletion.png)
-- **整会话删除**。在 960 × 640 窗口打开原文，延迟返回一份已经读取成功的原文结果，再调用桌面会话删除接口。原设计的模态层会阻隔侧栏，测试通过同一个桌面接口模拟删除先完成的时序。旧版存储删除后原文仍停留。修复后关闭原文和报告，聚焦「对话洞察」，列表和总览撤回该会话来源。释放之前的读取结果后，已删除内容没有重新出现。 [修复前](assets/conversation-insights-design-baseline-20261118/before-conversation-deletion-keeps-source-open.png) · [报告空态](assets/conversation-insights-design-baseline-20261118/34-list-after-conversation-deletion.png) · [总览](assets/conversation-insights-design-baseline-20261118/35-overview-after-conversation-deletion.png)
-- **侧栏刷新失败**。打开报告，从侧栏右键确认删除来源会话，同时注入一次会话列表读取错误。删除成功后返回报告空态，侧栏立即移除旧会话，总览撤回最后一个来源。其他会话报告是否保留由[存储回归](../../tests/backend/insight-sources.test.ts)覆盖。 [修复前](assets/conversation-insights-design-baseline-20261118/before-sidebar-refresh-failed.png) · [修复后](assets/conversation-insights-design-baseline-20261118/list-after-confirmed-conversation-deletion.png)
+- **下一段读取失败**。在 1280 × 900 窗口浏览到当前引用后方，点击「下一段」并模拟读取失败。旧版聊天视口由距顶部 207 像素移到 244 像素。按已确认图将提示移至聊天区下方、片段导航上方，复测中视口顶部和滚动值保持一致，成功重试后定位到下一段。
+- **已有报告刷新失败**。总览显示第一份报告时，生成同一会话另一日期范围的同名报告，保存后总览增加第二个来源。改名其中一份并注入一次列表读取错误。两份报告保持可见，重试后错误消失并聚焦列表标题。删除改过名的一份时，总览由两个来源变成一个。
+- **整会话删除**。在 960 × 640 窗口打开原文，延迟返回一份已经读取成功的原文结果，再调用桌面会话删除接口。原设计的模态层会阻隔侧栏，测试通过同一个桌面接口模拟删除先完成的时序。旧版存储删除后原文仍停留。修复后关闭原文和报告，聚焦「对话洞察」，列表和总览撤回该会话来源。释放之前的读取结果后，已删除内容没有重新出现。
+- **侧栏刷新失败**。打开报告，从侧栏右键确认删除来源会话，同时注入一次会话列表读取错误。删除成功后返回报告空态，侧栏立即移除旧会话，总览撤回最后一个来源。其他会话报告是否保留由[存储回归](../../tests/backend/insight-sources.test.ts)覆盖。
 
 ## 界面审查与边界
 
@@ -54,10 +54,10 @@
 
 | 操作 | 当前构建的可观察结果 |
 | --- | --- |
-| 在会话列表右键删除有一份报告的会话，先取消，再模拟删除失败 | 确认框初始聚焦「取消」。清单提及记忆成稿，遗漏了洞察报告。取消将焦点还给会话行。删除请求失败时确认框仍可重试。两次检查均保留 1 份报告。[删除前实机画面](assets/conversation-insights-pr28-review-20261118/delete-confirmation.png) |
+| 在会话列表右键删除有一份报告的会话，先取消，再模拟删除失败 | 确认框初始聚焦「取消」。清单提及记忆成稿，遗漏了洞察报告。取消将焦点还给会话行。删除请求失败时确认框仍可重试。两次检查均保留 1 份报告。 |
 | 删除成功，单独让随后一次侧栏读取失败 | 会话行移除、报告数从 1 变成 0，总览撤回该来源。侧栏却显示「操作失败，请重试」。删除和这次读取是两个请求，读取错误由测试主动注入。 |
-| 101 条合成会话中，删除首屏已显示的第 100 条 | 正常读取时剩余 100 条的顺序与置顶正确。模拟删除后读取失败时，侧栏只显示 99 条。点「加载更多会话」得到「请刷新阅读位置后重试」。手动重读列表才出现剩余的最后一条。分页查询以旧页最后一行作为下一页入口，已删行不能继续充当入口。[分页实机画面](assets/conversation-insights-pr28-review-20261118/deleted-page-boundary.png) |
-| 在 960 × 640 窗口用键盘从第 1 段前往第 2 段，模拟一次读取失败并重试 | 失败前后聊天区距顶部均为 181 像素，滚动值均为 1598，计数保留 `1 / 2`。重试成功显示第 2 段，计数变为 `2 / 2`。重试按钮消失后焦点落到整个页面，此时按 ↓ 滚动 0 像素。对照操作将焦点移回聊天区，同一按键使滚动值从 1674 增至 1714。[失败与重试入口](assets/conversation-insights-pr28-review-20261118/next-fragment-failed.png) |
+| 101 条合成会话中，删除首屏已显示的第 100 条 | 正常读取时剩余 100 条的顺序与置顶正确。模拟删除后读取失败时，侧栏只显示 99 条。点「加载更多会话」得到「请刷新阅读位置后重试」。手动重读列表才出现剩余的最后一条。分页查询以旧页最后一行作为下一页入口，已删行不能继续充当入口。 |
+| 在 960 × 640 窗口用键盘从第 1 段前往第 2 段，模拟一次读取失败并重试 | 失败前后聊天区距顶部均为 181 像素，滚动值均为 1598，计数保留 `1 / 2`。重试成功显示第 2 段，计数变为 `2 / 2`。重试按钮消失后焦点落到整个页面，此时按 ↓ 滚动 0 像素。对照操作将焦点移回聊天区，同一按键使滚动值从 1674 增至 1714。 |
 | 原文首次读取仍在等待时按 Escape，随即打开另一处引用 | 焦点先回到原报告入口。第二处引用成功后释放第一处迟到响应，弹窗仍显示第二处引用的 `1 / 1` 和消息 3。关闭后焦点回到第二处入口。 |
 
 本机原始记录位于 `artifacts/desktop-insights-recheck/pr28-design-20261118-231332-266/`，其中 `desktop-01`、`desktop-02` 分别保留运行环境、命令、完整输出、测试报告和截图。前文首轮桥接用例超时的根因仍待确认。[本次确认的验收要求](../planning/issues/2026-11-13-conversation-insights/01-page-design.md#28-定向复核与验收要求)
@@ -68,9 +68,9 @@
 
 | 场景 | 实测结果 |
 | --- | --- |
-| 删除有两份报告的会话 | 确认框列出「此会话的全部洞察报告」，默认聚焦「取消」。取消后两份报告都能重新打开。模拟删除请求失败时，确认框可重试，已有报告仍在。确认成功后，侧栏移除该会话并保留导入入口，总览撤回报告来源。[删除确认](assets/conversation-insights-pr28-review-20261118/fixed-delete-confirmation.png) |
-| 从 101 条会话中删除第 100 条 | 成功删除直接更新侧栏。在整页重读会被拒绝的条件下，程序重读首页 0 次。点「加载更多会话」后可见其余 100 条，仍按原顺序排列且保留置顶。再删除中间一条，原第 101 条仍可打开。组件回归另外覆盖了删除前发出的列表刷新、翻页响应迟到。[分页末项](assets/conversation-insights-pr28-review-20261118/fixed-sidebar-page.png) |
-| 窄窗口用键盘重试第二段原文 | 读取失败时保留第一段和计数。用 Enter 激活「重试」后，第二段的引用和 `2 / 2` 出现，焦点在「引用聊天记录」，一次 ↓ 即向下滚动。按 Escape 关闭后，焦点回到报告中的原入口。[960 × 640 窗口](assets/conversation-insights-pr28-review-20261118/fixed-keyboard-retry.png) |
+| 删除有两份报告的会话 | 确认框列出「此会话的全部洞察报告」，默认聚焦「取消」。取消后两份报告都能重新打开。模拟删除请求失败时，确认框可重试，已有报告仍在。确认成功后，侧栏移除该会话并保留导入入口，总览撤回报告来源。 |
+| 从 101 条会话中删除第 100 条 | 成功删除直接更新侧栏。在整页重读会被拒绝的条件下，程序重读首页 0 次。点「加载更多会话」后可见其余 100 条，仍按原顺序排列且保留置顶。再删除中间一条，原第 101 条仍可打开。组件回归另外覆盖了删除前发出的列表刷新、翻页响应迟到。 |
+| 窄窗口用键盘重试第二段原文 | 读取失败时保留第一段和计数。用 Enter 激活「重试」后，第二段的引用和 `2 / 2` 出现，焦点在「引用聊天记录」，一次 ↓ 即向下滚动。按 Escape 关闭后，焦点回到报告中的原入口。 |
 
 同一分支还修复了数据存储设置。测试使用与默认位置不同的合成保存目录。资源管理器打开了该目录，原生选择窗口一打开便显示只存在于该目录的测试子文件夹。取消后，设置仍显示原路径。迁移成功待重启时可以打开新位置，重启后再次选择也从新位置开始。[设置行为与验证](../designs/whomi-settings-implementation.md#保存目录的桌面复测)
 
