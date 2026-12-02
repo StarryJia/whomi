@@ -27,7 +27,7 @@
 
 ## 现状与基线
 
-实际 Windows 仓库为 D:/University/github/whomi；环境曾提供的 C:/mnt/d/University/github/whomi 不存在。2026-11-12 获取远端后，本地 main 落后 origin/main 三次提交。用户明确选择从最新 main 创建 codex/conversation-insights，分支基于 6910b80，未设置上游；随后 git pull --ff-only origin main 成功。既有未跟踪 Research Paper 目录保留。
+2026-11-12 获取远端后，本地 main 落后 origin/main 三次提交。用户明确选择从最新 main 创建 codex/conversation-insights，分支基于 6910b80，未设置上游；随后 git pull --ff-only origin main 成功。既有未跟踪 Research Paper 目录保留。
 
 当前记忆流程由模型取材、归并和写作，代码按有效事件投票决定人格方向。取材批次不携带完整连续阅读上下文。旧成稿事件只保留标题和正文，不能从文本猜出可靠引用。已有 Pi 模型运行库、数据库、任务断点、消息编号定位与分页可以复用；ChatGPT 套餐走独立调用路径，工具调用能力仍须核实。
 

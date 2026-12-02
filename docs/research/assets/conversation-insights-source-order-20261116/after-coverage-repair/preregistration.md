@@ -20,7 +20,7 @@
 
 ### 模型、材料与预算
 
-独立轮次 `memory-source-order-20261116`，使用只读的已授权chatgptPRO / gpt-6.1-sol配置。运行目录为 `release/conversation-insights-20261115/long-comparison-runs/memory-source-order-20261116`。父目录日期沿用现有工具。
+独立轮次 `memory-source-order-20261116`，使用只读的已授权所选服务商 / gpt-6.1-sol配置。运行目录为 `release/conversation-insights-20261115/long-comparison-runs/memory-source-order-20261116`。父目录日期沿用现有工具。
 
 两组仍各120条，顺序、日期、回复关系、范围外消息999及原评分清单不变。消息内容的SHA-256校验摘要：
 

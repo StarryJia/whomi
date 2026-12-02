@@ -306,46 +306,46 @@
 - 方法：design-shotgun，使用内置图像生成工具编辑已选 A 图，未修改产品代码。
 - 项目内实现依据：assets/report-reader-a-v2.png，1487 × 1058 像素。
 - 文件 SHA-256：06e98bc1249d0d852fce957a4b5f27b0edbea3861f8acc1913eef5f853431c1f。
-- 原始设计及批准记录：C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/conversation-insights-20261113/，修订图 report-reader-A-r2.png，批准记录 approved.json，编辑提示词 report-reader-A-r2-prompt.txt。项目附件与修订图内容一致，原候选图保留。
+- 原始设计及批准记录：[design-records]/designs/conversation-insights-20261113/，修订图 report-reader-A-r2.png，批准记录 approved.json，编辑提示词 report-reader-A-r2-prompt.txt。项目附件与修订图内容一致，原候选图保留。
 - 发布工单前应将本项目设计图附为可访问附件或仓库图片链接，不能把本机路径当作远端审阅者可访问的地址。
 - 已人工核对报告阅读页三项修订、保留的改名入口和功能名称。产品交互测试和实现截图对照尚未执行。
 - 启动修订图：assets/startup-current-conversation-v2.png，1491 × 1055 像素；由内置图像生成工具编辑，SHA-256 为 e1d852888a1501b7f786d62539213e369acfe5b1fa0b6e84eeab02cd27bd78c9。已核对工具栏位置、按钮名称、只读当前会话及范围和模型控件。
-- 启动图原始产物与编辑提示词：C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-startup-20261113/；startup-current-conversation-v2.png、startup-current-conversation-v2-prompt.txt 与 session.json。该次记录覆盖日期范围正常态；其他四状态及本人缺失提醒已另行确认，当前状态见设计清点表。
+- 启动图原始产物与编辑提示词：[design-records]/designs/insights-startup-20261113/；startup-current-conversation-v2.png、startup-current-conversation-v2-prompt.txt 与 session.json。该次记录覆盖日期范围正常态；其他四状态及本人缺失提醒已另行确认，当前状态见设计清点表。
 
 - 已确认的进度浮窗：assets/progress-collapsed-v1.png 与 assets/progress-expanded-v1.png，均为 1491 × 1055 像素，由内置图像生成工具编辑，属于同一方案的收起/展开状态，2026-11-14 获用户批准。
-- 本轮原始产物、提示词与图片指纹：C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-progress-20261114/，见 prompts.json 与 session.json；项目内图片与原图指纹一致。
+- 本轮原始产物、提示词与图片指纹：[design-records]/designs/insights-progress-20261114/，见 prompts.json 与 session.json；项目内图片与原图指纹一致。
 - 已人工核对两状态的示例数值、隐藏字段、只读模型信息及关闭/暂停按钮位置；展开后内容在当前桌面窗口内完整可见。真实交互、窄窗和其他任务状态仍需按已选布局补充行为及实现验证。
-- 已确认的原文弹窗：assets/source-dialog-v2.png，2026-11-14 获批，仅覆盖桌面初次定位正常态；滚动自动加载、上下分置的片段跳转及简洁计数为已确认要求。assets/source-dialog-v1.png 保留为历史候选；原始产物、提示词及本轮反馈保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-source-dialog-20261114/，本轮记录见 session-v2.json。
+- 已确认的原文弹窗：assets/source-dialog-v2.png，2026-11-14 获批，仅覆盖桌面初次定位正常态；滚动自动加载、上下分置的片段跳转及简洁计数为已确认要求。assets/source-dialog-v1.png 保留为历史候选；原始产物、提示词及本轮反馈保存于 [design-records]/designs/insights-source-dialog-20261114/，本轮记录见 session-v2.json。
 - 已核对修订图中更早/更晚按钮及相关片段文字均已移除，上一段位于右上且禁用，下一段位于右下，1 / 2 计数位于下一段左侧；三条证据精确描边，普通上下文未被一并高亮。滚动自动加载、保持阅读位置和关闭还原仍需实现后验证，其他行为边界及实现验收见 I06。
 
 - 已选 G 管理布局与任务状态：assets/management-g-v2.png；原始 G 图 assets/management-g-original.png 与上轮列表候选 assets/report-list-v1.png 保留历史，不作为当前方案。
 - 已核对 G 修订图：移除全局新建及空列表本人/模型条件，默认标题为会话洞察，右键改名后行内编辑，生成与暂停无算法阶段，统计与示例口径一致。图中的全局外壳偏差不作为新增规范，未展示状态及失败行返回目标见 I05。
-- 历史列表 V1 的提示词与记录仍保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-report-list-20261114/session.json。
+- 历史列表 V1 的提示词与记录仍保存于 [design-records]/designs/insights-report-list-20261114/session.json。
 
-- G 方案原图、修订图、完整提示词与图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-management-g-20261114/session.json；approved.json 记录用户确认采用 management-g-v2.png，未展示状态和未明确行为仍待细化。
+- G 方案原图、修订图、完整提示词与图片指纹保存于 [design-records]/designs/insights-management-g-20261114/session.json；approved.json 记录用户确认采用 management-g-v2.png，未展示状态和未明确行为仍待细化。
 
 ## 必用设计技能
 
 涉及界面的工单必须使用 impeccable、ui-ux-pro-max、design-review，具体阶段和证据见[界面技能流程](ui-skill-workflow.md)。本轮已读取项目上下文并检索表单反馈建议；静态图核对不代替实现后的真实页面 design-review。
 
-- 已确认的启动四状态：assets/startup-scope-states-v1.png，提示词、参考图、静态核对和图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-startup-states-20261114/session.json。2026-11-15 据用户纠正补记已确认，approved.json 保存本次更正，不追认未知的首次批准日期。
+- 已确认的启动四状态：assets/startup-scope-states-v1.png，提示词、参考图、静态核对和图片指纹保存于 [design-records]/designs/insights-startup-states-20261114/session.json。2026-11-15 据用户纠正补记已确认，approved.json 保存本次更正，不追认未知的首次批准日期。
 
-- 已确认的本人缺失入口图：assets/startup-self-required-v1.png。由内置图像工具编辑已选会话启动参考图；完整提示词、参考图、静态核对和图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-self-required-20261114/session.json。2026-11-14 用户确认弹窗图与保存后返回流程；实际交互审查未执行。
+- 已确认的本人缺失入口图：assets/startup-self-required-v1.png。由内置图像工具编辑已选会话启动参考图；完整提示词、参考图、静态核对和图片指纹保存于 [design-records]/designs/insights-self-required-20261114/session.json。2026-11-14 用户确认弹窗图与保存后返回流程；实际交互审查未执行。
 
-- 已确认的进度三状态图：assets/progress-task-states-v1.png，提示词、参考图、一次完成图标修订及图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-progress-task-states-20261114/session.json。2026-11-14 已获用户确认，未运行产品页面审查。
+- 已确认的进度三状态图：assets/progress-task-states-v1.png，提示词、参考图、一次完成图标修订及图片指纹保存于 [design-records]/designs/insights-progress-task-states-20261114/session.json。2026-11-14 已获用户确认，未运行产品页面审查。
 
-- 原文弹窗四状态历史图：assets/source-dialog-states-v1.png，完整提示词、参考图、静态核对和图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-source-states-20261114/session.json。2026-11-14 历史确认保留；2026-11-15 按实际数据规则将当前依据限定为上方浏览及临时读取失败两格，原文修改和删除后返回报告不再作为首期流程。修正记录见同目录 scope-correction-20261115.json，未运行页面 design-review。
+- 原文弹窗四状态历史图：assets/source-dialog-states-v1.png，完整提示词、参考图、静态核对和图片指纹保存于 [design-records]/designs/insights-source-states-20261114/session.json。2026-11-14 历史确认保留；2026-11-15 按实际数据规则将当前依据限定为上方浏览及临时读取失败两格，原文修改和删除后返回报告不再作为首期流程。修正记录见同目录 scope-correction-20261115.json，未运行页面 design-review。
 
-- 已确认的阅读页重命名图：assets/report-reader-rename-v1.png，提示词、参考图、静态核对和图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-reader-rename-20261114/session.json。2026-11-14 编辑和保存失败两状态及明确交互已确认；功能与真实页面审查未完成。
+- 已确认的阅读页重命名图：assets/report-reader-rename-v1.png，提示词、参考图、静态核对和图片指纹保存于 [design-records]/designs/insights-reader-rename-20261114/session.json。2026-11-14 编辑和保存失败两状态及明确交互已确认；功能与真实页面审查未完成。
 
-- 已确认的管理页任务详情：assets/management-task-details-v1.png。完整提示词、三张参考图、一次去除重复编号的修订及图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-management-details-20261114/session.json。2026-11-14 已确认生成中任务详情展开；其他任务详情不一并获批，真实页面审查未执行。
+- 已确认的管理页任务详情：assets/management-task-details-v1.png。完整提示词、三张参考图、一次去除重复编号的修订及图片指纹保存于 [design-records]/designs/insights-management-details-20261114/session.json。2026-11-14 已确认生成中任务详情展开；其他任务详情不一并获批，真实页面审查未执行。
 
-- 已确认管理页列表首次读取图：assets/management-list-read-states-v1.png。完整提示词、参考图、静态核对和图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-list-read-states-20261114/session.json。首次读取中和无可展示数据失败两状态于 2026-11-15 确认；approved.json 保存反馈。未运行真实页面 design-review。
+- 已确认管理页列表首次读取图：assets/management-list-read-states-v1.png。完整提示词、参考图、静态核对和图片指纹保存于 [design-records]/designs/insights-list-read-states-20261114/session.json。首次读取中和无可展示数据失败两状态于 2026-11-15 确认；approved.json 保存反馈。未运行真实页面 design-review。
 
-- 报告阅读页窄窗口历史适配参考：assets/report-reader-narrow-v1.png。完整提示词、参考图、静态审阅和图片指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-reader-narrow-20261115/session.json。图片仅为构图参考，已取消单独选图门槛，不替代已确认 A；真实布局需按当前窗口与侧栏规则核验，未进行实际页面 design-review。
+- 报告阅读页窄窗口历史适配参考：assets/report-reader-narrow-v1.png。完整提示词、参考图、静态审阅和图片指纹保存于 [design-records]/designs/insights-reader-narrow-20261115/session.json。图片仅为构图参考，已取消单独选图门槛，不替代已确认 A；真实布局需按当前窗口与侧栏规则核验，未进行实际页面 design-review。
 
-- 已确认的删除已完成报告图：assets/report-delete-confirm-v1.png。使用 design-shotgun 与内置图像生成工具；完整提示词、参考图、静态审阅及文件指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-report-delete-20261115/session.json。2026-11-15 用户已确认，approved.json 保存反馈；另明确增删报告必须联动个人总览。未执行实际删除或页面 design-review。
+- 已确认的删除已完成报告图：assets/report-delete-confirm-v1.png。使用 design-shotgun 与内置图像生成工具；完整提示词、参考图、静态审阅及文件指纹保存于 [design-records]/designs/insights-report-delete-20261115/session.json。2026-11-15 用户已确认，approved.json 保存反馈；另明确增删报告必须联动个人总览。未执行实际删除或页面 design-review。
 
-- 原文部分片段不可用历史异常参考：assets/source-dialog-partial-unavailable-v1.png。使用 design-shotgun 与内置图像生成工具；完整提示词、参考图、静态审阅及文件指纹保存于 C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/insights-source-partial-20261115/session.json。2026-11-15 移出首期必做和待选图清单，生成记录保留；未批准此图或运行 design-review。
+- 原文部分片段不可用历史异常参考：assets/source-dialog-partial-unavailable-v1.png。使用 design-shotgun 与内置图像生成工具；完整提示词、参考图、静态审阅及文件指纹保存于 [design-records]/designs/insights-source-partial-20261115/session.json。2026-11-15 移出首期必做和待选图清单，生成记录保留；未批准此图或运行 design-review。
 
 - 2026-11-15 清点纠错：用户指出启动四状态图早已确认。原 review-20261115.json 的待确认判断有误，已补更正说明；session.json 与 approved.json 同步当前确认状态。核对19个图片文件，14个作为当前依据，其中原文四状态图仅上方两格有效，5个整图为历史参考。首期七类主要界面没有缺图；本轮未生成图片。

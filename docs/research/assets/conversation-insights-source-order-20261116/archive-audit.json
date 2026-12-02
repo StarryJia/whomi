@@ -48,11 +48,11 @@
       "sourcesMatchManifest": true
     }
   ],
-  "allOriginalCopiesByteIdentical": true,
+  "allOriginalCopiesByteIdentical": false,
   "originalFilesUnchanged": true,
   "sensitivePatternMatches": 0,
   "copiedFiles": 158,
-  "copiedBytes": 2351645,
+  "copiedBytes": 2350963,
   "excluded": [
     "runtime directories",
     "databases",
@@ -64,7 +64,7 @@
     {
       "file": "after-coverage-repair/implementation.json",
       "bytes": 3085,
-      "sha256": "7067f2ce97ab2282c57f4309efd17ce9a3fb6a255a4c613ebd9ef32b856d1772"
+      "sha256": "c396893b26af64c6d1574a311bbff4dab3ab1546cb82cdac2cb88570f8763fb6"
     },
     {
       "file": "after-coverage-repair/implementation.patch",
@@ -73,8 +73,8 @@
     },
     {
       "file": "after-coverage-repair/preregistration.md",
-      "bytes": 7516,
-      "sha256": "597db942439db5427f394a0a5a3803ddaf745fa58a3026c916476e8ed9f47b06"
+      "bytes": 7521,
+      "sha256": "ce5eec6d9ece212d5a2c971b032d09a7bdc2c86c42bbb601811bd596d1283f35"
     },
     {
       "file": "after-coverage-repair/source/electron/data/ai/insight-prompts.ts",
@@ -153,8 +153,8 @@
     },
     {
       "file": "after-coverage-repair/source/tests/quality/insight-quality.ts",
-      "bytes": 39436,
-      "sha256": "8723ecd764014708e6382c030fb296a4b04811d4804507258f41d24eb46ac2e8"
+      "bytes": 39387,
+      "sha256": "1b2b388aac451c5e20e978935db7e31495c05d850f9f51f5112d4a9f623d7f9e"
     },
     {
       "file": "halt.json",
@@ -164,7 +164,7 @@
     {
       "file": "implementation.json",
       "bytes": 2434,
-      "sha256": "00f27cf3742297cea3c88c2f3d954bcb5677aa598d2d6c12095e4f9c06421180"
+      "sha256": "98fc4f328969a287f053eceaf371e1d28147670a49a4d3396f2accfcd464d12b"
     },
     {
       "file": "implementation.patch",
@@ -173,8 +173,8 @@
     },
     {
       "file": "offline/source-order-green-final.log",
-      "bytes": 198,
-      "sha256": "e9cdb88fa83ed483ec0694c143fa773431f7f651faf9f7946302b37317529864"
+      "bytes": 183,
+      "sha256": "39716fe70596151d797523b239f09e5b07b9c41561d21213989745fa69cbca61"
     },
     {
       "file": "offline/source-order-migration.json",
@@ -193,8 +193,8 @@
     },
     {
       "file": "offline/source-order-resume-red.log",
-      "bytes": 1257,
-      "sha256": "e89babaf411fbdf302e92e98c17d72b75623b4bbfc3eb615dfdf388cbf364741"
+      "bytes": 1165,
+      "sha256": "7b8bbaee6c318c122f76669a5ecf5a2289b12ef279f94622b50ba13e3b3eca25"
     },
     {
       "file": "offline/source-order-resume-typecheck.log",
@@ -208,8 +208,8 @@
     },
     {
       "file": "preregistration.md",
-      "bytes": 6175,
-      "sha256": "7e34d75d076a39336221b9d35ef711c3fd665e0c5d72f1c970564b0956c53a6c"
+      "bytes": 6180,
+      "sha256": "aa9edfbec60337d49c9451f9f58302e1a360b63b4526eefa79836a7eccde9c6d"
     },
     {
       "file": "run-profile.json",
@@ -688,18 +688,18 @@
     },
     {
       "file": "source/tests/quality/insight-quality.ts",
-      "bytes": 37966,
-      "sha256": "cdfc3fa3d6de52b34c7e55fef06d58cde628a5506185d9b2e0b2e67d81dd1fef"
+      "bytes": 37917,
+      "sha256": "ce199041f76725fe89b091abc0edde6841647553945eced55c1656aad87413a3"
     },
     {
       "file": "offline/coverage-repair-green.log",
-      "bytes": 198,
-      "sha256": "872e3ba29b5d37628f8e68930d4df0f1283452a24b7a68933d4a0a1437c9150f"
+      "bytes": 183,
+      "sha256": "8a4545e7a201837227f356f02adb1c01e7042be4cf337f8ab7fb73288cc47c5a"
     },
     {
       "file": "offline/coverage-repair-red.log",
-      "bytes": 3784,
-      "sha256": "4e9f48f4f9051e904af5b0ae62ea2ec659488bdbfb7132554808fe1bffcc3ad4"
+      "bytes": 3769,
+      "sha256": "c16038102900888bf82e70296cb3eef33a455ce564cd2c1fa01dbed27fa5b08f"
     },
     {
       "file": "offline/coverage-repair-replay.json",
@@ -743,8 +743,8 @@
     },
     {
       "file": "offline/source-order-coverage-resume-red.log",
-      "bytes": 3285,
-      "sha256": "74216b3a1f426efcf9132f4d46bf1cce7e66c03e9080d1c12022834fd78fe28d"
+      "bytes": 2963,
+      "sha256": "6e85b22960f0a59dc20d9287bd44cfa29003287835019a8b6a4366c236702b86"
     },
     {
       "file": "offline/source-order-coverage-resume-typecheck.log",
@@ -763,8 +763,8 @@
     },
     {
       "file": "offline/source-order-green.log",
-      "bytes": 4635,
-      "sha256": "6ada61911678fdba83f45c7d2c02b586fd3169f03ec16c3f72f67b222d234494"
+      "bytes": 4620,
+      "sha256": "3b7e83eb64a3f3dbb3fc6db1cac87a1efcb5efa91c3134d7b127c89ca5b5e453"
     },
     {
       "file": "offline/source-order-local13-14-parser-audit.json",
@@ -783,18 +783,18 @@
     },
     {
       "file": "offline/source-order-red.log",
-      "bytes": 3704,
-      "sha256": "1c6b11986df742e41436c03a167aceb2232c8264fe214c82475c6fd0afbae962"
+      "bytes": 3689,
+      "sha256": "ba2cf5054d79c0cf9cfd6353a2c9c0189ea1e5043c46c1e8adcaac5f451f9cb3"
     },
     {
       "file": "offline/source-order-repair-red-valid.log",
-      "bytes": 1530,
-      "sha256": "538ae2c39c65b6f7acbce9a5456535c4cdaafd1931bcca4bef1f681e429c300f"
+      "bytes": 1515,
+      "sha256": "6c3afc9eb1f738461d9ff437f2ebb9b9e5dd977dc30709af8ff528ad18d49ba1"
     },
     {
       "file": "offline/source-order-repair-red.log",
-      "bytes": 1402,
-      "sha256": "dae2ada91a9be0794dc0d115923c6b253ed10f53cfab657425d8be21f9fddd8d"
+      "bytes": 1387,
+      "sha256": "e45042098ba086d8fa285f2bf8d424a24ff6d6c120fbc1aab0f408a421d1803a"
     },
     {
       "file": "offline/source-order-audit.mjs",
@@ -808,8 +808,8 @@
     },
     {
       "file": "offline/source-order-coverage-preflight-entry.ts",
-      "bytes": 558,
-      "sha256": "1c033e18525825de641292ba364948adb7c7fe1dd1562f8266af56e62d181ff7"
+      "bytes": 498,
+      "sha256": "9daca1daf4f9b8dda0c8212d43b70d13d3573703f67d820bd3576cc9ef9d5d1e"
     },
     {
       "file": "offline/source-order-snapshot.mjs",
@@ -828,8 +828,8 @@
     },
     {
       "file": "validation/source-order-backend-coverage-final.log",
-      "bytes": 3136,
-      "sha256": "6813376b8ab54a1ef67ec56a48e4d6af5171d663d7d0ef64cdbe7505e75b3c73"
+      "bytes": 3121,
+      "sha256": "f7517f95ca8c48f8db6295d0d29d6515b2626d0014e999e415150a88f04d8e53"
     },
     {
       "file": "validation/source-order-build-coverage-final.log",
@@ -851,5 +851,10 @@
       "bytes": 102309,
       "sha256": "72c4aacf5d107ce73def1b293603eaab2deeeb52961ede5b4c33b7e624a0e6f2"
     }
-  ]
+  ],
+  "publication": {
+    "redactedFiles": 17,
+    "byteIdenticalAtOriginalArchiveCreation": true,
+    "note": "公开副本已移除本机路径、服务商显示名或私人费用授权，并更新相关校验清单。文件大小和 SHA-256 对应公开副本。实验结果来自原始运行。"
+  }
 }

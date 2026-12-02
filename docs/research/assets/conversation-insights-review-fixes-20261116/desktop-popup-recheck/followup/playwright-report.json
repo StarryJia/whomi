@@ -1,8 +1,8 @@
 {
   "config": {
     "argv": [
-      "D:\\nodejs\\node.exe",
-      "D:\\University\\github\\whomi\\node_modules\\@playwright\\test\\cli.js",
+      "[node-installation]\\node.exe",
+      "[workspace]\\node_modules\\@playwright\\test\\cli.js",
       "test",
       "tests/desktop/conversation-insights.spec.mjs",
       "tests/desktop/insight-ui.spec.mjs",
@@ -11,9 +11,9 @@
       "--max-failures=0",
       "--retries=0",
       "--reporter=list,json",
-      "--output=D:\\University\\github\\whomi\\artifacts\\desktop-insights-recheck\\followup-20261116-172916-476\\test-results"
+      "--output=[workspace]\\artifacts\\desktop-insights-recheck\\followup-20261116-172916-476\\test-results"
     ],
-    "rootDir": "D:/University/github/whomi",
+    "rootDir": "[workspace]",
     "failOnFlakyTests": false,
     "forbidOnly": false,
     "fullyParallel": false,
@@ -29,7 +29,7 @@
     "preserveOutput": "always",
     "projects": [
       {
-        "outputDir": "D:/University/github/whomi/artifacts/desktop-insights-recheck/followup-20261116-172916-476/test-results",
+        "outputDir": "[workspace]/artifacts/desktop-insights-recheck/followup-20261116-172916-476/test-results",
         "repeatEach": 1,
         "retries": 0,
         "metadata": {
@@ -37,7 +37,7 @@
         },
         "id": "",
         "name": "",
-        "testDir": "D:/University/github/whomi",
+        "testDir": "[workspace]",
         "testIgnore": [],
         "testMatch": [
           "**/*.@(spec|test).?(c|m)[jt]s?(x)"
@@ -49,15 +49,15 @@
       {
         "grep": {},
         "grepInvert": null,
-        "outputDir": "D:\\University\\github\\whomi\\artifacts\\desktop-insights-recheck\\followup-20261116-172916-476\\test-results",
+        "outputDir": "[workspace]\\artifacts\\desktop-insights-recheck\\followup-20261116-172916-476\\test-results",
         "repeatEach": 1,
         "retries": 0,
         "metadata": {
           "actualWorkers": 1
         },
         "name": "",
-        "testDir": "D:\\University\\github\\whomi",
-        "snapshotDir": "D:\\University\\github\\whomi",
+        "testDir": "[workspace]",
+        "snapshotDir": "[workspace]",
         "testIgnore": [],
         "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
         "timeout": 90000,
@@ -116,7 +116,7 @@
                   "stdout": [],
                   "stderr": [
                     {
-                      "text": "2026-11-16T09:29:19.248Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:19.248Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:19.261Z pw:browser <launched> pid=18932\n"
@@ -191,7 +191,7 @@
                       "text": "2026-11-16T09:29:24.554Z pw:browser [pid=18932] finished temporary directories cleanup\n"
                     },
                     {
-                      "text": "2026-11-16T09:29:24.555Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:24.555Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:24.559Z pw:browser <launched> pid=23028\n"
@@ -306,7 +306,7 @@
                   "stdout": [],
                   "stderr": [
                     {
-                      "text": "2026-11-16T09:29:30.044Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:30.044Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:30.047Z pw:browser <launched> pid=2768\n"
@@ -378,7 +378,7 @@
                       "text": "2026-11-16T09:29:31.284Z pw:browser [pid=2768] finished temporary directories cleanup\n"
                     },
                     {
-                      "text": "2026-11-16T09:29:31.284Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:31.284Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:31.287Z pw:browser <launched> pid=12068\n"
@@ -485,7 +485,7 @@
                   "stdout": [],
                   "stderr": [
                     {
-                      "text": "2026-11-16T09:29:45.843Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:45.843Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:45.846Z pw:browser <launched> pid=26100\n"
@@ -551,7 +551,7 @@
                       "text": "2026-11-16T09:29:46.962Z pw:browser [pid=26100] finished temporary directories cleanup\n"
                     },
                     {
-                      "text": "2026-11-16T09:29:46.963Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:46.963Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:46.965Z pw:browser <launched> pid=8580\n"
@@ -652,7 +652,7 @@
                   "stdout": [],
                   "stderr": [
                     {
-                      "text": "2026-11-16T09:29:53.199Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:53.199Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:53.202Z pw:browser <launched> pid=21588\n"
@@ -718,7 +718,7 @@
                       "text": "2026-11-16T09:29:54.307Z pw:browser [pid=21588] finished temporary directories cleanup\n"
                     },
                     {
-                      "text": "2026-11-16T09:29:54.307Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:29:54.307Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:29:54.309Z pw:browser <launched> pid=25996\n"
@@ -819,7 +819,7 @@
                   "stdout": [],
                   "stderr": [
                     {
-                      "text": "2026-11-16T09:30:04.044Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:30:04.044Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:30:04.048Z pw:browser <launched> pid=25672\n"
@@ -891,7 +891,7 @@
                       "text": "2026-11-16T09:30:05.582Z pw:browser [pid=25672] finished temporary directories cleanup\n"
                     },
                     {
-                      "text": "2026-11-16T09:30:05.582Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:30:05.582Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:30:05.585Z pw:browser <launched> pid=21316\n"

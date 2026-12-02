@@ -1,6 +1,6 @@
 {
   "checkedAt": "2026-11-05T15:06:12.719Z",
-  "executable": "D:\\Chat\\Whomi\\Whomi.exe",
+  "executable": "[install-directory]\\Whomi.exe",
   "version": "0.1.11",
   "packaged": true,
   "bounds": {

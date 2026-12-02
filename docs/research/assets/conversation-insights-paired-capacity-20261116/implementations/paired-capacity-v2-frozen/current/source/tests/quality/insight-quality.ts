@@ -70,10 +70,10 @@ function selectModel(): { model: AiModel; apiKey: string } {
   }
   if (!row?.secret) return fault('APPROVED_CREDENTIAL_MISSING')
   const model = JSON.parse(row.model) as AiModel
-  const provider = JSON.parse(row.provider) as { name?: string; protocol?: string; enabled?: boolean; baseUrl?: string }
+  const provider = JSON.parse(row.provider) as { protocol?: string; enabled?: boolean; baseUrl?: string }
   const ready = model.id === selectedModel && model.enabled && model.model === 'gpt-6.1-sol'
     && model.protocol === 'openai-completions' && !model.planAccount
-    && provider.name === 'chatgptPRO' && provider.enabled && provider.protocol === model.protocol
+    && provider.enabled && provider.protocol === model.protocol
     && new URL(model.baseUrl).origin === authorizedOrigin && new URL(provider.baseUrl!).origin === authorizedOrigin
     && !new URL(model.baseUrl).username && !new URL(model.baseUrl).password
   if (!ready) return fault('APPROVED_MODEL_CHANGED')

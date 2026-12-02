@@ -14,10 +14,10 @@
 test at tests\quality\insight-comparison.test.mjs:380:1
 ✖ version two recovery verifies earliest snapshot source order with stable fact and unknown ties (49.3554ms)
   Error: INVALID_COMPARISON_READING_RESUME
-      at invalidResume (file:///D:/University/github/whomi/tests/quality/insight-comparison-resume.ts:30:23)
-      at validateReadingResume (file:///D:/University/github/whomi/tests/quality/insight-comparison-resume.ts:128:122)
-      at validateReadingChain (file:///D:/University/github/whomi/tests/quality/insight-comparison-resume.ts:188:7)
-      at TestContext.<anonymous> (file:///D:/University/github/whomi/tests/quality/insight-comparison.test.mjs:384:20)
+      at invalidResume ([workspace]/tests/quality/insight-comparison-resume.ts:30:23)
+      at validateReadingResume ([workspace]/tests/quality/insight-comparison-resume.ts:128:122)
+      at validateReadingChain ([workspace]/tests/quality/insight-comparison-resume.ts:188:7)
+      at TestContext.<anonymous> ([workspace]/tests/quality/insight-comparison.test.mjs:384:20)
       at async Test.run (node:internal/test_runner/test:1113:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
     code: 'INVALID_COMPARISON_READING_RESUME'

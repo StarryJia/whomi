@@ -5,7 +5,7 @@
 <p align="center"><strong>从会话中发现自己</strong></p>
 
 <p align="center">
-  <a href="https://github.com/StarryJia/whomi/releases/tag/v0.1.11"><img src="docs/readme/badges/version.svg" alt="Version v0.1.11"></a>
+  <a href="package.json"><img src="docs/readme/badges/version.svg" alt="源码版本 0.1.12"></a>
   <a href="#安装包启动"><img src="docs/readme/badges/windows.svg" alt="Windows x64"></a>
   <a href="#开源许可"><img src="docs/readme/badges/license.svg" alt="License AGPL-3.0"></a>
 </p>
@@ -59,7 +59,9 @@ Whomi 默认在本机对发送副本启用昵称匿名化和数据脱敏。本�
 
 ### 安装包启动
 
-1. **安装。** 在 64 位 Windows 上下载安装并启动 Whomi 0.1.11。以下步骤对应这个安装包。[下载安装包](https://github.com/StarryJia/whomi/releases/download/v0.1.11/Whomi-Setup-0.1.11-x64.exe)
+Windows 安装包统一放在[发布页](https://github.com/StarryJia/whomi/releases)。页面暂无下载时，请按下节[从源码启动](#源码启动)。已安装 0.1.11 的用户可按以下步骤操作。
+
+1. **启动。** 在 Windows 开始菜单中打开 Whomi。
 2. **导入。** 点侧栏「会话」旁的 **＋**，选择已准备好的聊天文件，打开会话并选择本人。
 3. **配置模型。** 在「设置 → 模型服务」添加可用的服务和文本模型。
 4. **开始探索。** 选几句原话向模型提问，或点「整理成记忆」生成文稿，在「记忆仓库」重读。

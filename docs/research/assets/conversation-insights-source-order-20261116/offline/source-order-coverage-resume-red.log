@@ -17,13 +17,13 @@ test at tests\quality\insight-comparison.test.mjs:437:1
   
   [31m[UNRESOLVED_ENTRY] [0mCannot resolve entry module tests/quality/insight-comparison-compression-resume.ts.
   
-      at aggregateBindingErrorsIntoJsError (file:///D:/University/github/whomi/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:49:18)
-      at unwrapBindingResult (file:///D:/University/github/whomi/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:19:128)
-      at #build (file:///D:/University/github/whomi/node_modules/rolldown/dist/shared/rolldown-CMhwwZPA.mjs:145:34)
-      at async buildEnvironment (file:///D:/University/github/whomi/node_modules/vite/dist/node/chunks/node.js:34849:66)
-      at async Object.build (file:///D:/University/github/whomi/node_modules/vite/dist/node/chunks/node.js:35270:19)
-      at async file:///D:/University/github/whomi/tests/quality/insight-comparison.test.mjs:414:20
-      at async TestContext.<anonymous> (file:///D:/University/github/whomi/tests/quality/insight-comparison.test.mjs:438:48)
+      at aggregateBindingErrorsIntoJsError ([workspace]/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:49:18)
+      at unwrapBindingResult ([workspace]/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:19:128)
+      at #build ([workspace]/node_modules/rolldown/dist/shared/rolldown-CMhwwZPA.mjs:145:34)
+      at async buildEnvironment ([workspace]/node_modules/vite/dist/node/chunks/node.js:34849:66)
+      at async Object.build ([workspace]/node_modules/vite/dist/node/chunks/node.js:35270:19)
+      at async [workspace]/tests/quality/insight-comparison.test.mjs:414:20
+      at async TestContext.<anonymous> ([workspace]/tests/quality/insight-comparison.test.mjs:438:48)
       at async Test.run (node:internal/test_runner/test:1113:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
     errors: [
@@ -38,13 +38,13 @@ test at tests\quality\insight-comparison.test.mjs:451:1
   
   [31m[UNRESOLVED_ENTRY] [0mCannot resolve entry module tests/quality/insight-comparison-compression-resume.ts.
   
-      at aggregateBindingErrorsIntoJsError (file:///D:/University/github/whomi/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:49:18)
-      at unwrapBindingResult (file:///D:/University/github/whomi/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:19:128)
-      at #build (file:///D:/University/github/whomi/node_modules/rolldown/dist/shared/rolldown-CMhwwZPA.mjs:145:34)
-      at async buildEnvironment (file:///D:/University/github/whomi/node_modules/vite/dist/node/chunks/node.js:34849:66)
-      at async Object.build (file:///D:/University/github/whomi/node_modules/vite/dist/node/chunks/node.js:35270:19)
-      at async file:///D:/University/github/whomi/tests/quality/insight-comparison.test.mjs:414:20
-      at async TestContext.<anonymous> (file:///D:/University/github/whomi/tests/quality/insight-comparison.test.mjs:438:48)
+      at aggregateBindingErrorsIntoJsError ([workspace]/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:49:18)
+      at unwrapBindingResult ([workspace]/node_modules/rolldown/dist/shared/error-D0SD8_tL.mjs:19:128)
+      at #build ([workspace]/node_modules/rolldown/dist/shared/rolldown-CMhwwZPA.mjs:145:34)
+      at async buildEnvironment ([workspace]/node_modules/vite/dist/node/chunks/node.js:34849:66)
+      at async Object.build ([workspace]/node_modules/vite/dist/node/chunks/node.js:35270:19)
+      at async [workspace]/tests/quality/insight-comparison.test.mjs:414:20
+      at async TestContext.<anonymous> ([workspace]/tests/quality/insight-comparison.test.mjs:438:48)
       at async Test.run (node:internal/test_runner/test:1113:7)
       at async startSubtestAfterBootstrap (node:internal/test_runner/harness:358:3) {
     errors: [

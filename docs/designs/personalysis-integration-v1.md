@@ -12,7 +12,7 @@
 - MIT（麻省理工学院）许可证原文 Git 文件内容标识为 `361bb3c7123dc5fe5873dc9a221ae86bb7b55ccf`，LF SHA-256 为 `f13c7b1dffaf2e151e3ee52ec20727782076b49f8644062421fbc00b6b284454`。[MIT 许可证](https://github.com/StarryJia/personalysis-skill/blob/db0da388d78cfa12e75147c5a55798f6fe926e22/skills/personalysis/LICENSE)
 - 相比 `0.1.0`（`78aac78`），`0.2.0` 增加了风险优先处理（高风险伤害与控制优先直接回应）、缺席人物与常见人格标签分析、人格框架关联规则，并规定了 1–4 条默认回答结构，同时移出维护者评阅场景、简化了写回与读盘限制表述；[新版宿主说明](https://github.com/StarryJia/personalysis-skill/blob/db0da388d78cfa12e75147c5a55798f6fe926e22/integrations/host-integration.md)补充了由应用提供适用应急资源的要求。
 
-Whomi 开发位于 `D:\CodexData\worktrees\issue-49-evaluation-design\whomi` 的 `codex/issue-49-evaluation-design` 分支，基线远端 `origin/main` 为 `7b74701`。本轮提交依次为：
+Whomi 开发位于 `[workspace]` 的 `codex/issue-49-evaluation-design` 分支，基线远端 `origin/main` 为 `7b74701`。本轮提交依次为：
 
 - `9072927`：固化 Personalysis 接入前的研究整合与成稿提示词基线。
 - `d8e8669`：落地 Personalysis `0.2.0` 打包资源、三层提示词组装、数据库版本 16 方法快照、双入口接线、对话词元估算修正与单元/生命周期测试。
@@ -78,7 +78,7 @@ Whomi 开发位于 `D:\CodexData\worktrees\issue-49-evaluation-design\whomi` 的
 
 以下工程约束已在提交 `d8e8669` 与 `0d4f6ad` 中实现：
 
-1. **固定来源与打包（`electron/vendor/personalysis/`）。** 原样收录 `db0da38` 的 `SKILL.md`、`LICENSE`，配套 `UPSTREAM.md`、`manifest.json` 与 `index.ts`。加载器在启动与打包产物中通过 Vite `?raw` 文本内联取得固定正文，规范化换行为 LF 后独立校验清单、原件和去除前置元数据正文的 SHA-256；校验失败抛出 `BoundaryError('METHODOLOGY_RESOURCE_INVALID', ...)`，不依赖开发机上的 `D:\University\github\personalysis-skill`，也不联网拉取或扫描环境技能。`electron-builder.yml` 的 `extraResources` 将 `LICENSE` 与 `UPSTREAM.md` 分发至 `resources/licenses/personalysis/`。
+1. **固定来源与打包（`electron/vendor/personalysis/`）。** 原样收录 `db0da38` 的 `SKILL.md`、`LICENSE`，配套 `UPSTREAM.md`、`manifest.json` 与 `index.ts`。加载器在启动与打包产物中通过 Vite `?raw` 文本内联取得固定正文，规范化换行为 LF 后独立校验清单、原件和去除前置元数据正文的 SHA-256；校验失败抛出 `BoundaryError('METHODOLOGY_RESOURCE_INVALID', ...)`，不依赖开发机上的 `[repositories]/personalysis-skill`，也不联网拉取或扫描环境技能。`electron-builder.yml` 的 `extraResources` 将 `LICENSE` 与 `UPSTREAM.md` 分发至 `resources/licenses/personalysis/`。
 2. **三层组装与 0.2.0 规则衔接（`electron/data/ai/methodology.ts`）。** 同一请求仅注入一份 Personalysis `0.2.0` 英文核心正文，按固定三层顺序拼装：
    - **第一层（Whomi 宿主硬边界与任务契约）**：声明当前任务模式（`conversation-insight` 或 `conversation-dialogue`），覆盖 `0.2.0` 对话默认 1–4 节回答模板以保持会话洞察的 `conversation-insights-v1` JSON 输出格式；恢复 `0.2.0` 精简掉的两条约束（不得宣称已修改或写回已保存报告/档案，不得尝试读取本地参考文件或外部网页）；规定安全风险场景仅使用通用安全提醒（建议联系当地紧急服务或心理危机支持资源，不写死任何地区救援热线号码），且洞察场景仍需返回结构完整有效的 JSON，在威胁与控制情境下拒绝草率判型；对人工智能对话中附带的既有洞察报告增加 `<prior_insight_observations>` 边界与标签转义。
    - **第二层（Personalysis `0.2.0` 正文）**：原样注入去除前置元数据后的英文方法正文，涵盖风险优先、证据分级、八视角按材料取用、缺席人物与常见人格标签拆解、框架关联边界与审慎收敛。
@@ -117,7 +117,7 @@ Whomi 开发位于 `D:\CodexData\worktrees\issue-49-evaluation-design\whomi` 的
 
 ### 2026-11-28 实测后第二轮定向优化（缓存复用、回查边界、五万条上限与先进先出排队）
 
-基于首轮安装包在 11 组真实聊天（118,470 条消息）上的用量与运行记录，定位到综合阶段空参数 `read_messages({})` 误拉全文、分段提取缓存命中率为 0%、超长会话分段偏碎与证据卡字段复述、以及多任务并发轮询冲刷缓存并虚增运行耗时四类问题。随后在 `codex/issue-49-evaluation-design` 分支依次落地提交 `343217e` 与 `7c053c1`：
+第二轮优化覆盖四项问题：综合阶段空参数回查会误读全文，分段提取难以复用缓存，超长会话分段偏碎且证据卡复述，以及多任务轮询会干扰缓存与计时。随后在 `codex/issue-49-evaluation-design` 分支依次落地提交 `343217e` 与 `7c053c1`：
 
 1. **综合局部回查契约与第 5 版宿主指令（`343217e`）**：
    - `electron/agent/insight-session.ts` 在 `mode === 'synthesis'` 下提供独立 `synthesisParameters`（`messageId` 必填，禁止 `cursor`，`before`/`after` 上限均为 20，单次读取容量上限 4,000 词元）；`electron/main/insight-reader.ts` 同步增加 `lookupOnly` 与 `maxContextMessages` 纵深校验，拒绝空参数 `{}`、游标与超界上下文，成功页 `nextCursor` 固定为 `null`，前文占满容量时优先返回目标消息。
@@ -132,7 +132,7 @@ Whomi 开发位于 `D:\CodexData\worktrees\issue-49-evaluation-design\whomi` 的
    - `electron/main/ai-service.ts` 与 `electron/main/ai-router.ts` 实现任务级严格先进先出（FIFO）洞察运行槽位，同一时刻仅 1 项洞察处于 `running`；其余已确认或续跑的洞察保持 `queued` 状态并立即通知所属窗口，排队期间不进入运行态、不采样、不启动运行计时器（排队等待不计入 `elapsedMs`）；暂停、删除或停用模型时可单独移除排队任务而不干扰正在运行的洞察，交互式对话与模型连接检测仍按高优先级在请求间隙插队。
    - 前端浮窗（`workspace.tsx`）与洞察列表（`insights-library.tsx`、`insight-task.tsx`、`analysis-panel.css`）区分「排队中」与「生成中」，排队期间支持暂停且「已运行时间」保持静止。
 
-- **第二轮离线验证结果（`7c053c1`）**：`npm run typecheck` 通过；`npm run test:backend` 70 个文件 1,097 项全部通过（新增缓存键、局部回查、自适应分段、50,000 条边界、先进先出排队、排队不计时与跨窗口路由回归）；`npm test -- --maxWorkers=2` 64 个文件 710 项全部通过（含超限单点提示、排队静态计时与暂停出队前端测试）；`npm run desktop:build` 通过。按仓库约定未在受限沙箱运行 Electron / Playwright 桌面界面测试；真实 11 组聊天的缓存命中率与成稿耗时复测待重新打包安装后验证。
+- **第二轮离线验证结果（`7c053c1`）**：`npm run typecheck` 通过；`npm run test:backend` 70 个文件 1,097 项全部通过（新增缓存键、局部回查、自适应分段、50,000 条边界、先进先出排队、排队不计时与跨窗口路由回归）；`npm test -- --maxWorkers=2` 64 个文件 710 项全部通过（含超限单点提示、排队静态计时与暂停出队前端测试）；`npm run desktop:build` 通过。按仓库约定未在受限沙箱运行 Electron / Playwright 桌面界面测试；打包后的缓存命中率与成稿耗时仍待复测。
 
 ## 5. 实际验收结果与边界
 

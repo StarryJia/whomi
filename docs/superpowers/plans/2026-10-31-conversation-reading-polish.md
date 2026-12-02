@@ -9,7 +9,7 @@
 
 **技术环境：** React 19、TypeScript、Electron 45；当前工程采用普通样式文件与 Radix 浮层。Cherry 的样式工具链和数据上下文需要适配，尚未证明其组件可以无改动装入本工程。
 
-**需求依据：** 用户本轮明确选择；[现行设计约定](../../../DESIGN.md)；[已接入范围](../../research/cherry-conversation-reuse.md)；[本轮原始评审](D:/CodexData/visualizations/2026/10/31/01a18f64-6f47-7451-934e-8a48429063d7/critique/review.md)。本文件同时记录目标行为与实施前的验收约定。
+**需求依据：** 用户本轮明确选择；[现行设计约定](../../../DESIGN.md)；[已接入范围](../../research/cherry-conversation-reuse.md)；本轮原始评审。本文件同时记录目标行为与实施前的验收约定。
 
 ## 已确认范围与基线
 

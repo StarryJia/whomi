@@ -1,8 +1,8 @@
 {
   "config": {
     "argv": [
-      "D:\\nodejs\\node.exe",
-      "D:\\University\\github\\whomi\\node_modules\\@playwright\\test\\cli.js",
+      "[node-installation]\\node.exe",
+      "[workspace]\\node_modules\\@playwright\\test\\cli.js",
       "test",
       "tests/desktop/conversation-insights.spec.mjs",
       "tests/desktop/insight-ui.spec.mjs",
@@ -11,9 +11,9 @@
       "--max-failures=1",
       "--retries=0",
       "--reporter=list,json",
-      "--output=D:\\University\\github\\whomi\\artifacts\\desktop-insights-recheck\\first-20261116-172757-860\\test-results"
+      "--output=[workspace]\\artifacts\\desktop-insights-recheck\\first-20261116-172757-860\\test-results"
     ],
-    "rootDir": "D:/University/github/whomi",
+    "rootDir": "[workspace]",
     "failOnFlakyTests": false,
     "forbidOnly": false,
     "fullyParallel": false,
@@ -29,7 +29,7 @@
     "preserveOutput": "always",
     "projects": [
       {
-        "outputDir": "D:/University/github/whomi/artifacts/desktop-insights-recheck/first-20261116-172757-860/test-results",
+        "outputDir": "[workspace]/artifacts/desktop-insights-recheck/first-20261116-172757-860/test-results",
         "repeatEach": 1,
         "retries": 0,
         "metadata": {
@@ -37,7 +37,7 @@
         },
         "id": "",
         "name": "",
-        "testDir": "D:/University/github/whomi",
+        "testDir": "[workspace]",
         "testIgnore": [],
         "testMatch": [
           "**/*.@(spec|test).?(c|m)[jt]s?(x)"
@@ -49,15 +49,15 @@
       {
         "grep": {},
         "grepInvert": null,
-        "outputDir": "D:\\University\\github\\whomi\\artifacts\\desktop-insights-recheck\\first-20261116-172757-860\\test-results",
+        "outputDir": "[workspace]\\artifacts\\desktop-insights-recheck\\first-20261116-172757-860\\test-results",
         "repeatEach": 1,
         "retries": 0,
         "metadata": {
           "actualWorkers": 1
         },
         "name": "",
-        "testDir": "D:\\University\\github\\whomi",
-        "snapshotDir": "D:\\University\\github\\whomi",
+        "testDir": "[workspace]",
+        "snapshotDir": "[workspace]",
         "testIgnore": [],
         "testMatch": "**/*.@(spec|test).?(c|m)[jt]s?(x)",
         "timeout": 90000,
@@ -114,9 +114,9 @@
                   "duration": 24286,
                   "error": {
                     "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 4\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[32m- Array [\u001b[39m\n\u001b[32m-   \"reading\",\u001b[39m\n\u001b[32m-   \"checking\",\u001b[39m\n\u001b[32m- ]\u001b[39m\n\u001b[31m+ Array []\u001b[39m\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate",
-                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 4\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[32m- Array [\u001b[39m\n\u001b[32m-   \"reading\",\u001b[39m\n\u001b[32m-   \"checking\",\u001b[39m\n\u001b[32m- ]\u001b[39m\n\u001b[31m+ Array []\u001b[39m\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate\n    at D:\\University\\github\\whomi\\tests\\desktop\\conversation-insights.spec.mjs:78:97",
+                    "stack": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 4\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[32m- Array [\u001b[39m\n\u001b[32m-   \"reading\",\u001b[39m\n\u001b[32m-   \"checking\",\u001b[39m\n\u001b[32m- ]\u001b[39m\n\u001b[31m+ Array []\u001b[39m\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate\n    at [workspace]\\tests\\desktop\\conversation-insights.spec.mjs:78:97",
                     "location": {
-                      "file": "D:\\University\\github\\whomi\\tests\\desktop\\conversation-insights.spec.mjs",
+                      "file": "[workspace]\\tests\\desktop\\conversation-insights.spec.mjs",
                       "column": 97,
                       "line": 78
                     },
@@ -125,17 +125,17 @@
                   "errors": [
                     {
                       "location": {
-                        "file": "D:\\University\\github\\whomi\\tests\\desktop\\conversation-insights.spec.mjs",
+                        "file": "[workspace]\\tests\\desktop\\conversation-insights.spec.mjs",
                         "column": 97,
                         "line": 78
                       },
-                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 4\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[32m- Array [\u001b[39m\n\u001b[32m-   \"reading\",\u001b[39m\n\u001b[32m-   \"checking\",\u001b[39m\n\u001b[32m- ]\u001b[39m\n\u001b[31m+ Array []\u001b[39m\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate\n\n  76 |     const task = await page.evaluate(() => window.whomi.ai.confirmAnalysis({ token: window.syntheticInsightPreparation.token, requestId: 'synthetic-insight' }))\n  77 |     expect(task).toMatchObject({ title: '会话洞察', totalMessages: 3, scope: syntheticInsightScope })\n> 78 |     await expect.poll(() => requests.map(request => request.prompt.stage), { timeout: 15_000 }).toEqual(['reading', 'checking'])\n     |                                                                                                 ^\n  79 |     const paused = await page.evaluate(id => window.whomi.ai.stopAnalysis(id), task.id)\n  80 |     expect(paused).toMatchObject({ state: 'stopped', analyzedMessages: 3 })\n  81 |     await expect(page.evaluate(id => window.whomi.ai.getReport(id), task.id)).rejects.toThrow()\n    at D:\\University\\github\\whomi\\tests\\desktop\\conversation-insights.spec.mjs:78:97"
+                      "message": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoEqual\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // deep equality\u001b[22m\n\n\u001b[32m- Expected  - 4\u001b[39m\n\u001b[31m+ Received  + 1\u001b[39m\n\n\u001b[32m- Array [\u001b[39m\n\u001b[32m-   \"reading\",\u001b[39m\n\u001b[32m-   \"checking\",\u001b[39m\n\u001b[32m- ]\u001b[39m\n\u001b[31m+ Array []\u001b[39m\n\nCall Log:\n- Timeout 15000ms exceeded while waiting on the predicate\n\n  76 |     const task = await page.evaluate(() => window.whomi.ai.confirmAnalysis({ token: window.syntheticInsightPreparation.token, requestId: 'synthetic-insight' }))\n  77 |     expect(task).toMatchObject({ title: '会话洞察', totalMessages: 3, scope: syntheticInsightScope })\n> 78 |     await expect.poll(() => requests.map(request => request.prompt.stage), { timeout: 15_000 }).toEqual(['reading', 'checking'])\n     |                                                                                                 ^\n  79 |     const paused = await page.evaluate(id => window.whomi.ai.stopAnalysis(id), task.id)\n  80 |     expect(paused).toMatchObject({ state: 'stopped', analyzedMessages: 3 })\n  81 |     await expect(page.evaluate(id => window.whomi.ai.getReport(id), task.id)).rejects.toThrow()\n    at [workspace]\\tests\\desktop\\conversation-insights.spec.mjs:78:97"
                     }
                   ],
                   "stdout": [],
                   "stderr": [
                     {
-                      "text": "2026-11-16T09:28:03.836Z pw:browser <launching> \"D:\\University\\github\\whomi\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"D:\\University\\github\\whomi\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"D:\\University\\github\\whomi\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
+                      "text": "2026-11-16T09:28:03.836Z pw:browser <launching> \"[workspace]\\node_modules\\electron\\dist\\electron.exe\" \"-r\" \"[workspace]\\node_modules\\playwright-core\\lib\\server\\electron\\loader.js\" \"--inspect=0\" \"--remote-debugging-port=0\" \"[workspace]\\out\\main\\index.cjs\" \"--whomi-runtime-test\" \n"
                     },
                     {
                       "text": "2026-11-16T09:28:03.850Z pw:browser <launched> pid=4844\n"
@@ -217,11 +217,11 @@
                     {
                       "name": "error-context",
                       "contentType": "text/markdown",
-                      "path": "D:\\University\\github\\whomi\\artifacts\\desktop-insights-recheck\\first-20261116-172757-860\\test-results\\tests-desktop-conversation-2fe33-through-rename-and-deletion\\error-context.md"
+                      "path": "[workspace]\\artifacts\\desktop-insights-recheck\\first-20261116-172757-860\\test-results\\tests-desktop-conversation-2fe33-through-rename-and-deletion\\error-context.md"
                     }
                   ],
                   "errorLocation": {
-                    "file": "D:\\University\\github\\whomi\\tests\\desktop\\conversation-insights.spec.mjs",
+                    "file": "[workspace]\\tests\\desktop\\conversation-insights.spec.mjs",
                     "column": 97,
                     "line": 78
                   }

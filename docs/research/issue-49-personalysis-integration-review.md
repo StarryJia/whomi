@@ -4,7 +4,7 @@
 
 ## 正式来源与核查依据
 
-唯一正式技能来源为 [StarryJia/personalysis-skill](https://github.com/StarryJia/personalysis-skill)，本次固定 [78aac780c2c8c8cdeb7a63db5a672824e3330c4a](https://github.com/StarryJia/personalysis-skill/commit/78aac780c2c8c8cdeb7a63db5a672824e3330c4a)。本机 `D:\University\github\personalysis-skill` 的 HEAD 与获取远端后的 `origin/main` 相同，GitHub 只读核查也确认该提交存在。
+唯一正式技能来源为 [StarryJia/personalysis-skill](https://github.com/StarryJia/personalysis-skill)，本次固定 [78aac780c2c8c8cdeb7a63db5a672824e3330c4a](https://github.com/StarryJia/personalysis-skill/commit/78aac780c2c8c8cdeb7a63db5a672824e3330c4a)。本机 `[repositories]/personalysis-skill` 的 HEAD 与获取远端后的 `origin/main` 相同，GitHub 只读核查也确认该提交存在。
 
 - 正式文件为 `skills/personalysis/SKILL.md`，名称 `personalysis`，元数据版本仍为 `0.1.0`，Git 文件内容标识为 `bbde65a9a434bc3bf43de3ad2b1b96b46ffc58a6`。
 - 相比旧 `6803101`，新提交统一名称、目录、链接和调用示例；对原 11 个文件逐一按更名映射比较，规则、许可、场景与验证结论无实质变化。元数据版本没有变化，因此必须同时固定来源提交与实际正文，不能只凭 `0.1.0` 区分新旧名称。

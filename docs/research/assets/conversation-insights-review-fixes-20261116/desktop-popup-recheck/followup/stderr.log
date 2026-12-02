@@ -1,6 +1,6 @@
 (node:26552) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-2026-11-16T09:29:19.248Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:19.248Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:19.261Z pw:browser <launched> pid=18932
 2026-11-16T09:29:19.302Z pw:browser [pid=18932][out]
 2026-11-16T09:29:19.373Z pw:browser [pid=18932][err] Debugger listening on ws://127.0.0.1:9062/33a1cd38-b1fb-4fb5-ad4b-d26679c126a1
@@ -25,7 +25,7 @@
 2026-11-16T09:29:24.552Z pw:browser [pid=18932] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:24.553Z pw:browser [pid=18932] starting temporary directories cleanup
 2026-11-16T09:29:24.554Z pw:browser [pid=18932] finished temporary directories cleanup
-2026-11-16T09:29:24.555Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:24.555Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:24.559Z pw:browser <launched> pid=23028
 2026-11-16T09:29:24.624Z pw:browser [pid=23028][out]
 2026-11-16T09:29:24.724Z pw:browser [pid=23028][err] Debugger listening on ws://127.0.0.1:9097/ced07f16-8dd1-4a54-a015-e6da217d14c5
@@ -49,7 +49,7 @@
 2026-11-16T09:29:29.972Z pw:browser [pid=23028] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:29.972Z pw:browser [pid=23028] starting temporary directories cleanup
 2026-11-16T09:29:29.974Z pw:browser [pid=23028] finished temporary directories cleanup
-2026-11-16T09:29:30.044Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:30.044Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:30.047Z pw:browser <launched> pid=2768
 2026-11-16T09:29:30.085Z pw:browser [pid=2768][out]
 2026-11-16T09:29:30.163Z pw:browser [pid=2768][err] Debugger listening on ws://127.0.0.1:9119/7bc2ec81-de9e-4a54-a934-2505a06ee3f2
@@ -73,7 +73,7 @@
 2026-11-16T09:29:31.283Z pw:browser [pid=2768] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:31.283Z pw:browser [pid=2768] starting temporary directories cleanup
 2026-11-16T09:29:31.284Z pw:browser [pid=2768] finished temporary directories cleanup
-2026-11-16T09:29:31.284Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:31.284Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:31.287Z pw:browser <launched> pid=12068
 2026-11-16T09:29:31.318Z pw:browser [pid=12068][out]
 2026-11-16T09:29:31.388Z pw:browser [pid=12068][err] Debugger listening on ws://127.0.0.1:9155/45623031-2049-465d-a60f-69878ed1f1fa
@@ -97,7 +97,7 @@
 2026-11-16T09:29:45.810Z pw:browser [pid=12068] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:45.810Z pw:browser [pid=12068] starting temporary directories cleanup
 2026-11-16T09:29:45.813Z pw:browser [pid=12068] finished temporary directories cleanup
-2026-11-16T09:29:45.843Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:45.843Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:45.846Z pw:browser <launched> pid=26100
 2026-11-16T09:29:45.890Z pw:browser [pid=26100][out]
 2026-11-16T09:29:45.967Z pw:browser [pid=26100][err] Debugger listening on ws://127.0.0.1:9267/ad30f970-42e5-4248-b298-e67d52947ec6
@@ -119,7 +119,7 @@
 2026-11-16T09:29:46.960Z pw:browser [pid=26100] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:46.960Z pw:browser [pid=26100] starting temporary directories cleanup
 2026-11-16T09:29:46.962Z pw:browser [pid=26100] finished temporary directories cleanup
-2026-11-16T09:29:46.963Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:46.963Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:46.965Z pw:browser <launched> pid=8580
 2026-11-16T09:29:47.001Z pw:browser [pid=8580][out]
 2026-11-16T09:29:47.073Z pw:browser [pid=8580][err] Debugger listening on ws://127.0.0.1:9283/02822ef1-0f4e-4123-a6f4-63580019da43
@@ -141,7 +141,7 @@
 2026-11-16T09:29:53.174Z pw:browser [pid=8580] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:53.174Z pw:browser [pid=8580] starting temporary directories cleanup
 2026-11-16T09:29:53.175Z pw:browser [pid=8580] finished temporary directories cleanup
-2026-11-16T09:29:53.199Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:53.199Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:53.202Z pw:browser <launched> pid=21588
 2026-11-16T09:29:53.231Z pw:browser [pid=21588][out]
 2026-11-16T09:29:53.306Z pw:browser [pid=21588][err] Debugger listening on ws://127.0.0.1:9317/954798bf-e627-4ce7-88dc-efeb916fdd2b
@@ -163,7 +163,7 @@
 2026-11-16T09:29:54.306Z pw:browser [pid=21588] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:29:54.306Z pw:browser [pid=21588] starting temporary directories cleanup
 2026-11-16T09:29:54.307Z pw:browser [pid=21588] finished temporary directories cleanup
-2026-11-16T09:29:54.307Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:29:54.307Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:29:54.309Z pw:browser <launched> pid=25996
 2026-11-16T09:29:54.339Z pw:browser [pid=25996][out]
 2026-11-16T09:29:54.410Z pw:browser [pid=25996][err] Debugger listening on ws://127.0.0.1:9329/6f7a4354-c8e0-4f82-9195-a33ff986d475
@@ -185,7 +185,7 @@
 2026-11-16T09:30:04.008Z pw:browser [pid=25996] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:30:04.008Z pw:browser [pid=25996] starting temporary directories cleanup
 2026-11-16T09:30:04.010Z pw:browser [pid=25996] finished temporary directories cleanup
-2026-11-16T09:30:04.044Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:30:04.044Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:30:04.048Z pw:browser <launched> pid=25672
 2026-11-16T09:30:04.097Z pw:browser [pid=25672][out]
 2026-11-16T09:30:04.230Z pw:browser [pid=25672][err] Debugger listening on ws://127.0.0.1:9473/f7403a7b-db4f-41d2-bde1-f380fd838b02
@@ -209,7 +209,7 @@
 2026-11-16T09:30:05.580Z pw:browser [pid=25672] <process did exit: exitCode=0, signal=null>
 2026-11-16T09:30:05.580Z pw:browser [pid=25672] starting temporary directories cleanup
 2026-11-16T09:30:05.582Z pw:browser [pid=25672] finished temporary directories cleanup
-2026-11-16T09:30:05.582Z pw:browser <launching> "D:\University\github\whomi\node_modules\electron\dist\electron.exe" "-r" "D:\University\github\whomi\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "D:\University\github\whomi\out\main\index.cjs" "--whomi-runtime-test"
+2026-11-16T09:30:05.582Z pw:browser <launching> "[workspace]\node_modules\electron\dist\electron.exe" "-r" "[workspace]\node_modules\playwright-core\lib\server\electron\loader.js" "--inspect=0" "--remote-debugging-port=0" "[workspace]\out\main\index.cjs" "--whomi-runtime-test"
 2026-11-16T09:30:05.585Z pw:browser <launched> pid=21316
 2026-11-16T09:30:05.620Z pw:browser [pid=21316][out]
 2026-11-16T09:30:05.696Z pw:browser [pid=21316][err] Debugger listening on ws://127.0.0.1:9500/06ebe105-3fe6-4b02-a689-1de5e3c14226

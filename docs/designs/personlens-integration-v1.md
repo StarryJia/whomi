@@ -8,12 +8,12 @@
 
 ## 1. 工作区、基线与现有改动
 
-- 工作区：`D:\CodexData\worktrees\issue-49-evaluation-design\whomi`。
+- 工作区：`[workspace]`。
 - 当前分支：`codex/issue-49-evaluation-design`；跟踪 `origin/main`。
 - 已执行 `git status --short --branch`、`git branch -vv`、`git fetch --all`。当前提交 `b679814`，最新远端 main 为 `7b74701f6fe69578d1ab9598ae2f3860ee5de8b0`；`HEAD...origin/main` 为领先 4、落后 0。
 - 分支独有提交为 `941fe8d`、`c5f9e68`、`0410b5d`、`b679814`，包括评测文档和一次 main 合并。没有切换、重置、暂存或提交现有内容。
 - 备份后执行 `git pull --ff-only`，结果为 `Already up to date.`。这个结果与上述远端差异分别核对。
-- 本轮开始时有 5 个已跟踪改动文件、11 个未跟踪文件，共 16 个。逐文件副本、SHA-256 内容校验值、暂存区与工作区补丁、分支和状态记录保存在本机 `C:\Users\86188\AppData\Local\Temp\whomi-personlens-intake-20261125-224656\`。16 份副本均已按校验值核对；该临时目录是本机交接备份，不是仓库发布产物。
+- 本轮开始时有 5 个已跟踪改动文件、11 个未跟踪文件，共 16 个。逐文件副本、SHA-256 内容校验值、暂存区与工作区补丁、分支和状态记录保存在本机 `[temporary-directory]\`。16 份副本均已按校验值核对；该临时目录是本机交接备份，不是仓库发布产物。
 
 | 现有内容 | 核查结论与保留方式 |
 | --- | --- |
@@ -29,7 +29,7 @@
 
 ## 2. 正式来源、可复用内容和验证边界
 
-正式来源是独立 [PersonLens 仓库的固定提交](https://github.com/StarryJia/PersonLens/commit/6803101082012d3585ade80cb5f98328e113b20f)，完整编号为 `6803101082012d3585ade80cb5f98328e113b20f`。已通过 GitHub 只读连接核实该提交可访问；本机 `D:\University\github\PersonLens` 的 HEAD 与之相同，工作区干净。本次没有检查 GitHub Release，不能将“提交已发布”扩大为已核实安装包或版本标签。
+正式来源是独立 [PersonLens 仓库的固定提交](https://github.com/StarryJia/PersonLens/commit/6803101082012d3585ade80cb5f98328e113b20f)，完整编号为 `6803101082012d3585ade80cb5f98328e113b20f`。已通过 GitHub 只读连接核实该提交可访问；本机 `[repositories]/PersonLens` 的 HEAD 与之相同，工作区干净。本次没有检查 GitHub Release，不能将“提交已发布”扩大为已核实安装包或版本标签。
 
 [正式核心](https://github.com/StarryJia/PersonLens/blob/6803101082012d3585ade80cb5f98328e113b20f/skills/personlens/SKILL.md)的技能名为 `personlens`、元数据版本为 `0.1.0`，Git 文件内容标识为 `e7b2ba8089bcd5727efcdedfadd435fe47e3d981`。该提交共 11 个文件；它提供方法指令和文档，没有可执行分析服务、文件解析器或数据集。
 
@@ -82,7 +82,7 @@
 
 这些是待批准的实现约束，具体内部文件划分可由实施者决定。
 
-1. **固定来源与打包。** 将正式 `skills/personlens/` 按上述提交完整保留在应用的第三方资源目录，另记来源、提交、版本、文件校验值。构建时由这份核心生成或装入可供主进程和数据进程使用的内容；生产运行不读取 `D:\University\github\PersonLens`，也不联网跟随 main。随包保留许可证。例：在没有 PersonLens 源仓库的电脑上启动桌面产物，两个入口仍取得同一正文。当前 [构建入口](../../electron.vite.config.ts) 与 [打包清单](../../electron-builder.yml)需一起核对。
+1. **固定来源与打包。** 将正式 `skills/personlens/` 按上述提交完整保留在应用的第三方资源目录，另记来源、提交、版本、文件校验值。构建时由这份核心生成或装入可供主进程和数据进程使用的内容；生产运行不读取 `[repositories]/PersonLens`，也不联网跟随 main。随包保留许可证。例：在没有 PersonLens 源仓库的电脑上启动桌面产物，两个入口仍取得同一正文。当前 [构建入口](../../electron.vite.config.ts) 与 [打包清单](../../electron-builder.yml)需一起核对。
 
 2. **一份核心与两种任务。** 统一组装方法正文、应用任务与用户已保存的可编辑提示词；同一请求只加入一份核心。应用权限、输出和保存规则决定可做什么，PersonLens 规定解释方法，可编辑提示词继续保留语气和对应任务偏好。不覆盖用户设置，不要求在已有可选技能菜单选 PersonLens；其他已登记技能仍按现有限制附加，不能覆盖材料和保存边界。例：用户自定义“回答简短”后，新回答仍含该偏好和固定方法。现有 [运行库](../../electron/agent/runtime.ts)的空技能列表无需扩为环境扫描器。
 

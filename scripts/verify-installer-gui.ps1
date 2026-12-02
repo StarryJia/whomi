@@ -1,4 +1,7 @@
-param([string]$Version = (Get-Content (Join-Path $PSScriptRoot '..\package.json') -Raw | ConvertFrom-Json).version)
+param(
+  [string]$Version = (Get-Content (Join-Path $PSScriptRoot '..\package.json') -Raw | ConvertFrom-Json).version,
+  [string]$InstallerPath
+)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
@@ -75,7 +78,19 @@ function Capture-Window($hwnd, $outputPath) {
   $bmp.Dispose()
 }
 
-$installerPath = (Resolve-Path (Join-Path $PSScriptRoot "..\release\Whomi Setup $Version.exe")).Path
+if (-not $InstallerPath) {
+  $releaseDir = Join-Path $PSScriptRoot '..\release'
+  $installerName = "Whomi Setup $Version.exe"
+  $candidates = @(
+    Get-Item -LiteralPath (Join-Path $releaseDir $installerName) -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $releaseDir -Directory -Filter "Whomi-$Version-*" | ForEach-Object {
+      Get-Item -LiteralPath (Join-Path $_.FullName $installerName) -ErrorAction SilentlyContinue
+    }
+  )
+  $InstallerPath = $candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 -ExpandProperty FullName
+  if (-not $InstallerPath) { throw '请通过 -InstallerPath 指定安装包。' }
+}
+$installerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
 Write-Host "Launching installer: $installerPath"
 
 $proc = Start-Process -FilePath $installerPath -PassThru -WindowStyle Hidden

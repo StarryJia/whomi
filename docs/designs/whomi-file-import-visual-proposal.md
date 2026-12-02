@@ -49,14 +49,14 @@
 | B 开放画布 | 用户主要拖放文件时，大面积边界容易命中；常驻虚线也更占画面 | 未选候选 |
 | C 阅读页衔接 | 横向导入区与阅读页共用顶部标题结构；窄屏需要转为纵向排列 | 未选候选 |
 
-本机设计目录：`C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/`。
+本机设计目录：`[design-records]/designs/file-import-20261027-r1/`。
 
-- [A 聚焦导入](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-A.png>)
-- [A 最新修订：移除标题并增加管理图标](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-A-v2.png>)
-- [B 开放画布](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-B.png>)
-- [C 阅读页衔接](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/variant-C.png>)
-- [会话阅读第一版](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/reader-companion.png>)
-- [抽屉状态修订图](<C:/Users/86188/.gstack/projects/StarryJia-whomi/designs/file-import-20261027-r1/reader-drawer-v2.png>)
+- A 聚焦导入
+- A 最新修订：移除标题并增加管理图标
+- B 开放画布
+- C 阅读页衔接
+- 会话阅读第一版
+- 抽屉状态修订图
 
 这些是按 design-shotgun 规则存放的本机设计素材，不是仓库内可跨设备解析的链接。原始生成文件仍保留；后续确定交付时再归档需要的定稿。
 

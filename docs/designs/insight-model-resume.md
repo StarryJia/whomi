@@ -32,7 +32,7 @@
 
 首次开发桌面流程通过。包内程序首次测试在异步切换接受前读取原模型的失败状态而失败，随后保存的现场已经是新模型和 running 状态。修正脚本等待条件后，同一安装包完整流程通过；产品代码未因此修改。
 
-证据根目录：`D:/University/github/whomi/artifacts/pr54-model-resume/`。
+证据根目录：`[workspace]/artifacts/pr54-model-resume/`。
 
 | 检查 | 证据目录 | 结果 |
 | --- | --- | --- |

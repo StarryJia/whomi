@@ -64,7 +64,7 @@
     },
     {
       "file": "tests/quality/insight-quality.ts",
-      "sha256": "a96f2b218a84eeb2fff5cc58da671d60808cb79c8b875bf417d26cc003a87556"
+      "sha256": "2ab6d29edcf364f5ee6ff6b5862ff8c290ff6149e66131d8496558ceb6863b48"
     },
     {
       "file": "tests/quality/insight-long-comparison-material.mjs",

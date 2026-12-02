@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (83 tests | 1 failed) 191ms
    × nearly verbatim compression like the real long run stops after one repair before replacing any original facts 16ms

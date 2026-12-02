@@ -43,11 +43,11 @@
   "evidenceFiles": [
     {
       "path": "evidence/quote-visible-scope-red.log",
-      "sha256": "edb979c974a1368cfe6574bfdf56c7e4b5cf1fa9f31c6c493a2f95bb8c0f737e"
+      "sha256": "81d23ee12a20f44bf7b834d854473042ff08b5e863a5a33eab3b8c2ba4e969bd"
     },
     {
       "path": "evidence/quote-visible-scope-green.log",
-      "sha256": "62aa369462aa9f4f7b03d00f838161e2e4db1400abb3663a97314d16343b7681"
+      "sha256": "b6eac0bb05c52c5ab8e6c52a671087d284c3b9a34d36ce2f1bf09c15a5358f8b"
     },
     {
       "path": "evidence/quote-visible-scope-typecheck.log",
@@ -63,7 +63,7 @@
     },
     {
       "path": "evidence/quote-reuse-red-verified.log",
-      "sha256": "9e7f4de69b17e198b9671109f2fcd87d8d0744d66f18e6ab995ae004545df71f"
+      "sha256": "ad4823b8df03a393ede16c1b1ea5d57efef83aeb7548fb4dbfd651663d911787"
     },
     {
       "path": "evidence/post-trial-generation.diff",

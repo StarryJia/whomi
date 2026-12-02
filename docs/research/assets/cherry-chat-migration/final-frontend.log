@@ -3,7 +3,7 @@
 > vitest run --maxWorkers=4
 
 
- RUN  v5.0.5 D:/CodexData/worktrees/cherry-chat-migration/whomi
+ RUN  v5.0.5 [workspace]
 
 
  Test Files  55 passed (55)

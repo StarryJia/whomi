@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (74 tests | 3 failed | 69 skipped) 40ms
    × legacy compressed checkpoints rebuild from retained original notes without erasing spent budget (facts version: 1) 13ms

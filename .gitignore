@@ -3,6 +3,17 @@ dist/
 coverage/
 .vite/
 *.local
+.env
+.env.*
+!.env.example
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/private/
+/docs/planning/issues/2026-11-24-desktop-feedback/
 .impeccable/
 .gstack/
 artifacts/

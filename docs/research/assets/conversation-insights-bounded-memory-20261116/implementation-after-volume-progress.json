@@ -53,7 +53,7 @@
     },
     {
       "file": "tests/quality/insight-quality.ts",
-      "sha256": "cdfc3fa3d6de52b34c7e55fef06d58cde628a5506185d9b2e0b2e67d81dd1fef"
+      "sha256": "ce199041f76725fe89b091abc0edde6841647553945eced55c1656aad87413a3"
     },
     {
       "file": "tests/quality/insight-long-comparison-material.mjs",
@@ -61,5 +61,5 @@
     }
   ],
   "patchSha256": "d9fb79a5a31779e2cb07a0caab4360ddb9dd2e558552679ec9a9a67f1775c88b",
-  "predecessorHash": "9c1b4d4d1545b9c2b0bdebed7998cccf3b38d1de37d83c35ac66ca10246b4510"
+  "predecessorHash": "a6eb9253e7bd5d72f9314a5b060d3327820a4b37c1e91906c87ae879341f8588"
 }

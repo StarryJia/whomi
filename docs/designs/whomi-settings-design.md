@@ -193,7 +193,7 @@ Cherry 界面依赖 `@cherrystudio/ui`、`@data/hooks`、服务商数据、路�
 
 ## 8. 针对性设计规则来源
 
-使用 ui-ux-pro-max 的局部检索，没有生成或覆盖全局设计系统。命令格式为 `python D:/CodexData/skills/ui-ux-pro-max/scripts/search.py 查询 --domain ux -n 3`；React 相关检索使用 `--stack react`。
+使用 ui-ux-pro-max 的局部检索，没有生成或覆盖全局设计系统。命令格式为 `python [tool-data]/skills/ui-ux-pro-max/scripts/search.py 查询 --domain ux -n 3`；React 相关检索使用 `--stack react`。
 
 | 查询 | 核验结果及采用范围 |
 |---|---|

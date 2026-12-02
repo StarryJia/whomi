@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t 546-character|twenty-percent|jointly reconciled short|resuming a rejected compression
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (71 tests | 3 failed | 66 skipped) 34ms
    × a real 546-character compression remains valid above its 522-character target when writing memory shrinks by a quarter 20ms

@@ -28,7 +28,7 @@ Testing stopped early after 1 maximum allowed failures.
       79 |     const paused = await page.evaluate(id => window.whomi.ai.stopAnalysis(id), task.id)
       80 |     expect(paused).toMatchObject({ state: 'stopped', analyzedMessages: 3 })
       81 |     await expect(page.evaluate(id => window.whomi.ai.getReport(id), task.id)).rejects.toThrow()
-        at D:\University\github\whomi\tests\desktop\conversation-insights.spec.mjs:78:97
+        at [workspace]\tests\desktop\conversation-insights.spec.mjs:78:97
 
     Error Context: artifacts\desktop-insights-recheck\first-20261116-172757-860\test-results\tests-desktop-conversation-2fe33-through-rename-and-deletion\error-context.md
 

@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t known context from
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (66 tests | 1 failed | 64 skipped) 25ms
    × compaction can separate known context from an unknown note while preserving that note as unresolved 19ms

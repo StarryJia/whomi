@@ -1,6 +1,6 @@
 # 通读更新与回读收益对照
 
-对应[想法004](../planning/ideas/004-conversation-insights.md)与[本轮方案](../planning/insight-candidate-revision-20261115.md)。用户已授权改进阅读中的候选更新，并沿用chatgptPRO的gpt-6.1-sol进行真实对照；沿用不设金额上限的决定。本轮另设24次实际请求上限，失败、格式修复及重复验证均计入，前轮结果不混入本轮总账。
+对应[想法004](../planning/ideas/004-conversation-insights.md)与[本轮方案](../planning/insight-candidate-revision-20261115.md)。用户已授权改进阅读中的候选更新，并沿用所选服务商的gpt-6.1-sol进行真实对照；本轮另设24次实际请求上限，失败、格式修复及重复验证均计入，前轮结果不混入本轮总账。
 
 后续用户又授权[两组120条长聊天的41次真实对照](conversation-insights-long-comparison-20261115.md)。长轮仍未产生候选或额外核查，并暴露压缩丢失来源、旧未知残留及引用支持不足；本文只保留当时两组短材料的12次结果，不能外推长聊天准确性。
 

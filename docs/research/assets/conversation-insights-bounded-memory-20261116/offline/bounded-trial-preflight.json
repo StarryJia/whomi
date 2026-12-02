@@ -20,7 +20,7 @@
     "maxRoundsPerCheck": 4
   },
   "scope": {
-    "model": "chatgptPRO / gpt-6.1-sol",
+    "model": "所选服务商 / gpt-6.1-sol",
     "materials": [
       "shared-workload",
       "conditional-reschedule"
