@@ -1,4 +1,4 @@
-import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
+import { defineConfig, externalizeDepsPlugin, type UserConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import { resolve } from 'node:path'
@@ -8,7 +8,8 @@ import { desktopBuildId, strippedSourceMaps } from './scripts/desktop-build'
 const root = resolve('.')
 const output = { sourcemapExcludeSources: true }
 
-export default defineConfig({
+// electron-vite removes its temporary configuration module before calling the factory.
+export default defineConfig((): UserConfig => ({
   main: {
     define: { __WHOMI_BUILD_ID__: JSON.stringify(desktopBuildId(root)) },
     plugins: [externalizeDepsPlugin(), strippedSourceMaps(root)],
@@ -25,4 +26,4 @@ export default defineConfig({
       },
     },
     build: { sourcemap: true, outDir: 'out/renderer', rollupOptions: { input: resolve('index.html'), output } } },
-})
+}))
