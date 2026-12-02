@@ -2,7 +2,7 @@
 
 2026-11-17，承接工单 #22 和用户对[导入文案审核页](../../release/import-design-audit-20261117/copy-review.html)的 20 项反馈。本文件作为本轮统一清单，编号与用户反馈一一对应；文中的「审核项」指原审核页的场景编号。
 
-统一跟踪工单为 [#25 导入流程完善](https://github.com/StarryJia/whomi/issues/25)，已包含后续确认的保存结果异常、统计更新失败处理以及 ChatLab 拖放参考。
+统一跟踪工单为 [#25 导入流程完善](https://github.com/StarryJia/whomi/issues/25)，已包含后续确认的保存结果异常、统计更新失败处理以及选择窗口打开期间的拖放。
 
 2026-11-23，第 3 项已确认。每次操作写一份可直接附工单的文本，设置提供日志目录和问题反馈模板入口，洞察请求第一次超时自动再试一次。[记录范围、清理规则和验收标准](whomi-operation-diagnostics.md)
 
@@ -42,13 +42,13 @@
 
    多会话仍在导入时，将已经完成的会话收起。例如会话甲已完成、会话乙正在保存，界面突出当前进度，甲的详细结果折叠，用户可展开核对。完成项在本批取消后的处理遵循第 10 项。 [当前截图与文案](../../release/import-design-audit-20261117/copy-review.html#s36)
 
-6. [ ] **参考 ChatLab 实现打开选择窗口后仍可改用拖放**，对应用户提出的新场景，参考方向已确认，适配效果待验证。
+6. [ ] **打开选择窗口后仍可改用拖放**。用户已确认该场景，适配效果待验证。
 
    期望用户点击「选择文件」后，仍能将文件或文件夹拖到 Whomi 导入区，完成来源选择。例如文件选择窗口已经打开，用户发现资源管理器里已有目标聊天文件，希望直接拖入 Whomi。
 
    代码核查显示，当前选择窗口附属于 Whomi 主窗口，打开期间主窗口受模态限制；来源选择过程中，导入区也被标记为忙碌并拒绝拖放。因此实现需要同时调整选择窗口的交互和来源选择状态。可评估让选择窗口与导入区并行可操作，并在用户拖入后处理原选择窗口的迟到结果，防止创建两次导入。该路径具有改造可行性，Windows 上的具体行为尚待验证。 [窗口调用](../../electron/main/index.ts) · [选择状态](../../src/data/use-import.ts) · [拖放入口](../../src/components/file-import.tsx) · [Electron 原生窗口文档](https://www.electronjs.org/docs/latest/api/dialog#dialogshowopendialogwindow-options)
 
-   用户补充 ChatLab 已有类似功能，要求参考其实现。源码核对版本为 `bb292e35a00d68132de203e8b2d52e2d7e74dcd3`。该版桌面选择窗口通过 `dialog.showOpenDialog(options)` 打开，导入页等待选择结果期间保持原有导入状态，拖放区域由实际导入状态控制禁用。点击选择与文件拖放都进入文件路径处理流程，文件夹拖放有单独入口。后续按这条现有实现路径适配，并核对窗口打开期间拖入文件、拖入文件夹、取消选择窗口和迟到选择结果这四种实际操作。此处证据为源码核查。 [ChatLab 窗口调用](https://github.com/ChatLab/ChatLab/blob/bb292e35a00d68132de203e8b2d52e2d7e74dcd3/apps/desktop/main/ipc/window.ts#L356) · [导入页](https://github.com/ChatLab/ChatLab/blob/bb292e35a00d68132de203e8b2d52e2d7e74dcd3/src/components/import/ImportArea.vue#L234) · [拖放组件](https://github.com/ChatLab/ChatLab/blob/bb292e35a00d68132de203e8b2d52e2d7e74dcd3/src/components/UI/FileDropZone.vue)
+   用户指定参考 ChatLab 的实现。核查的源码版本为 `bb292e35a00d68132de203e8b2d52e2d7e74dcd3`。该版桌面选择窗口通过 `dialog.showOpenDialog(options)` 打开，导入页等待选择结果期间保持原有导入状态，拖放区域由实际导入状态控制禁用。点击选择与文件拖放都进入文件路径处理流程，文件夹拖放有单独入口。后续按这条现有实现路径适配，并核对窗口打开期间拖入文件、拖入文件夹、取消选择窗口和迟到选择结果这四种实际操作。此处证据为源码核查。 [ChatLab 窗口调用](https://github.com/ChatLab/ChatLab/blob/bb292e35a00d68132de203e8b2d52e2d7e74dcd3/apps/desktop/main/ipc/window.ts#L356) · [导入页](https://github.com/ChatLab/ChatLab/blob/bb292e35a00d68132de203e8b2d52e2d7e74dcd3/src/components/import/ImportArea.vue#L234) · [拖放组件](https://github.com/ChatLab/ChatLab/blob/bb292e35a00d68132de203e8b2d52e2d7e74dcd3/src/components/UI/FileDropZone.vue)
 
 7. [ ] **保存失败标题及统一提醒**，对应审核项 37，要求已确认。
 
@@ -120,13 +120,13 @@
 
 已逐项核对 20 条用户反馈及其审核页编号，并将全局异常展示要求写入根设计文档。当前实现证据仍以原图册和代码为准。
 
-用户追加确认了第 47 项和第 51–54 项统一采用异常提示、日志和整批取消，并指定参考 ChatLab 的选择与拖放实现。后续完善包括 ChatLab 路径在 Whomi 的适配、本地日志规则、统一异常流程中的撤销时点与故障恢复，以及消息卡片的收展细节。
+用户追加确认了第 47 项和第 51–54 项统一采用异常提示、日志和整批取消。后续完善包括第 6 项的选择与拖放适配、本地日志规则、统一异常流程中的撤销时点与故障恢复，以及消息卡片的收展细节。
 
 2026-11-17，按用户要求汇总并发布工单 #25，涵盖已确认改动、待完善细节及验收场景。本地现有代码、测试与设计资料的未提交状态另行检查，实施进度以后续记录为准。
 
 ### 方案第 1 版（2026-11-19 确认，待验收）
 
-用户确认在 `codex/issue-25-import-recovery` 开发，基线为 `0f95425`。沿用现有导入解析器、来源授权、界面控件和 SQLite。Windows 原生选择参考 ChatLab 的无父窗口调用。授权和结果先后顺序继续由 Whomi 管理。
+用户确认在 `codex/issue-25-import-recovery` 开发，基线为 `0f95425`。沿用现有导入解析器、来源授权、界面控件和 SQLite。Windows 原生选择窗口按第 6 项的参考实现打开，调用时不传父窗口。授权和结果先后顺序继续由 Whomi 管理。
 
 - [x] 核对两条关键边界。合成批次先向已有 100 条的会话追加 20 条，再创建新会话，分别注入保存凭据缺失与本地统计失败。两种情况下，旧会话仍为 100 条，新会话未进入资料库。Windows 实际选择窗口保持打开时，应用接收了合成文件与文件夹的受控拖放，关闭窗口时收到取消结果。迟到选择结果在真实应用内用受控窗口返回值验证。
 - [x] 用一个数据库事务保存整批，核对各会话的保存编号、提交时间、条数与统计后发布。进行中可展开已处理项目。阻断错误立即回滚，失败页保留查看日志和取消。已覆盖重复取消、其他写入排队、进程在第一个会话处理后退出及暂存清理失败。升级前已部分保存的历史任务保留原资料，用户退出旧结果后可发起新导入。

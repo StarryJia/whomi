@@ -10,7 +10,7 @@
 
 功能与视觉依据：[PRODUCT.md](../../PRODUCT.md)、[DESIGN.md](../../DESIGN.md)、[首页章节](whomi-page-design-v0.1.md)。选中图位于本机 gstack 项目设计目录 `StarryJia-whomi/designs/home-20261026/variant-A.png`，它是布局参考，不是可交互页面。
 
-比较过 ChatLab 整体改造、Cherry Studio 整体改造与按需复用界面组件。用户选择第三条：本轮只承担首页与侧栏代码，不引入完整聊天、模型或桌面运行环境。shadcn/ui 组件按 MIT 许可证保留声明；ChatLab 的后续导入复用另行评估。
+比较过 ChatLab 整体改造、Cherry Studio 整体改造与按需复用界面组件。用户选择第三条：本轮只承担首页与侧栏代码，不引入完整聊天、模型或桌面运行环境。shadcn/ui 组件按 MIT 许可证保留声明。后续导入模块另行评估。
 
 ## Direction contract
 
@@ -22,7 +22,7 @@ STORY：打开首页即看到问候，导航名称可识别；展开时品牌只
 
 FIRST VIEWPORT：桌面侧栏约 240 像素，收起约 80 像素；图标水平位置固定；主区问候居中，顶部放品牌与收起按钮，设置固定底部。窄屏默认收起，展开使用覆盖面板，避免主区被挤出屏幕。
 
-FORM：用户选择 A 经典分栏，随后提供 Gemini 截图明确顶部交互，2026-10-27 补充 ChatLab 的收起态 Logo 悬停替换参考；本轮未运行随机概念选择。模式为 Operate，品牌与页面结构遵循已有约定。
+FORM：用户选择 A 经典分栏，随后提供 Gemini 截图明确顶部交互，收起态 Logo 的悬停行为见[2026-10-27 顶部交互修订](#2026-10-27-顶部交互修订)；本轮未运行随机概念选择。模式为 Operate，品牌与页面结构遵循已有约定。
 
 FINISH：unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 
@@ -60,7 +60,7 @@ FINISH：unreviewed and undocumented is unfinished; this build ends with the fin
 
 - 收起态默认显示原始 Logo；悬停或出现键盘焦点时隐藏 Logo，显示展开图标，点击后才展开。实现使用 `PanelLeftOpen` 图标及 `:hover`、`:focus-visible` 状态。
 - 展开态品牌只定位首页，桌面与窄屏均保持展开。桌面将焦点移到主区，窄屏将焦点保留在品牌入口；右上按钮承担收起操作，Escape 和遮罩继续提供窄屏辅助关闭。
-- 参考已核查的 [ChatLab 固定提交侧栏源码](https://github.com/ChatLab/ChatLab/blob/1a214a5a9e669733fa8d5999c48ff64aaa392c9b/src/components/common/Sidebar.vue#L503-L510)，仅借鉴收起态 Logo 悬停替换。ChatLab 的品牌本身不是首页链接；展开态品牌定位首页并保持展开属于 Whomi 的用户要求，键盘焦点提供同等图标反馈是本轮补充。
+- 参考已核查的 [ChatLab 固定提交侧栏源码](https://github.com/ChatLab/ChatLab/blob/1a214a5a9e669733fa8d5999c48ff64aaa392c9b/src/components/common/Sidebar.vue#L503-L510)中的收起态 Logo 悬停替换。展开态点击品牌返回首页并保持展开是用户为 Whomi 指定的行为，键盘焦点反馈为本轮补充。
 
 修订验证记录：最终代码通过 `npm test` 的 12 项行为测试和 `npm run build` 的类型检查与生产构建，包含新增的桌面与窄屏点击品牌后保持展开两例。
 

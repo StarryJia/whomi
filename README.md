@@ -118,4 +118,4 @@ PR（Pull Request，合并请求）用于提交待审阅的修改。新增功能
 
 [AGPL-3.0](LICENSE) · [StarryJia/whomi](https://github.com/StarryJia/whomi)
 
-感谢 [ChatLab](https://github.com/ChatLab/ChatLab)、[Cherry Studio](https://github.com/CherryHQ/cherry-studio) 和 [Personalysis](https://github.com/StarryJia/personalysis-skill) 的开发者与贡献者分享他们的工作。Whomi 的聊天文件解析、模型设置、回复排版与内置对话分析方法复用了其中的部分实现，来源与许可分别保存在 [ChatLab 解析模块](electron/vendor/chatlab-parser/UPSTREAM.md)、[Cherry 对话模块](src/vendor/cherry-chat/UPSTREAM.md)、[Markdown 排版模块](src/vendor/cherry-markdown/UPSTREAM.md)、[服务商目录](src/vendor/cherry-providers/UPSTREAM.md)和[Personalysis 分析方法模块](electron/vendor/personalysis/UPSTREAM.md)中。
+感谢 ChatLab、Cherry Studio 和 Personalysis 的贡献者。[第三方模块的来源与许可](docs/designs/README.md#第三方模块的来源与许可)

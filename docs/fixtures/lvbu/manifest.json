@@ -4,7 +4,7 @@
   "self": "吕布",
   "files": [
     {
-      "path": "conversations/diaochan.chatlab.json",
+      "path": "conversations/diaochan.json",
       "sha256": "0e0a890526a3c4d86c9ba768af933779ad7b490fd7dc50d0ef21c447e74dea5c",
       "messages": 62,
       "selfMessages": 31,
@@ -154,7 +154,7 @@
       ]
     },
     {
-      "path": "conversations/dongzhuo.chatlab.json",
+      "path": "conversations/dongzhuo.json",
       "sha256": "13a27b94f76b6953a49931dfdef8bb5ddd8406cb607950ad209c68b7a396e4ba",
       "messages": 48,
       "selfMessages": 24,
@@ -274,7 +274,7 @@
       ]
     },
     {
-      "path": "conversations/gaoshun.chatlab.json",
+      "path": "conversations/gaoshun.json",
       "sha256": "110ec18d0001552596074fca2b6a08f345dea2964810d335b40bf85b5a1e759b",
       "messages": 54,
       "selfMessages": 27,

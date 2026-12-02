@@ -44,7 +44,17 @@
 
 ## 研究和来源
 
-[心理支持参考](../research/psychological-support-references.md)保留实际资料核查日期，并区分研究内容与新产品决定。第三方来源与许可保存在对应模块中，见 [ChatLab 解析模块](../../electron/vendor/chatlab-parser/UPSTREAM.md)和 [Cherry 对话模块](../../src/vendor/cherry-chat/UPSTREAM.md)。研究、静态源码阅读和产品设想不等于 Whomi 模型效果已验证。
+[心理支持参考](../research/psychological-support-references.md)保留实际资料核查日期，并区分研究内容与新产品决定。研究、静态源码阅读和产品设想不等于 Whomi 模型效果已验证。
+
+### 第三方模块的来源与许可
+
+| 来源 | Whomi 使用的模块 |
+| --- | --- |
+| ChatLab | [聊天记录解析](../../electron/vendor/chatlab-parser/UPSTREAM.md) |
+| Cherry Studio | [对话界面](../../src/vendor/cherry-chat/UPSTREAM.md)、[Markdown 排版](../../src/vendor/cherry-markdown/UPSTREAM.md)、[模型服务商目录](../../src/vendor/cherry-providers/UPSTREAM.md) |
+| Personalysis | [内置会话分析方法](../../electron/vendor/personalysis/UPSTREAM.md) |
+
+各模块目录保留了对应的许可证和修改记录。Windows 安装后的 `resources/licenses/` 目录也包含随包分发的许可文件。
 
 ## 暂缓与后续工作
 

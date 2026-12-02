@@ -6,9 +6,9 @@
 
 | 对方 | 独立事件 | 消息 | 用途 |
 | --- | ---: | ---: | --- |
-| [貂蝉](conversations/diaochan.chatlab.json) | 10 | 62 | 关系记忆；最后八句用于 AI 对话展示 |
-| [董卓](conversations/dongzhuo.chatlab.json) | 8 | 48 | 权力与信任场景，补充另一段关系的证据 |
-| [高顺](conversations/gaoshun.chatlab.json) | 9 | 54 | 合作、判断和安排场景，补充第三段关系的证据 |
+| [貂蝉](conversations/diaochan.json) | 10 | 62 | 关系记忆；最后八句用于 AI 对话展示 |
+| [董卓](conversations/dongzhuo.json) | 8 | 48 | 权力与信任场景，补充另一段关系的证据 |
+| [高顺](conversations/gaoshun.json) | 9 | 54 | 合作、判断和安排场景，补充第三段关系的证据 |
 
 三个文件都只包含两位说话人，本人均为吕布，共 164 条消息。ChatLab 是聊天记录交换格式；`platform: telegram` 仅是导入容器标记，不表示来自真实 Telegram 账号。人物标识和消息标识保持稳定，日期为架空排序日期。
 
@@ -22,7 +22,7 @@ node docs/fixtures/lvbu/build-fixtures.mjs
 
 ## 第二轮输入
 
-在上述三段会话的基础上，分别导入 [高顺补充文件](round-2/gaoshun.chatlab.json) 和 [董卓补充文件](round-2/dongzhuo.chatlab.json)，再整理这两段会话。每个文件有六件新事。两轮合计 214 条消息，其中貂蝉 62 条、高顺 80 条、董卓 72 条。首轮三个导入文件可以独立复测。
+在上述三段会话的基础上，分别导入 [高顺补充文件](round-2/gaoshun.json) 和 [董卓补充文件](round-2/dongzhuo.json)，再整理这两段会话。每个文件有六件新事。两轮合计 214 条消息，其中貂蝉 62 条、高顺 80 条、董卓 72 条。首轮三个导入文件可以独立复测。
 
 ## 正式版操作与验收
 

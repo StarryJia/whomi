@@ -37,7 +37,7 @@ for (const relation of relationships) {
     members: [{ platformId: selfId, accountName: '吕布' }, { platformId: peerId, accountName: relation.name }],
     messages
   };
-  const filename = `conversations/${relation.id}.chatlab.json`;
+  const filename = `conversations/${relation.id}.json`;
   const content = `${JSON.stringify(data, null, 2)}\n`;
   await writeFile(new URL(filename, root), content, 'utf8');
   manifest.files.push({ path: filename, sha256: createHash('sha256').update(content).digest('hex'), messages: messages.length, selfMessages: messages.filter(message => message.sender === selfId).length, events });

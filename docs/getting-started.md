@@ -10,13 +10,13 @@
 
 ## 先试一段虚构聊天
 
-点侧栏「会话」旁的 **＋**，选择[貂蝉的虚构聊天文件](fixtures/lvbu/conversations/diaochan.chatlab.json)。看到「已保存 62 条消息」后点「打开会话」，选「吕布」为本人。最后八句是吕布到西门接貂蝉的那一晚。
+这些示例采用 ChatLab 聊天记录交换格式，下载后可将 `.json` 文件直接导入。点侧栏「会话」旁的 **＋**，选择[貂蝉的虚构聊天文件](fixtures/lvbu/conversations/diaochan.json)。看到「已保存 62 条消息」后点「打开会话」，选「吕布」为本人。最后八句是吕布到西门接貂蝉的那一晚。
 
 再次导入同一份文件时，已有的消息会被识别为重复。下面是 0.1.11 正式版保留这 62 条消息后的导入结果。
 
 ![正式版重复导入貂蝉会话，新增 0 条、重复 62 条](readme/screenshots/sample-import.png)
 
-要看吕布在不同关系里的表现，再导入[董卓](fixtures/lvbu/conversations/dongzhuo.chatlab.json)和[高顺](fixtures/lvbu/conversations/gaoshun.chatlab.json)的会话，同样选「吕布」为本人。使用当前源码版时，在每段聊天的工具栏点「会话洞察」，选定范围和模型后点「开始洞察」。完成后到侧栏「对话洞察」打开报告，点击带引用的文字回看原文。
+要看吕布在不同关系里的表现，再导入[董卓](fixtures/lvbu/conversations/dongzhuo.json)和[高顺](fixtures/lvbu/conversations/gaoshun.json)的会话，同样选「吕布」为本人。使用当前源码版时，在每段聊天的工具栏点「会话洞察」，选定范围和模型后点「开始洞察」。完成后到侧栏「对话洞察」打开报告，点击带引用的文字回看原文。
 
 使用 0.1.11 安装包时，对应的入口是「整理成记忆」和「记忆仓库」。该版本按整段会话整理，提问时会附上已有的有效整理结果。要复现该版本示例总览的材料，再分别导入[第二轮的两个补充文件](fixtures/lvbu/round-2/README.md)，重新整理董卓、高顺两段会话，打开「个人总览」。
 

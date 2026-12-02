@@ -4,9 +4,9 @@
 
 | 对方 | 导入文件 | 剧本片段 | 消息 |
 | --- | --- | ---: | ---: |
-| 林黛玉 | [lindaiyu.chatlab.json](conversations/lindaiyu.chatlab.json) | 9 | 195 |
-| 薛宝钗 | [xuebaochai.chatlab.json](conversations/xuebaochai.chatlab.json) | 8 | 155 |
-| 袭人 | [xiren.chatlab.json](conversations/xiren.chatlab.json) | 10 | 210 |
+| 林黛玉 | [lindaiyu.json](conversations/lindaiyu.json) | 9 | 195 |
+| 薛宝钗 | [xuebaochai.json](conversations/xuebaochai.json) | 8 | 155 |
+| 袭人 | [xiren.json](conversations/xiren.json) | 10 | 210 |
 
 共 560 条消息。27 个剧本片段不等于 27 个独立事件；同一次经历可能拆成数段。日期全部为虚构排序日期，不是原著日期，也不能用日期数量统计独立事件。例如袭02至袭04是同晚接续的言谈，黛01与黛02是同次收花、共读，袭07至黛08按同日探伤、送帕的先后排列；钗05明确承接前一日，保留次日间隔。跨会话顺序以剧本的总顺序为准。
 
