@@ -36,7 +36,7 @@ async function cleanup(directory) {
   if (dirname(actual) !== await realpath(tmpdir()) || !basename(actual).startsWith('whomi-runtime-')) throw new Error('Unexpected test directory')
   await rm(actual, { recursive: true, force: true })
 }
-test('import guide stays in the app, adapts to the panel and returns to the same picker', async () => {
+test('import guide opens the official site in the system browser and keeps the picker ready', async ({}, testInfo) => {
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-'))
   let app
   try {
@@ -44,34 +44,30 @@ test('import guide stays in the app, adapts to the panel and returns to the same
     const executablePath = process.env.WHOMI_PACKAGED_EXECUTABLE
     app = await electron.launch({
       executablePath: executablePath ? resolve(executablePath) : undefined,
+      chromiumSandbox: true,
       args: executablePath ? ['--whomi-runtime-test'] : [resolve('out/main/index.cjs'), '--whomi-runtime-test'],
       env: { ...process.env, WHOMI_RUNTIME_TEST: directory },
     })
     const page = await app.firstWindow()
     await page.getByRole('button', { name: '导入会话', exact: true }).click()
-    const guide = page.getByRole('button', { name: '操作指引', exact: true })
+    const guideUrl = 'https://whomi.fun/docs/import'
+    const guide = page.getByRole('link', { name: '导入指引', exact: true })
     const picker = page.getByRole('button', { name: '选择文件', exact: true })
-    const back = page.getByRole('button', { name: '返回导入', exact: true })
     await app.evaluate(({ shell }) => { globalThis.__guideExternal = []; shell.openExternal = async url => { globalThis.__guideExternal.push(url) } })
-    await guide.focus()
-    await page.keyboard.press('Enter')
-    await expect(page.getByRole('heading', { name: '操作指引' })).toBeFocused()
-    await expect(picker).toHaveCount(0)
-    await expect(guide).toHaveCount(0)
-    const platforms = page.getByRole('navigation', { name: '聊天平台' })
-    for (const name of ['微信', 'QQ', 'Telegram', 'WhatsApp', 'Discord', 'Google Chat', 'Instagram', 'LINE']) {
-      await platforms.getByRole('button', { name, exact: true }).click()
-      await expect(page.getByRole('region', { name, exact: true }).getByRole('listitem')).toHaveCount(3)
-    }
-    await page.setViewportSize({ width: 360, height: 760 })
-    const select = page.getByRole('combobox', { name: '聊天平台' })
-    await expect(select).toHaveValue('line')
-    await select.selectOption('googlechat')
-    await expect(page.getByRole('region', { name: 'Google Chat' })).toContainText('选择文件夹')
-    await back.click()
-    await expect(guide).toBeFocused()
+    const openedLinks = () => app.evaluate(() => globalThis.__guideExternal)
+    await expect(guide).toHaveAttribute('href', guideUrl)
+    await page.screenshot({ path: testInfo.outputPath('import-guide-desktop.png') })
+    await guide.click()
+    await expect.poll(openedLinks).toEqual([guideUrl])
     await expect(picker).toBeVisible()
-    expect(await app.evaluate(() => globalThis.__guideExternal)).toEqual([])
+    await page.setViewportSize({ width: 360, height: 760 })
+    await guide.focus()
+    await expect(guide).toBeFocused()
+    await expect(guide).toBeInViewport()
+    await page.screenshot({ path: testInfo.outputPath('import-guide-narrow.png') })
+    await page.keyboard.press('Enter')
+    await expect.poll(openedLinks).toEqual([guideUrl, guideUrl])
+    await expect(picker).toBeVisible()
     await drop(page, resolve('docs/readme/weekend.telegram.json'))
     await expect(page.getByText('已保存 8 条消息。', { exact: true })).toBeVisible()
     await expect(guide).toHaveCount(0)

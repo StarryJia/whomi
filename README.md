@@ -66,7 +66,7 @@ Windows 安装包统一放在[发布页](https://github.com/StarryJia/whomi/rele
 3. **配置模型。** 在「设置 → 模型服务」添加可用的服务和文本模型。
 4. **开始探索。** 选几句原话向模型提问，或点「整理成记忆」生成文稿，在「记忆仓库」重读。
 
-聊天文件准备、虚构示例和详细操作统一放在[使用指南](docs/getting-started.md)。
+按平台准备聊天文件，请看[官网导入指引](https://whomi.fun/docs/import)。虚构聊天示例和导入后的操作见[使用指南](docs/getting-started.md)。
 
 ### 源码启动
 

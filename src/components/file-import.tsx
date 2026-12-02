@@ -7,8 +7,6 @@ import { useImportWorkflow } from '../data/use-import'
 import { ConversationChoices } from './import/import-candidates'
 import { ImportProgress } from './import/import-progress'
 import { ImportStateMark } from './import/import-artwork'
-import { ImportGuide } from './import/import-guide'
-import type { GuidePlatform } from './import/platform-guides'
 import { useExceptionNotice, useExceptionNoticeDismissed } from './ui/exception-notices'
 import './import/import.css'
 
@@ -48,10 +46,6 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
   const input = useRef<HTMLInputElement>(null)
   const choose = useRef<HTMLButtonElement>(null)
   const failureHeading = useRef<HTMLHeadingElement>(null)
-  const guideButton = useRef<HTMLButtonElement>(null)
-  const restoreGuideFocus = useRef(false)
-  const [readingGuide, setReadingGuide] = useState(false)
-  const [platform, setPlatform] = useState<GuidePlatform>('telegram')
   const dragDepth = useRef(0)
   const [dragging, setDragging] = useState(false)
   const [filename, setFilename] = useState('')
@@ -66,12 +60,8 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
   useExceptionNotice(previewError ? { key: 'import:preview', title: previewError } : null)
 
   useLayoutEffect(() => {
-    if (!showInitial || busy || readingGuide) return
-    if (restoreGuideFocus.current) {
-      restoreGuideFocus.current = false
-      guideButton.current?.focus()
-    } else choose.current?.focus()
-  }, [showInitial, busy, readingGuide])
+    if (showInitial && !busy) choose.current?.focus()
+  }, [showInitial, busy])
   useLayoutEffect(() => {
     if (noticeKey && !cancelling) failureHeading.current?.focus({ preventScroll: true })
   }, [noticeKey, cancelling])
@@ -116,11 +106,6 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
   const parse = snapshot?.status === 'awaiting_confirmation' || snapshot?.status === 'staging' || snapshot?.status === 'validating'
   const phaseTitle = scan ? '正在查找聊天记录' : prepare ? '正在准备'
     : snapshot?.status === 'validating' ? '正在校验' : '正在解析'
-
-  if (showInitial && readingGuide) return <ImportGuide platform={platform} onSelect={setPlatform} onBack={() => {
-    restoreGuideFocus.current = true
-    setReadingGuide(false)
-  }} />
 
   return <section className={clsx('file-import import-workspace', dragging && 'is-dragging')} aria-label="文件导入"
     onDragEnter={event => {
@@ -174,9 +159,10 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
           onClick={() => { void controller.choose('directory') }}>
           <FolderOpen size={17} aria-hidden="true" />选择文件夹
         </button>}
-        <button ref={guideButton} className="import-guide" type="button" disabled={busy || pickerOpen} onClick={() => setReadingGuide(true)}>
-          <BookOpen size={19} strokeWidth={1.7} aria-hidden="true" />操作指引
-        </button>
+        <a className="import-guide" href={busy || pickerOpen ? undefined : 'https://whomi.fun/docs/import'}
+          aria-disabled={busy || pickerOpen || undefined} target="_blank" rel="noopener noreferrer">
+          <BookOpen size={19} strokeWidth={1.7} aria-hidden="true" />导入指引
+        </a>
         {!api && <div className="import-picker-feedback">
           <p className="import-muted">请在桌面应用中导入；此处仅预览文件选择。</p>
           {filename && <p role="status"><span className="selected-filename">{filename}</span><span className="file-selection-note">已选择 · 尚未导入</span></p>}
