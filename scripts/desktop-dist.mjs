@@ -1,8 +1,8 @@
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { promoteInstaller } from './release-candidate.mjs'
 
 const root = resolve('.')
 const git = args => execFileSync('git', args, { cwd: root, encoding: 'utf8' }).trim()
@@ -27,22 +27,16 @@ try {
   run('git', ['init', '--quiet'])
   run('git', ['-c', 'protocol.file.allow=always', 'fetch', '--quiet', '--depth=1', root, commit])
   run('git', ['-c', 'core.longpaths=true', 'checkout', '--quiet', '--detach', 'FETCH_HEAD'])
-  run(process.execPath, [npmCli, 'ci', '--prefer-offline', '--no-audit', '--no-fund'])
+  const ignoreScripts = execFileSync(process.execPath, [npmCli, 'config', 'get', 'ignore-scripts'], {
+    cwd: stage, env: buildEnv, encoding: 'utf8',
+  }).trim()
+  if (ignoreScripts === 'true') throw Error('请启用 npm 安装脚本后重新制作安装包。')
+  run(process.execPath, [npmCli, 'ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'])
   run(process.execPath, [npmCli, 'run', 'desktop:build'])
   run(process.execPath, [join(stage, 'node_modules/electron-builder/cli.js'), '--win', 'nsis', '--x64',
     '--publish', 'never', '--config.directories.output=' + builderOutput])
   const { version } = JSON.parse(await readFile(join(stage, 'package.json'), 'utf8'))
-  const installer = 'Whomi Setup ' + version + '.exe'
-  // Builder diagnostics may contain local paths. Promote only distribution files.
-  const output = await mkdtemp(join(releaseDir, '.candidate-'))
-  for (const name of [installer, installer + '.blockmap']) {
-    await copyFile(join(builderOutput, name), join(output, name))
-  }
-  const digest = createHash('sha256').update(await readFile(join(output, installer))).digest('hex')
-  await writeFile(join(output, 'SHA256SUMS.txt'), digest + '  ' + installer + '\n')
-  const destination = join(releaseDir, 'Whomi-' + version + '-' + basename(output).slice('.candidate-'.length))
-  await rename(output, destination)
-  console.log(join(destination, installer))
+  console.log(await promoteInstaller(builderOutput, releaseDir, version))
 } finally {
   if (dirname(stage) === scratchRoot && basename(stage).startsWith('whomi-release-build-')) {
     await rm(stage, { recursive: true, force: true, maxRetries: 3 })

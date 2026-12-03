@@ -1,8 +1,28 @@
-param(
+﻿param(
   [string]$Version = (Get-Content (Join-Path $PSScriptRoot '..\package.json') -Raw | ConvertFrom-Json).version,
   [string]$InstallerPath
 )
 $ErrorActionPreference = 'Stop'
+$releaseDir = Join-Path $PSScriptRoot '..\release'
+if (-not $InstallerPath) {
+  $installerName = "Whomi Setup $Version.exe"
+  $candidates = @(
+    if (Test-Path -LiteralPath $releaseDir -PathType Container) {
+      $directories = @(Get-Item -LiteralPath $releaseDir) + @(Get-ChildItem -LiteralPath $releaseDir -Directory -Filter "Whomi-$Version-*")
+      foreach ($directory in $directories) {
+        $path = Join-Path $directory.FullName $installerName
+        if (Test-Path -LiteralPath $path -PathType Leaf) { $path }
+      }
+    }
+  )
+  if ($candidates.Count -eq 0) { throw '未找到安装包，请通过 -InstallerPath 指定文件。' }
+  if ($candidates.Count -gt 1) { throw '找到多个同版本安装包，请通过 -InstallerPath 指定要验收的文件。' }
+  $InstallerPath = $candidates[0]
+}
+if (-not (Test-Path -LiteralPath $InstallerPath -PathType Leaf)) { throw '请通过 -InstallerPath 指定安装包文件。' }
+$installer = Get-Item -LiteralPath $InstallerPath
+$installerPath = $installer.FullName
+
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 
 Add-Type @"
@@ -78,22 +98,20 @@ function Capture-Window($hwnd, $outputPath) {
   $bmp.Dispose()
 }
 
-if (-not $InstallerPath) {
-  $releaseDir = Join-Path $PSScriptRoot '..\release'
-  $installerName = "Whomi Setup $Version.exe"
-  $candidates = @(
-    Get-Item -LiteralPath (Join-Path $releaseDir $installerName) -ErrorAction SilentlyContinue
-    Get-ChildItem -LiteralPath $releaseDir -Directory -Filter "Whomi-$Version-*" | ForEach-Object {
-      Get-Item -LiteralPath (Join-Path $_.FullName $installerName) -ErrorAction SilentlyContinue
-    }
-  )
-  $InstallerPath = $candidates | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1 -ExpandProperty FullName
-  if (-not $InstallerPath) { throw '请通过 -InstallerPath 指定安装包。' }
+# 保持文件只读共享，直到启动已计算校验值的安装包。
+$installerStream = [System.IO.File]::OpenRead($installerPath)
+try {
+  $digest = (Get-FileHash -InputStream $installerStream -Algorithm SHA256).Hash.ToLowerInvariant()
+  $evidenceRoot = Join-Path $releaseDir "validation\$digest"
+  $attempt = Join-Path $evidenceRoot ([guid]::NewGuid().ToString('N'))
+  $evidenceDir = [System.IO.Directory]::CreateDirectory($attempt).FullName
+  [System.IO.File]::WriteAllText((Join-Path $evidenceDir 'SHA256SUMS.txt'), "$digest  $($installer.Name)`n")
+  Write-Host "验收记录目录 $evidenceDir"
+  Write-Host "Launching installer: $installerPath"
+  $proc = Start-Process -FilePath $installerPath -PassThru -WindowStyle Normal
+} finally {
+  $installerStream.Dispose()
 }
-$installerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
-Write-Host "Launching installer: $installerPath"
-
-$proc = Start-Process -FilePath $installerPath -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 3
 
 $foundHwnd = [IntPtr]::Zero
@@ -130,14 +148,13 @@ $enumProc = [WinUtils+EnumWindowsProc]{
 
 [WinUtils]::EnumWindows($enumProc, [IntPtr]::Zero) | Out-Null
 
-$evidenceDir = [System.IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\release\validation-$Version"))
-[System.IO.Directory]::CreateDirectory($evidenceDir) | Out-Null
 $dirScreenshotPath = Join-Path $evidenceDir "09-installer-directory-selection.png"
 
 if ($foundHwnd -ne [IntPtr]::Zero) {
   Write-Host "Found installer window: HWND=$foundHwnd"
 
   $nextBtnHwnd = [IntPtr]::Zero
+  $hasVisibleEdit = $false
   $childProc = [WinUtils+EnumWindowsProc]{
     param([IntPtr]$hWnd, [IntPtr]$lParam)
     $titleBuf = New-Object System.Text.StringBuilder 256
@@ -148,15 +165,16 @@ if ($foundHwnd -ne [IntPtr]::Zero) {
     [WinUtils]::GetClassName($hWnd, $classBuf, 256) | Out-Null
     $c = $classBuf.ToString()
 
-    # Match Next button (e.g. Next or >)
-    if ($t -match ">" -or $t -match "Next") {
+    if (-not [WinUtils]::IsWindowVisible($hWnd)) { return $true }
+    if ($c -eq 'Edit') { $script:hasVisibleEdit = $true }
+    if ($c -eq 'Button' -and ($t -replace '&', '') -match '^\s*(?:Next\b|下一步)') {
       $script:nextBtnHwnd = $hWnd
     }
     return $true
   }
   [WinUtils]::EnumChildWindows($foundHwnd, $childProc, [IntPtr]::Zero) | Out-Null
 
-  if ($nextBtnHwnd -ne [IntPtr]::Zero) {
+  if (-not $hasVisibleEdit -and $nextBtnHwnd -ne [IntPtr]::Zero) {
     Write-Host "Clicking Next button (HWND=$nextBtnHwnd) to advance to directory selection..."
     # BM_CLICK = 0x00F5
     [WinUtils]::SendMessage($nextBtnHwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
