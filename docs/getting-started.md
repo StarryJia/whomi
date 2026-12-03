@@ -1,5 +1,7 @@
 # Whomi 使用指南
 
+本页三张截图来自 Whomi 0.1.11，暂时保留，后续用新版实测截图替换并同步操作说明。
+
 ## 从安装包启动
 
 在 64 位 Windows 上使用[发布页](https://github.com/StarryJia/whomi/releases)提供的安装程序；暂无下载时请[从源码启动](../README.md#源码启动)。打开 Whomi 后，点侧栏「会话」旁的 **＋**。从 0.1.12 起，点「选择文件夹」下方的「导入指引」即可在系统默认浏览器打开[官网导入指引](https://whomi.fun/docs/import)。准备好聊天文件后，切回 Whomi 的导入页选择文件或文件夹。

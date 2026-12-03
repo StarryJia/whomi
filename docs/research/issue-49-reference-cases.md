@@ -1,6 +1,6 @@
 # 第 49 号工单 · 有外部参照的洞察用例
 
-**2026-11-26 的用途：** 继续维护后续研究材料清单。Personalysis 首轮接入验证复用仓库已有书店、聚会等合成材料；完整 PersonalityEvd 与 CaSiNo 留作另行确认的研究候选。本页两份短节选已移入[研究归档](archive/README.md)，停止作为活动人格评测样本。当前范围与验收见[接入方案](../designs/personalysis-integration-v1.md)。
+本页保留候选材料的出处与适用限制。两份短节选仅作历史导入示例，不作为正式人格评测样本；旧文件可在[整理前归档](https://github.com/StarryJia/whomi/tree/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/research/archive)追溯。 当前实现见[架构说明](../architecture.md)，授权与未结验收见 [004](../planning/ideas/004-conversation-insights.md)。
 
 2026-11-25，维护者将 PersonalityEvd 与 CaSiNo 选为当前主要参考，明确只作为初步设想，尚未确定正式评测方案或授权模型实验。[科研方向调研](issue-49-research-positioning.md)讨论两套材料能支撑的研究问题及限制。
 
@@ -42,8 +42,8 @@ CaSiNo 是已发表于 2021 年北美计算语言学协会会议的研究语料�
 
 | 文件 | 已有内容与状态 |
 | --- | --- |
-| [B 香菱学诗](archive/issue-49-fixtures/case-b.chatlab.json) | 程甲本第 48 回三条对白，包含求题求改与黛玉点评。现作为前轮的导入示例保留，缺乏适合本次目标的独立人物性格参照。 |
-| [C 露营物资谈判](archive/issue-49-fixtures/case-c.chatlab.json) | CaSiNo 论文表 1 后半段六轮中文意译，包含拒绝、调整与口头同意。现为互动理解的补充节选。研究问卷分数未放入输入。 |
+| [B 香菱学诗](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/research/archive/issue-49-fixtures/case-b.chatlab.json) | 程甲本第 48 回三条对白，包含求题求改与黛玉点评。现作为前轮的导入示例保留，缺乏适合本次目标的独立人物性格参照。 |
+| [C 露营物资谈判](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/research/archive/issue-49-fixtures/case-c.chatlab.json) | CaSiNo 论文表 1 后半段六轮中文意译，包含拒绝、调整与口头同意。现为互动理解的补充节选。研究问卷分数未放入输入。 |
 
 C 改编自 Kushal Chawla、Jaysa Ramirez、Rene Clever、Gale Lucas、Jonathan May 和 Jonathan Gratch 的 CaSiNo（2021）。本地版本经过节选、中文意译和匿名处理，省略表情与交易按钮。原语料采用知识共享署名 4.0 国际许可。B 引自古典小说对白。[原始仓库](https://github.com/kushalchawla/CaSiNo) · [许可](https://creativecommons.org/licenses/by/4.0/)
 

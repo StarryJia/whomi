@@ -6,7 +6,7 @@
     "version": "0.0.2"
   },
   "source": {
-    "path": "docs/designs/whomi-hongloumeng-demo-dialogues.md",
+    "path": "docs/fixtures/hongloumeng/conversations.md",
     "sha256": "17aaf0817a5a2b8214720ea40bfdfa5a48d4899bd06dc218f666171c91a58491"
   },
   "self": {

@@ -277,8 +277,7 @@ it('从 Chat Completions 工具断点向 Responses 实际重放相配的调用�
 }, 30000)
 
 it('重放真实样本第 27 次请求，将本轮容量留给五个回查目标', async () => {
-  const archive = 'docs/research/assets/pi-insights-issue-35'
-  const lines = (await readFile(join(archive, '4600/source.txt'), 'utf8')).trimEnd().split(/\r?\n/)
+  const lines = (await readFile('tests/fixtures/insights/long-conversation-source.txt', 'utf8')).trimEnd().split(/\r?\n/)
   const processor = createMessageProcessor(defaultProcessing, [])
   const sources = lines.slice(0, 4600).map(line => {
     const [id, at, sender, reply, text] = line.split('\t')

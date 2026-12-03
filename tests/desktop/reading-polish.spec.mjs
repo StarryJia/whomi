@@ -54,7 +54,7 @@ test('reading polish: fixed content, history, model identity, copy, retry and na
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-'))
   const evidence = info.outputPath('evidence')
   await mkdir(evidence, { recursive: true })
-  const fixture = await readFile(resolve('docs/designs/fixtures/conversation-reading-acceptance.md'), 'utf8')
+  const fixture = await readFile(resolve('tests/fixtures/reading/conversation-reading-acceptance.md'), 'utf8')
   const answer = normalizeNewlines(fixture.match(/```markdown\r?\n([\s\S]*?)\r?\n```/)[1])
   const partialPrefix = '  部分回答保留空白  \n第二行末尾也有空白   \n\n'
   const stopRetryAnswer = '停止轮重试完成。'

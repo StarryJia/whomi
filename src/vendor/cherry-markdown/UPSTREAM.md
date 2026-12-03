@@ -10,4 +10,4 @@ packages/ui/package.json 声明本界面包为 MIT，作者为 Cherry Studio；�
 
 固定依赖 streamdown 2.5.0。已核对上游 patches/streamdown@2.5.0.patch：动画插件修改 inline code 跳过及 AST 数组更新，高亮插件限制过期异步回调。Whomi 关闭动画并覆盖 code/pre，不使用高亮插件，故未应用这两处补丁；启用相关能力前必须重新核查。保留上游清理、URL 协议限制和标题编号逻辑；本地不自动加载模型给出的远程图片，也不开放文件链接协议。
 
-阅读场景、固定输入与测试见 docs/superpowers/plans/2026-10-31-conversation-reading-polish.md。复用不包含 Cherry 全局状态、模型请求、数学、图表、附件或代码高亮服务。
+固定阅读输入见 [阅读夹具](../../../tests/fixtures/reading/conversation-reading-acceptance.md)，完整交互回归见 [桌面阅读测试](../../../tests/desktop/reading-polish.spec.mjs)。复用不包含 Cherry 全局状态、模型请求、数学、图表、附件或代码高亮服务。

@@ -52,16 +52,16 @@ Whomi 已接入同一固定提交的 67 项公开预置服务商，按上游顺�
 - `npx playwright test tests/desktop/settings.spec.mjs --workers=1`：1 项通过，实际使用本机模拟模型服务验证连接检测失败/重试、发送副本、配置重启持久化和存储目录迁移。
 - `npx playwright test tests/desktop/cherry-settings.spec.mjs --workers=1`：1 项通过，覆盖真实鼠标右键与备注、搜索、连接自动保存、目录网络失败重试、增删、容量预设保存、新建取消、窄窗口和焦点恢复。
 
-已人工查看以下真实 Electron 截图，数据为隔离合成记录，不是真实聊天或真实服务商密钥：
+已人工查看以下真实 Electron 截图，数据为隔离合成记录，不是真实聊天或真实服务商密钥。历史截图仅保存在本机 `release/cherry-settings-20261031/`，不随仓库分发：
 
 | 状态 | 本地证据 |
 |---|---|
-| 服务商右键编辑、备注、删除 | [01-provider-context-menu.png](../../release/cherry-settings-20261031/01-provider-context-menu.png) |
-| 模型目录请求失败与重试 | [02-sync-failed-retry.png](../../release/cherry-settings-20261031/02-sync-failed-retry.png) |
-| 已添加、目录缺失、长模型名与增删 | [03-sync-added-models.png](../../release/cherry-settings-20261031/03-sync-added-models.png) |
-| 三组容量预设与自动保存后的真实值 | [04-model-editor-presets.png](../../release/cherry-settings-20261031/04-model-editor-presets.png) |
-| 360px 窄窗口中的编辑面板 | [05-narrow-model-editor.png](../../release/cherry-settings-20261031/05-narrow-model-editor.png) |
-| 960 × 720 桌面模型列表 | [06-models-minimum-desktop.png](../../release/cherry-settings-20261031/06-models-minimum-desktop.png) |
+| 服务商右键编辑、备注、删除 | `01-provider-context-menu.png` |
+| 模型目录请求失败与重试 | `02-sync-failed-retry.png` |
+| 已添加、目录缺失、长模型名与增删 | `03-sync-added-models.png` |
+| 三组容量预设与自动保存后的真实值 | `04-model-editor-presets.png` |
+| 360px 窄窗口中的编辑面板 | `05-narrow-model-editor.png` |
+| 960 × 720 桌面模型列表 | `06-models-minimum-desktop.png` |
 
 截图核对的是所迁入源码的布局、窗口尺寸和真实操作，不代表已与 Cherry 所有上游功能逐项相同。未调用付费云模型、未注入真实磁盘故障；保存失败和部分保存用可控客户端及隔离数据库回归验证。全仓最终测试由主执行者在各问题域合并后统一记录。
 

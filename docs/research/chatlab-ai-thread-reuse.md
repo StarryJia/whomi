@@ -41,4 +41,4 @@
 - `tests/backend/ai-repository.test.ts`：独立历史和断点、不同会话隔离、重启恢复、旧编号及用量保留、首条标题与长 Unicode 文本、兼容打开的并发去重、全部线程删除。
 - `src/data/conversation-ai-client.test.ts`：指定线程恢复与发送、跨会话线程拒绝、流式事件隔离、停止观察不停止回答。
 - 首轮定向验证：数据库及仓库二十六项、适配器九项通过；新增删除回归用例也在后续完整后台运行中通过。
-- 桌面脚本 `tests/desktop/ai.spec.mjs` 已通过实际 Pi 请求、本机合成模型服务、创建两条对话、切换草稿与重启恢复。截图保存在 `release/conversation-threads-20261031/`。测试使用隔离数据库与合成内容，未读取用户真实对话或密钥，也未调用公网模型。完整验收见[会话与模型交互补正](../designs/whomi-conversation-model-refinements.md)。
+- 桌面脚本 `tests/desktop/ai.spec.mjs` 已通过实际 Pi 请求、本机合成模型服务、创建两条对话、切换草稿与重启恢复。截图保存在 `release/conversation-threads-20261031/`。测试使用隔离数据库与合成内容，未读取用户真实对话或密钥，也未调用公网模型。完整验收见[会话与模型交互补正](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/designs/whomi-conversation-model-refinements.md)。

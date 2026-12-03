@@ -1,10 +1,8 @@
-# Preserve the exact bytes used by the archived experiment manifests.
-docs/research/assets/conversation-insights-memory-preservation-20261115/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
-docs/research/assets/conversation-insights-bounded-memory-20261116/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
-docs/research/assets/conversation-insights-source-order-20261116/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
-docs/research/assets/conversation-insights-paired-capacity-20261116/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
+# Preserve retained failure evidence without newline conversion.
+docs/research/assets/conversation-insights-bounded-memory-20261116/validation/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
+docs/research/assets/conversation-insights-paired-capacity-20261116/validation/** -text whitespace=trailing-space,space-before-tab,cr-at-eol
 
 # The Hongloumeng generator verifies the source and output bytes.
-docs/designs/whomi-hongloumeng-demo-dialogues.md text eol=lf
+docs/fixtures/hongloumeng/conversations.md text eol=lf
 docs/fixtures/hongloumeng/conversations/*.json text eol=lf
 docs/fixtures/hongloumeng/manifest.json text eol=lf
