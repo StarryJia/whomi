@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t finding overlap|valid-source overlap|overlapping valid evidence|shared visible source
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (58 tests | 4 failed | 53 skipped) 33ms
    × a valid-source overlap in a reading finding receives one repair and then resolves the same candidate 15ms

@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t larger checked finding
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (64 tests | 1 failed | 62 skipped) 26ms
    × writing recompresses facts after a larger checked finding without repeating checking (resume at writing: false) 17ms

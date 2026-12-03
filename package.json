@@ -1,7 +1,7 @@
 {
   "name": "whomi",
   "private": true,
-  "version": "0.1.11",
+  "version": "0.1.12",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-virtua-resize.mjs",
@@ -13,7 +13,7 @@
     "desktop:dev": "electron-vite dev",
     "desktop:build": "electron-vite build",
     "desktop:pack": "npm run desktop:build && electron-builder --dir --win --x64",
-    "desktop:dist": "npm run desktop:build && electron-builder --win --x64",
+    "desktop:dist": "node scripts/desktop-dist.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json",
     "test:backend": "vitest run --config vitest.backend.config.ts",
     "test:desktop": "node scripts/desktop-smoke.mjs",

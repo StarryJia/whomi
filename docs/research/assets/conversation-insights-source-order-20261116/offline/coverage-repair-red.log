@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (80 tests | 4 failed | 71 skipped) 47ms
    × compaction rejects a response that omits a fact 23ms

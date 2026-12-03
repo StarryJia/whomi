@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-quote-reuse.test.ts (15 tests | 7 failed) 35ms
    × reading reuses a continuous visible excerpt from the same candidate: 甲段已经核实 15ms

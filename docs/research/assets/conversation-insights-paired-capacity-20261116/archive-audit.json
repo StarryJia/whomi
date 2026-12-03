@@ -237,11 +237,11 @@
     }
   ],
   "postTrialOfflineEvidenceIncluded": true,
-  "allOriginalCopiesByteIdentical": true,
+  "allOriginalCopiesByteIdentical": false,
   "originalFilesUnchanged": true,
   "sensitivePatternMatches": 0,
   "copiedFiles": 334,
-  "copiedBytes": 5123692,
+  "copiedBytes": 5122810,
   "excluded": [
     "Full source.tar",
     "Whole baseline source tree",
@@ -1335,8 +1335,8 @@
     {
       "source": "release/conversation-insights-20261115/paired-capacity-frozen/baseline/baseline-entry.ts",
       "file": "implementations/paired-capacity-frozen/baseline/baseline-entry.ts",
-      "bytes": 378,
-      "sha256": "c2075e1188063fbc80f01ba0c7410fdcf1ddf5549fee9480e8ed2781ffb23f42"
+      "bytes": 184,
+      "sha256": "e2a2591944855bf8574bd6fc19c9810341a3411482f0431c349c780fc2936dee"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-frozen/baseline/baseline.mjs",
@@ -1557,26 +1557,26 @@
     {
       "source": "release/conversation-insights-20261115/paired-capacity-frozen/current/source/tests/quality/insight-quality.ts",
       "file": "implementations/paired-capacity-frozen/current/source/tests/quality/insight-quality.ts",
-      "bytes": 40406,
-      "sha256": "a96f2b218a84eeb2fff5cc58da671d60808cb79c8b875bf417d26cc003a87556"
+      "bytes": 40357,
+      "sha256": "2ab6d29edcf364f5ee6ff6b5862ff8c290ff6149e66131d8496558ceb6863b48"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-frozen/implementation.json",
       "file": "implementations/paired-capacity-frozen/implementation.json",
       "bytes": 5749,
-      "sha256": "b70ec825443cdb823a9a48375bdec2101a35d415883345b54e35d27a971655a4"
+      "sha256": "51fd0a594f2c9a81a7c647eeb4526d33c5f68392dd5f603e4abd6ed46bbb85b0"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-frozen/preregistration.md",
       "file": "implementations/paired-capacity-frozen/preregistration.md",
-      "bytes": 5933,
-      "sha256": "f43ad5b9b450d99f263f32c0f110f3e84958acd80b86803fe7f2ab002726d06d"
+      "bytes": 5938,
+      "sha256": "c88db7c313499a6e659c73dafcfaa54185588fac8f20a5d55376a817fd7c6251"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-frozen/baseline/baseline-entry.ts",
       "file": "implementations/paired-capacity-v2-frozen/baseline/baseline-entry.ts",
-      "bytes": 378,
-      "sha256": "c2075e1188063fbc80f01ba0c7410fdcf1ddf5549fee9480e8ed2781ffb23f42"
+      "bytes": 184,
+      "sha256": "e2a2591944855bf8574bd6fc19c9810341a3411482f0431c349c780fc2936dee"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-frozen/baseline/baseline.mjs",
@@ -1803,20 +1803,20 @@
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-frozen/current/source/tests/quality/insight-quality.ts",
       "file": "implementations/paired-capacity-v2-frozen/current/source/tests/quality/insight-quality.ts",
-      "bytes": 40406,
-      "sha256": "a96f2b218a84eeb2fff5cc58da671d60808cb79c8b875bf417d26cc003a87556"
+      "bytes": 40357,
+      "sha256": "2ab6d29edcf364f5ee6ff6b5862ff8c290ff6149e66131d8496558ceb6863b48"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-frozen/implementation.json",
       "file": "implementations/paired-capacity-v2-frozen/implementation.json",
       "bytes": 5962,
-      "sha256": "0ba68e013bd5fc00e05eed7567ddffa53b9960b8e067bd079d350bd6361c403a"
+      "sha256": "41fa79827388bf5a44ad39741047236eb76dfd40bfbd363e5fbe1abb3d55c109"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-frozen/preregistration.md",
       "file": "implementations/paired-capacity-v2-frozen/preregistration.md",
-      "bytes": 7644,
-      "sha256": "d0f8ac4f59d04eb7bbea068723aadaea812579fe785dabea389c251c3007e6dd"
+      "bytes": 7649,
+      "sha256": "f3708d130b25f88c3abd7bf0316e98ced9a11dc85e00d703266354b37787b5e9"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-audit.mjs",
@@ -1881,26 +1881,26 @@
     {
       "source": "release/conversation-insights-20261115/memory-retest/mixed-kind-red.log",
       "file": "offline/mixed-kind-red.log",
-      "bytes": 3571,
-      "sha256": "8b02c2a776b29891ba104b8680d08bd1a8c4f158d0d5c3bc18199b4e22ba2aa6"
+      "bytes": 3556,
+      "sha256": "19c0eaa089b3d4565907129253f13c299b2170e1a2e06965a5077e91e132e502"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/mixed-kind-coordination-red.log",
       "file": "offline/mixed-kind-coordination-red.log",
-      "bytes": 2667,
-      "sha256": "0a75a5ba9ae46db47d8e35e5f7b184e870243727abd437f8b9825aea5503bcfa"
+      "bytes": 2652,
+      "sha256": "1f356f2cb12a23e5e6f757f1523513adfaf0ce3bbf5a9f59fe607635650dc228"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/mixed-kind-green.log",
       "file": "offline/mixed-kind-green.log",
-      "bytes": 1432,
-      "sha256": "9eef2e2e088ea07d4d3140660b4ca1e9606e75173fb470299b0968abd61a7044"
+      "bytes": 1417,
+      "sha256": "d17e77ab602c204528e2077e0c79654288f0fbc91ac16da038e54feb1b83d8d6"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/mixed-kind-green-final.log",
       "file": "offline/mixed-kind-green-final.log",
-      "bytes": 198,
-      "sha256": "1d9e5ef8fe4deac3b34645f99f07e43dc6050f7ac07eaa52922656149c147f6e"
+      "bytes": 183,
+      "sha256": "5c7eadad53dabf1c8a85ee124fd1e580ec6e9cc3a882106eb758a1f46475bec9"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/mixed-kind-replay.json",
@@ -1917,20 +1917,20 @@
     {
       "source": "release/conversation-insights-20261115/memory-retest/net-progress-red.log",
       "file": "offline/net-progress-red.log",
-      "bytes": 2682,
-      "sha256": "41493ae91507a3667e15b3eed1362b6b060a613d462d260c8f28aa4beae269c6"
+      "bytes": 2667,
+      "sha256": "34f68342378bfaf22cdc123895917aded12e1cee9dc5de8d77875ce5de45e53f"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/net-progress-green-verified.log",
       "file": "offline/net-progress-green-verified.log",
-      "bytes": 198,
-      "sha256": "018cc5e418f3a2d9178508f4c7e03ab89ddda8414e0f442aa160ca812857f97f"
+      "bytes": 183,
+      "sha256": "195c7712f2b94b2975fad75e98ba129b7f2f6d46e48bd07b25e80547585fd072"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/net-progress-green-final.log",
       "file": "offline/net-progress-green-final.log",
-      "bytes": 1463,
-      "sha256": "524d9c1517f4581a664c60459f976c8840d48233abf2f28a23882e437c758265"
+      "bytes": 1448,
+      "sha256": "9258211defe92b3869ddea9c9fbf6cf6cce46f6250e34d3f8e7eae4e83269e61"
     },
     {
       "source": "release/conversation-insights-20261115/memory-retest/net-progress-replay.json",
@@ -1995,8 +1995,8 @@
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-backend-final.log",
       "file": "validation/paired-capacity-v2-backend-final.log",
-      "bytes": 3136,
-      "sha256": "291a324bd43af0426c216613781be3ecd565ef609a04ee28048953e89be81d46"
+      "bytes": 3121,
+      "sha256": "1d0f2a181b5e9586e88e69d1dd464f2083fc44fae307d31df9fab8805a021be5"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-v2-tool-tests-final.log",
@@ -2025,8 +2025,8 @@
     {
       "source": "release/conversation-insights-20261115/memory-frontend.log",
       "file": "validation/memory-frontend.log",
-      "bytes": 563,
-      "sha256": "cd141b64b15d076ad303c50ca1fadae6da950769adbfae9d169a9f58bf318c84"
+      "bytes": 548,
+      "sha256": "ca07bb973e9b17d812336c15daf731737f5f34cb3fd7b7068438af099e7f4450"
     },
     {
       "source": "release/conversation-insights-20261115/paired-blind-shared-workload-mapping.json",
@@ -2121,8 +2121,8 @@
     {
       "source": "release/conversation-insights-20261115/post-trial-compatibility/evidence/quote-reuse-red-verified.log",
       "file": "post-trial-compatibility/evidence/quote-reuse-red-verified.log",
-      "bytes": 7552,
-      "sha256": "9e7f4de69b17e198b9671109f2fcd87d8d0744d66f18e6ab995ae004545df71f"
+      "bytes": 7537,
+      "sha256": "ad4823b8df03a393ede16c1b1ea5d57efef83aeb7548fb4dbfd651663d911787"
     },
     {
       "source": "release/conversation-insights-20261115/post-trial-compatibility/evidence/quote-reuse-replay.mjs",
@@ -2133,14 +2133,14 @@
     {
       "source": "release/conversation-insights-20261115/post-trial-compatibility/evidence/quote-visible-scope-green.log",
       "file": "post-trial-compatibility/evidence/quote-visible-scope-green.log",
-      "bytes": 200,
-      "sha256": "62aa369462aa9f4f7b03d00f838161e2e4db1400abb3663a97314d16343b7681"
+      "bytes": 185,
+      "sha256": "b6eac0bb05c52c5ab8e6c52a671087d284c3b9a34d36ce2f1bf09c15a5358f8b"
     },
     {
       "source": "release/conversation-insights-20261115/post-trial-compatibility/evidence/quote-visible-scope-red.log",
       "file": "post-trial-compatibility/evidence/quote-visible-scope-red.log",
-      "bytes": 1631,
-      "sha256": "edb979c974a1368cfe6574bfdf56c7e4b5cf1fa9f31c6c493a2f95bb8c0f737e"
+      "bytes": 1616,
+      "sha256": "81d23ee12a20f44bf7b834d854473042ff08b5e863a5a33eab3b8c2ba4e969bd"
     },
     {
       "source": "release/conversation-insights-20261115/post-trial-compatibility/evidence/quote-visible-scope-replay.json",
@@ -2158,7 +2158,7 @@
       "source": "release/conversation-insights-20261115/post-trial-compatibility/manifest.json",
       "file": "post-trial-compatibility/manifest.json",
       "bytes": 3340,
-      "sha256": "ff4390a1ff7fd1c9cf8eb15900e203ee657b4261dd9d06abf96c81c8225262cc"
+      "sha256": "10d23c7dfe8152a352eaa7649ad9593881cdcd0503629690bd61c8a02b46c72a"
     },
     {
       "source": "release/conversation-insights-20261115/post-trial-compatibility/README.md",
@@ -2205,8 +2205,8 @@
     {
       "source": "release/conversation-insights-20261115/post-trial-backend-final.log",
       "file": "validation/post-trial-backend-final.log",
-      "bytes": 4341,
-      "sha256": "67262166da003053f082b7f7f367c4d201150e1a2f79fd4567afcc858c9c2381"
+      "bytes": 4326,
+      "sha256": "afebaafc02e525937ffb560c81bc685d71183a6daed4f8709a28b2ffb7ceba91"
     },
     {
       "source": "release/conversation-insights-20261115/post-trial-build-final.log",
@@ -2241,14 +2241,14 @@
     {
       "source": "release/conversation-insights-20261115/post-trial-desktop-diagnostic.log",
       "file": "validation/post-trial-desktop-diagnostic.log",
-      "bytes": 3859,
-      "sha256": "270fa671ca1d668a3c11d031c0e7b388e3953ee35bb0cf0e4909a90403115d15"
+      "bytes": 3813,
+      "sha256": "8e1b3583a5385f5ee8e71067a09463768870a7d5889c6cd971345ee8769b23db"
     },
     {
       "source": "release/conversation-insights-20261115/memory-desktop-baseline-debug.log",
       "file": "validation/memory-desktop-baseline-debug.log",
-      "bytes": 5697,
-      "sha256": "75c12fe989bc5c533c9dcde4f7b3bde3ddaf906481f3ebd71223fd04da1e2caa"
+      "bytes": 5532,
+      "sha256": "54d6f74812d3c57d45dd251b6e3f056f5579c379817d9c344d643f9c75167813"
     },
     {
       "source": "release/conversation-insights-20261115/paired-capacity-archive-finalize.mjs",
@@ -2259,7 +2259,7 @@
   ],
   "postTrial": {
     "manifest": "post-trial-compatibility/manifest.json",
-    "manifestSha256": "ff4390a1ff7fd1c9cf8eb15900e203ee657b4261dd9d06abf96c81c8225262cc",
+    "manifestSha256": "10d23c7dfe8152a352eaa7649ad9593881cdcd0503629690bd61c8a02b46c72a",
     "realModelCallsAdded": 0,
     "trialsRecovered": 0,
     "targetedTestsPassed": 104,
@@ -2274,5 +2274,10 @@
       "validation/post-trial-desktop-diagnostic.log",
       "validation/memory-desktop-baseline-debug.log"
     ]
+  },
+  "publication": {
+    "redactedFiles": 24,
+    "byteIdenticalAtOriginalArchiveCreation": true,
+    "note": "公开副本已移除本机路径、服务商显示名或私人费用授权，并更新相关校验清单。文件大小和 SHA-256 对应公开副本。实验结果来自原始运行。"
   }
 }

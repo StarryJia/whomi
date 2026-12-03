@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t compression sends only|nearly verbatim|shorter navigation
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (62 tests | 3 failed | 59 skipped) 32ms
    × compression sends only fact entry identities and text while inheriting sources locally for writing 17ms

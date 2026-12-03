@@ -14,9 +14,9 @@
 
 技能位置：
 
-- [impeccable SKILL.md](D:/CodexData/skills/impeccable/SKILL.md)
-- [ui-ux-pro-max SKILL.md](D:/CodexData/skills/ui-ux-pro-max/SKILL.md)
-- [design-review SKILL.md](D:/CodexData/skills/gstack-design-review/SKILL.md)
+- impeccable SKILL.md
+- ui-ux-pro-max SKILL.md
+- design-review SKILL.md
 
 ## 执行顺序
 

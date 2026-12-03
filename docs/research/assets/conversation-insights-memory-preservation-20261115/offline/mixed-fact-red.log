@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t separate an unknown
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (59 tests | 1 failed | 58 skipped) 18ms
    × compaction can separate an unknown from a mixed fact while retaining its known part and source 16ms

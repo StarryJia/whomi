@@ -70,8 +70,8 @@
   "oldAuditQualification": "audit.json 的 referenceIdsAndRevisions=passed 仅表示遍历未发现错误；本轮不存在报告，不能将该字段解读为报告引用验收通过。",
   "archive": {
     "copiedFiles": 89,
-    "copiedBytes": 1058029,
-    "everyCopyByteIdentical": true,
+    "copiedBytes": 1057880,
+    "everyCopyByteIdentical": false,
     "sensitivePatternMatches": 0,
     "excluded": [
       "runtime directories",
@@ -103,7 +103,7 @@
       {
         "file": "implementation-after-finding.json",
         "bytes": 1962,
-        "sha256": "edeeb3d1da5bfe662ff5e1dc3ae14e2c26bdaf028c473e6e543bd03c2a5a0c00"
+        "sha256": "9ad4e65a68bc4ed31c78afbfe932d3a2fefa70178b7c66273a572a9fcdbca59c"
       },
       {
         "file": "implementation-after-finding.patch",
@@ -113,7 +113,7 @@
       {
         "file": "implementation-after-repeat.json",
         "bytes": 1903,
-        "sha256": "06f8788a3f5159e6a910e24e663769e8d4c3ada242264a44a4ac010cd05f0f35"
+        "sha256": "0e1a15f1c4119f1d3cc1dd2a2436d3d58e6a63f3710d0196bb6994c8fb068be2"
       },
       {
         "file": "implementation-after-repeat.patch",
@@ -123,7 +123,7 @@
       {
         "file": "implementation.json",
         "bytes": 1871,
-        "sha256": "8eb2606b99d078e5d4cd0d1e540650007941d31e3ee870c3d9972c66bfab89f3"
+        "sha256": "534eabf442628fd9523db534b5c73ca3ce5445b4ddd123ee7f311fadeac5b065"
       },
       {
         "file": "implementation.patch",
@@ -132,8 +132,8 @@
       },
       {
         "file": "preregistration.md",
-        "bytes": 6388,
-        "sha256": "427072eef845a6759a445d5f301174a16c811a58805fcd88e6997f7c7482bc0c"
+        "bytes": 6329,
+        "sha256": "d2ec0efc63434e6252088ea4bbc36e7d62999782e066c95f5586a06703a151ee"
       },
       {
         "file": "shared-workload-reading/attempts.jsonl",
@@ -467,13 +467,13 @@
       },
       {
         "file": "offline/mixed-fact-red.log",
-        "bytes": 1468,
-        "sha256": "5b50b19e5f75e691b2f6622a20e6a9742dd610543e421880e530b1bd89ddd08b"
+        "bytes": 1453,
+        "sha256": "4836a38059fe6703b082227b0b11038dd7652faf24abfae89b65a8f1ae740535"
       },
       {
         "file": "offline/mixed-fact-green.log",
-        "bytes": 365,
-        "sha256": "4af8a5d877676ddfc05ecf5c245b9d9639c78e345c3d3d88ddbc95a86b69305f"
+        "bytes": 350,
+        "sha256": "ca394eab650df5c6534b6ba88f8d7042f370470155acd98c51f4937f14bcf34f"
       },
       {
         "file": "offline/mixed-fact-typecheck.log",
@@ -492,13 +492,13 @@
       },
       {
         "file": "offline/reading-repeat-red.log",
-        "bytes": 3099,
-        "sha256": "e77d0afdd0fe34df20d32c4eaacb71ae06017d9f53557012762d3829d0083417"
+        "bytes": 3084,
+        "sha256": "8d3dcba9a965713f0ca0fd9f8f572cea2ee1b3dd04d8619934b9e3e7b66d14a2"
       },
       {
         "file": "offline/reading-repeat-green.log",
-        "bytes": 365,
-        "sha256": "9064ac41d9aef5af9a01e52b2a23bdcce9ffef8c2d71103a1f27c4be92cfc074"
+        "bytes": 350,
+        "sha256": "b6dbb2ca0ae33f38baff932ebe74b3339a002d8a179754dd84327177bdecdfbd"
       },
       {
         "file": "offline/reading-repeat-typecheck.log",
@@ -507,13 +507,13 @@
       },
       {
         "file": "offline/finding-overlap-red.log",
-        "bytes": 4714,
-        "sha256": "339051b8b8b2b5e97865d7f0a08da83e53e0bd8ce425afb5ac58a883e3ba1493"
+        "bytes": 4699,
+        "sha256": "27be28e174c0e65ef9da8480cc9a649d7f8d7a7bf911be9ae884a8d249859b37"
       },
       {
         "file": "offline/finding-overlap-green.log",
-        "bytes": 365,
-        "sha256": "a02d18e7c954bbd6aede3154f5cb52c158419ee752744267f021cb8544466ae4"
+        "bytes": 350,
+        "sha256": "ad3008efabebad6989010f85c26211f39270cad929b2f910502411a395a9291e"
       },
       {
         "file": "offline/finding-overlap-typecheck.log",
@@ -526,5 +526,10 @@
         "sha256": "42fabd560dd8f02f88836335576aba13527816bec0c8d25471da40054141d4c4"
       }
     ]
+  },
+  "publication": {
+    "redactedFiles": 10,
+    "byteIdenticalAtOriginalArchiveCreation": true,
+    "note": "公开副本已移除本机路径、服务商显示名或私人费用授权，并更新相关校验清单。文件大小和 SHA-256 对应公开副本。实验结果来自原始运行。"
   }
 }

@@ -62,7 +62,7 @@ Whomi 的产品定位是本地优先的桌面软件。Electron 主进程管理�
 
 本轮已确认采用 React、TypeScript 和 Vite，按需复用 shadcn/ui 的侧栏、按钮与提示等组件，首期本地运行。React 负责页面组织，TypeScript 提供类型检查，Vite 提供开发与构建工具。
 
-比较过整体改造 ChatLab、整体改造 Cherry Studio、复用界面组件三条路径。用户选择组件复用，避免仅为首页引入聊天导入、模型连接和桌面运行环境；后续导入能力仍按功能基线独立评估。
+首页按需复用界面组件，聊天导入另行选型。三个候选方案和取舍见[首页实现约定](docs/designs/whomi-home-implementation.md#已确认方案)。
 
 能力依据为 [shadcn/ui 侧栏文档](https://ui.shadcn.com/docs/components/base/sidebar)和[官方 Vite 安装说明](https://ui.shadcn.com/docs/installation/vite)。用户已要求使用 GSAP 技能完成开场；当前使用 `gsap` 3.15.0 与 `@gsap/react` 2.1.2，通过时间轴、位置更新和 React 生命周期清理组织动画。放大镜与小脸由原图逐像素提取；素材工具不增加页面运行依赖。最新版本与此前版本的验证分别记录在动效约定中。
 
@@ -116,7 +116,7 @@ Whomi 是本地优先的对话观察与自我理解工具。2026-11-25，维护�
 
 保留已确认的原始图形标识 `assets/branding/whomi-symbol.png` 和文字标识 `assets/branding/whomi-wordmark.png`，保持比例，不重新描摹。全局设计约束见 [DESIGN.md](DESIGN.md)。
 
-用户已选择 A 经典分栏作为首页方向，并指定顶部右侧独立收起按钮。收起态 Logo 悬停替换借鉴 ChatLab，键盘聚焦提供相同图标反馈；展开态品牌返回 Hello 并保持展开属于 Whomi 的用户要求。开场全程使用原图分离的放大镜与小脸图片，保留各自的轮廓、颜色和在原画布中的位置，不重新绘制镜圈；在 2.2 秒同时停稳时两层直接组成 Logo，不切换第三张完整图片。原始品牌文件保持不变，静态品牌与侧栏历史见[首页实现约定](docs/designs/whomi-home-implementation.md)。
+用户已选择 A 经典分栏作为首页方向，并指定顶部右侧独立收起按钮。侧栏收起后，悬停或键盘聚焦品牌图标会显示展开按钮。侧栏展开时点击品牌会返回 Hello 并保持展开。开场全程使用原图分离的放大镜与小脸图片，保留各自的轮廓、颜色和在原画布中的位置，不重新绘制镜圈；在 2.2 秒同时停稳时两层直接组成 Logo，不切换第三张完整图片。原始品牌文件保持不变，静态品牌与侧栏历史见[首页实现约定](docs/designs/whomi-home-implementation.md)。
 
 ## Evidence on Hand
 

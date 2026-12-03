@@ -26,7 +26,7 @@
   },
   "files": [
     {
-      "path": "conversations/lindaiyu.chatlab.json",
+      "path": "conversations/lindaiyu.json",
       "sha256": "55ec6d041162dddc7763a63ab8e7d22d5f283cf4804fbe469259cd2e8b6cfb8b",
       "peer": {
         "name": "林黛玉",
@@ -1300,7 +1300,7 @@
       ]
     },
     {
-      "path": "conversations/xuebaochai.chatlab.json",
+      "path": "conversations/xuebaochai.json",
       "sha256": "117825b0d01cf7b2318a3e4865a793d1da5bcbe54edb7af4daed8c72aa6fcf55",
       "peer": {
         "name": "薛宝钗",
@@ -2324,7 +2324,7 @@
       ]
     },
     {
-      "path": "conversations/xiren.chatlab.json",
+      "path": "conversations/xiren.json",
       "sha256": "4c01d77a4e2bb7cb8746addd1209838b4a00e63ba91a5fcfdd6aaeb6fd6e8802",
       "peer": {
         "name": "袭人",

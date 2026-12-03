@@ -58,7 +58,7 @@
     }
   },
   "errors": [],
-  "rendererUrl": "file:///D:/CodexData/worktrees/cherry-chat-migration/whomi/out/renderer/index.html",
+  "rendererUrl": "file:///[workspace]/out/renderer/index.html",
   "hidden": true,
   "restoredRounds": 200,
   "syntheticModelRequest": {

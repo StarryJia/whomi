@@ -75,7 +75,7 @@ Windows 安装版把错误日志写入 `Whomi.exe` 同级的 `logs`。例如安�
 
 测试使用系统临时目录、虚构会话及本地兼容模型服务，没有读取真实会话或调用付费云模型。界面覆盖正常完成、未保存取消、连接失败重试、规则保存失败回滚、迁移拒绝与恢复、重启继续对话，以及 960 × 720 和 360 × 800 窄窗。
 
-关键截图保存在 `release/settings-acceptance-20261030/`，归档版本：[空状态](assets/settings/implementation/01-model-empty.png)、[模型检测](assets/settings/implementation/02-provider-models.png)、[960 像素消息处理](assets/settings/implementation/04-narrow-processing.png)、[360 像素模型配置](assets/settings/implementation/09-narrow-model.png)、[迁移确认](assets/settings/implementation/05-storage-confirm.png)、[迁移完成](assets/settings/implementation/06-storage-completed.png)。截图均已实际查看，包含局部滚动宽度检查。独立审查修复了历史文本脱敏旁路、发送者名称脱敏遗漏、跨会话选模记忆、迁移重试授权与恢复状态、连接测试停止等问题。
+关键截图保存在 `release/settings-acceptance-20261030/`，归档版本：[空状态](assets/settings/implementation/01-model-empty.png)、[模型检测](assets/settings/implementation/02-provider-models.png)、[960 像素消息处理](assets/settings/implementation/04-narrow-processing.png)、[360 像素模型配置](assets/settings/implementation/09-narrow-model.png)。截图均已实际查看，包含局部滚动宽度检查。独立审查修复了历史文本脱敏旁路、发送者名称脱敏遗漏、跨会话选模记忆、迁移重试授权与恢复状态、连接测试停止等问题。
 
 验收期间发现快速关闭窗口会取消尚未完成的页面加载，启动错误处理曾误报为无法打开本地数据。现已区分正常关闭与真正启动失败，隔离测试失败只记录到测试输出。对故障测试库只读执行完整性检查，结果正常。
 

@@ -53,7 +53,7 @@
     },
     {
       "file": "tests/quality/insight-quality.ts",
-      "sha256": "cdfc3fa3d6de52b34c7e55fef06d58cde628a5506185d9b2e0b2e67d81dd1fef"
+      "sha256": "ce199041f76725fe89b091abc0edde6841647553945eced55c1656aad87413a3"
     },
     {
       "file": "tests/quality/insight-long-comparison-material.mjs",

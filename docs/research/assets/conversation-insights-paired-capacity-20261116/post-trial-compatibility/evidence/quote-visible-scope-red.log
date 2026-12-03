@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-quote-reuse.test.ts (15 tests | 1 failed | 13 skipped) 18ms
    × an update can reuse verified evidence from another currently visible candidate 9ms

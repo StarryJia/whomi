@@ -1,8 +1,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="110" height="28" viewBox="0 0 110 28" role="img" aria-labelledby="title">
-  <title id="title">Version v0.1.11</title>
+  <title id="title">源码版本 0.1.12</title>
   <rect x="0.5" y="0.5" width="109" height="27" rx="7" fill="#fff3e9" stroke="#f1dccb"/>
   <g font-family="Segoe UI, -apple-system, Microsoft YaHei, sans-serif" font-size="12">
-    <text x="12" y="18.5" fill="#806047">Version</text>
-    <text x="65" y="18.5" fill="#764d2c" font-weight="600">v0.1.11</text>
+    <text x="12" y="18.5" fill="#806047">源码</text>
+    <text x="56" y="18.5" fill="#764d2c" font-weight="600">v0.1.12</text>
   </g>
 </svg>

@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (85 tests | 1 failed) 343ms
    × same-source facts and unknowns share a small compression window and remain reconciled after writing resumes 22ms

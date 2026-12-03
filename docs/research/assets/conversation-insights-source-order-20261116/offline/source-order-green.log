@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (74 tests | 4 failed) 177ms
    × a real 546-character compression remains valid above its 522-character target when writing memory shrinks by a quarter 15ms

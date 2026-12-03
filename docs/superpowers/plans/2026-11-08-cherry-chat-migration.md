@@ -95,4 +95,4 @@
 
 ## 执行台账
 
-控制者在 `artifacts/cherry-chat-migration/progress.md` 记录基线、任务状态、失败→通过证据、接口决定和审查。源目录 `D:/University/github/whomi` 的其他未提交资料不进入本工作区。
+控制者在 `artifacts/cherry-chat-migration/progress.md` 记录基线、任务状态、失败→通过证据、接口决定和审查。源目录 `[workspace]` 的其他未提交资料不进入本工作区。

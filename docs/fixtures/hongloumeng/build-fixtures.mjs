@@ -177,7 +177,7 @@ for (const current of relationships) {
       assert.equal(message.sender, mapping.sourceSpeaker === '宝玉' ? selfId : peerId);
     }
   }
-  const path = `conversations/${current.id}.chatlab.json`;
+  const path = `conversations/${current.id}.json`;
   const content = json(data);
   outputs.set(path, content);
   manifest.files.push({

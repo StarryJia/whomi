@@ -9,8 +9,8 @@
     "ThreadDesktop": "Default",
     "InputDesktop": "Default"
   },
-  "workingDirectory": "D:\\University\\github\\whomi",
-  "command": "D:\\nodejs\\node.exe node_modules/@playwright/test/cli.js test tests/desktop/conversation-insights.spec.mjs tests/desktop/insight-ui.spec.mjs --workers=1 --timeout=90000 --max-failures=0 --retries=0 --reporter=list,json --output=\"D:\\University\\github\\whomi\\artifacts\\desktop-insights-recheck\\followup-20261116-172916-476\\test-results\"",
+  "workingDirectory": "[workspace]",
+  "command": "[node-installation]\\node.exe node_modules/@playwright/test/cli.js test tests/desktop/conversation-insights.spec.mjs tests/desktop/insight-ui.spec.mjs --workers=1 --timeout=90000 --max-failures=0 --retries=0 --reporter=list,json --output=\"[workspace]\\artifacts\\desktop-insights-recheck\\followup-20261116-172916-476\\test-results\"",
   "debug": "pw:browser*",
   "electron": "45.1.0",
   "mainBuild": {

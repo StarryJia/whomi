@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (85 tests | 2 failed | 83 skipped) 26ms
    × reclassifying separate mixed-memory groups as unknown still requires a joint reconciliation 18ms

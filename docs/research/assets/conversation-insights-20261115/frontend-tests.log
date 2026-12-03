@@ -3,7 +3,7 @@
 > vitest run --reporter=dot
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
 stderr | src/components/conversation-ai/workspace-refinements.test.tsx > 会话工作区的明确入口和独立对话 > 首次创建对话较慢时保留本次问题，受理后开放下一条草稿
 An update to ConversationWorkspace inside a test was not wrapped in act(...).

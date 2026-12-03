@@ -60,9 +60,9 @@ Cherry 界面依赖 `@cherrystudio/ui`、`@data/hooks`、服务商数据、路�
 | 基于第三方模块改造 | Cherry 需拆数据和桌面依赖；ChatLab 还需跨 Vue 与 React 迁移。例如复制一页开关仍会带入设置存储接口 | 本轮收益不足，不复制模块 |
 | 复用 Whomi 组件并参考结构 | 只需为设置内容与必要控件制作薄层。例如沿用现有提示与按钮视觉，用独立内存状态演示勾选 | 推荐，额外依赖和长期维护责任最少 |
 
-采用 Whomi 既有设计与组件；复用第三方的信息结构和交互经验；自己设计设置内容、状态和缺少的控件薄层。当前只做结构参考，不迁入第三方代码，不更改项目许可证。Whomi 根目录未发现项目 `LICENSE`，不能将已有第三方声明中的 MIT 许可当作 Whomi 的整体许可；如后续要复制 AGPL 代码，应先确认许可兼容与相应义务。
+本轮设置设计沿用 Whomi 组件，借鉴第三方的信息组织与交互，再补上所需的内容、状态和控件。设计时仓库尚无项目许可证，现行项目许可见根目录的 [LICENSE](../../LICENSE)。如后续复制第三方代码，仍需核对该模块的许可及分发条件。
 
-用户提到的 Cherry、ChatLab 截图附件本轮尚未收到，待收到后原样归档。`assets/settings/whomi-current-context.png` 为本地实际页面上下文，不是用户参考截图；截图中的其他菜单、状态和示例数据均不自动成为需求。
+本轮未收到用户提到的两组设置参考截图，收到后按[素材说明](assets/settings/README.md)原样归档。`assets/settings/whomi-current-context.png` 为本地实际页面上下文，不是用户参考截图；截图中的其他菜单、状态和示例数据均不自动成为需求。
 
 核查口径：以上版本是固定提交中包元信息的值，不表示最新正式发行版本。两仓库未归档，核查快照的提交活动分别见 [Cherry 提交](https://github.com/CherryHQ/cherry-studio/commit/1250b45b0affc7d72afdeb0d21270b30719d779d)和 [ChatLab 提交](https://github.com/ChatLab/ChatLab/commit/f19beeadda27bd57eedc1bfbe75e7ed1b9e86833)。本轮未验证实际用户规模、发布节奏或安全审计，不以星标数代表使用人数。由于只采用信息组织、没有引入运行依赖，第三方升级不直接改变本轮预览；若后续迁入模块，还需持续承担凭据保护、桌面接口、依赖升级与许可履行责任。本轮预览仅本机运行，公网部署不在范围内。
 
@@ -193,7 +193,7 @@ Cherry 界面依赖 `@cherrystudio/ui`、`@data/hooks`、服务商数据、路�
 
 ## 8. 针对性设计规则来源
 
-使用 ui-ux-pro-max 的局部检索，没有生成或覆盖全局设计系统。命令格式为 `python D:/CodexData/skills/ui-ux-pro-max/scripts/search.py 查询 --domain ux -n 3`；React 相关检索使用 `--stack react`。
+使用 ui-ux-pro-max 的局部检索，没有生成或覆盖全局设计系统。命令格式为 `python [tool-data]/skills/ui-ux-pro-max/scripts/search.py 查询 --domain ux -n 3`；React 相关检索使用 `--stack react`。
 
 | 查询 | 核验结果及采用范围 |
 |---|---|

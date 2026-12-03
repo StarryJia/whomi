@@ -3,7 +3,7 @@
 > vitest run --config vitest.backend.config.ts tests/backend/insight-generation.test.ts -t repeated visible old thread|second repeated old thread|cannot hide
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (53 tests | 3 failed | 48 skipped) 34ms
    × a repeated visible old thread [ '1' ] is repaired once without admitting its old sources as new evidence 19ms

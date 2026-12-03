@@ -3,7 +3,7 @@
 > vitest run
 
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
 
  Test Files  59 passed (59)

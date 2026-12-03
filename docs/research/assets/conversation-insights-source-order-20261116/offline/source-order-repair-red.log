@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (75 tests | 1 failed | 74 skipped) 16ms
    × migrating source-ordered navigation retains an already used compression repair and spent calls 15ms

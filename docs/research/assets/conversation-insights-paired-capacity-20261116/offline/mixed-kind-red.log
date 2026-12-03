@@ -1,5 +1,5 @@
 
- RUN  v5.0.5 D:/University/github/whomi
+ RUN  v5.0.5 [workspace]
 
  ❯ tests/backend/insight-generation.test.ts (85 tests | 4 failed | 80 skipped) 36ms
    × known plans can remain with their unresolved results in unknown notes without duplicating the known text 19ms

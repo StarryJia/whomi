@@ -1,6 +1,6 @@
 {
   "version": "0.1.11",
-  "executable": "D:\\Chat\\Whomi\\Whomi.exe",
+  "executable": "[install-directory]\\Whomi.exe",
   "packaged": true,
   "model": "gpt-6.1-sol",
   "thinkingLevel": null,

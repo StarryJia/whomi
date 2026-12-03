@@ -26,7 +26,7 @@
 
 ```sh
 node scripts/verify-cherry-chat-sources.mjs
-node scripts/verify-cherry-chat-sources.mjs "D:/sources/cherry-studio-263667f"
+node scripts/verify-cherry-chat-sources.mjs "<Cherry Studio 源码目录>"
 ```
 
 缓存中的原文件按原始字节核对 SHA-256 和清单提供的 Git 内容对象摘要。使用 Git 检出源码时，可关闭自动换行转换以匹配固定版本的原始字节。共用清单中的文件、消息清单标记 `modified: false` 的文件，以及输入清单标注「原样保留」的文件另外核对本地内容。对这些本地文本仅容许行尾在 LF 和 CRLF 之间转换，二进制按字节比较。适配文件核对原文件散列及本地目标是否存在，具体改动可按清单逐文件比较。
