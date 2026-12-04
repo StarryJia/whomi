@@ -131,7 +131,9 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   expect(prompt).toContain(mode === 'insight' ? materialHeading : dialogueHeading)
   expect(prompt).not.toContain(mode === 'insight' ? dialogueHeading : materialHeading)
   if (mode === 'insight') {
-    expect(snapshot.hostAdapter.version).toBe('7')
+    expect(snapshot.hostAdapter.version).toBe('8')
+    expect(host).toContain('citations:[{id,messageIds:[]}]')
+    expect(host).toContain('citations[].messageIds')
     expect(host).toContain('未提供阶段证据卡时，用 read_messages 通读全部所选记录')
     expect(host).toContain('已提供全部阶段证据卡时，基于全部证据卡成稿，仅在核实具体原话或上下文时按 messageId 局部回查')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
@@ -143,7 +145,7 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
 })
 
 test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版逐字沿用原契约', async () => {
-  const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot, frozenSegmentInstructions } =
+  const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot, frozenSegmentInstructions, supportsSegmentPlanning } =
     await import('../../electron/data/ai/methodology')
   const { segmentEvidenceSystemPrompt } = await import('../../electron/main/segmented-insight-generation')
   const snapshot = createMethodologySnapshot('insight')
@@ -157,7 +159,12 @@ test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版�
   expect(() => parseMethodologySnapshot(JSON.stringify({ ...frozen, fingerprint: snapshot.fingerprint }))).toThrow(
     expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
   const { mode, instructions } = adapter
-  for (const version of ['6', '7']) {
+  for (const version of ['6', '7', '8']) {
+    const stored = { ...frozen, hostAdapter: { ...frozen.hostAdapter, version } }
+    stored.fingerprint = methodologyFingerprint(stored)
+    const restored = parseMethodologySnapshot(JSON.stringify(stored), 'insight')
+    expect(supportsSegmentPlanning(restored)).toBe(true)
+    expect(frozenSegmentInstructions(restored)).toBe('示例旧提取要求')
     const incomplete = { ...snapshot, hostAdapter: { mode, instructions, version } }
     incomplete.fingerprint = methodologyFingerprint(incomplete)
     expect(() => parseMethodologySnapshot(JSON.stringify(incomplete))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))

@@ -18,7 +18,7 @@ const captureViewports = [
   { size: [1708, 921], states: ['simulated-26-management-loading', 'simulated-27-management-read-failed'] },
   { size: [1752, 897], states: ['11-report-rename', 'simulated-rename-save-failed'] },
   { size: [1487, 1058], states: ['12-source-first'] },
-  { size: [1448, 1086], states: ['13-source-browse-earlier', 'simulated-source-next-failed'] },
+  { size: [1448, 1086], states: ['13-source-browse-earlier', 'simulated-second-citation-failed'] },
   { size: [1491, 1055], states: ['19-delete-confirm'] },
 ]
 
@@ -39,7 +39,7 @@ async function captureDesignState(app, page, evidence, name) {
   }
 }
 
-async function failNext(app, method, fragmentIndex, channel = 'whomi:ai-call', hold = false) {
+async function failNext(app, method, channel = 'whomi:ai-call', hold = false) {
   await app.evaluate(({ ipcMain }, target) => {
     const { channel } = target
     const original = ipcMain._invokeHandlers.get(channel)
@@ -49,7 +49,7 @@ async function failNext(app, method, fragmentIndex, channel = 'whomi:ai-call', h
     })
     ipcMain.removeHandler(channel)
     ipcMain.handle(channel, async (event, value) => {
-      if (value.method === target.method && (target.fragmentIndex === undefined || value.args[0]?.fragmentIndex === target.fragmentIndex)) {
+      if (value.method === target.method) {
         attempts.push(value.args)
         if (gate) await gate
         ipcMain.removeHandler(channel); ipcMain.handle(channel, original)
@@ -57,7 +57,7 @@ async function failNext(app, method, fragmentIndex, channel = 'whomi:ai-call', h
       }
       return original(event, value)
     })
-  }, { method, fragmentIndex, channel, hold })
+  }, { method, channel, hold })
 }
 
 async function harness({ model = true, self = true, hold = true, reject = true, longReport = false, extraConversations = 0, distinctOverviewJudgments = false, replyExamples = false, safetyExample = false, conversationTitle = syntheticInsightConversation } = {}) {
@@ -87,7 +87,7 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
         if (replyExamples) {
           result.aboutYou[0].content[0].text = '先给你三个办法'
           result.relationship[0].content[0].text = '想先说完'
-          result.citations[1].fragments[0].messageIds = ['2']
+          result.citations[1].messageIds = ['2']
         }
         if (distinctOverviewJudgments && prompt.messages.some(message => message.id === '4')) {
           Object.assign(result.judgments.find(item => item.dimension === 'JP'), { direction: 'J', confidence: 'mild', text: '你提前定好了见面时间。', supportingIds: ['4'],
@@ -95,7 +95,7 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
         }
         if (longReport) {
           result.aboutYou.push(...Array.from({ length: 10 }, (_, index) => ({ content: [{ text: `合成阅读段落 ${index + 1}：你先给出三个办法，ta 表示想先说完，之后又主动询问主意。这些片段显示不同时间对建议的需要有所变化；仅凭本次聊天，不能把这种表达理解为固定的性格。` }] })))
-          result.citations[0].fragments[0].messageIds = ['1', '3']
+          result.citations[0].messageIds = ['1', '3']
         }
         completeModel(response, { text: JSON.stringify(result) })
       } catch (error) { fixtureErrors.push(String(error)); response.end() }
@@ -437,7 +437,9 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     const source = page.getByRole('region', { name: '引用聊天记录' })
     await expect(source.locator('[data-citation=true]')).toHaveAttribute('data-message-id', '1')
     await expect(source.locator('[data-message-id="2"]')).toHaveAttribute('data-citation', 'false')
-    await expect(btn('上一段')).toBeDisabled()
+    const sourceDialog = page.getByRole('dialog', { name: /^原文 · / })
+    await expect(sourceDialog.getByRole('button', { name: /^(上一段|下一段)$/ })).toHaveCount(0)
+    await expect(sourceDialog.getByText(/^\d+\s*\/\s*\d+$/)).toHaveCount(0)
     await expect(btn('回到引用')).toHaveCount(0)
     await shot('12-source-first')
     const positions = await source.evaluate(el => [...el.querySelectorAll('[data-message-id]')].slice(0, 10).map(message => {
@@ -482,28 +484,25 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     expect(afterShift).toBeLessThan(2)
     await expect(btn('回到引用')).toBeVisible()
     await shot('14-source-browse-later')
-    const beforeFailure = await source.evaluate(el => el.scrollTop)
-    await failNext(app, 'readInsightCitation', 1)
-    await btn('下一段').click()
-    const sourceDialog = page.getByRole('dialog', { name: /^原文 · / })
+    await btn('关闭原文').click()
+    await expect(citation).toBeFocused()
+    const laterCitation = btn('ta 也会主动问你有没有主意。')
+    await failNext(app, 'readInsightCitation')
+    await laterCitation.press('Enter')
     const sourceNotice = sourceDialog.getByRole('region', { name: '异常提醒' })
     await expect(sourceNotice.getByRole('alert')).toHaveText('发生未知错误')
-    await expect(source.locator('[data-citation=true]')).toHaveAttribute('data-message-id', '1')
-    await expect(page.locator('.insight-source-footer')).toContainText('1 / 2')
-    await shot('simulated-source-next-failed')
-    expect(await source.evaluate(el => el.scrollTop)).toBe(beforeFailure)
+    await expect(source.locator('[data-message-id]')).toHaveCount(0)
+    await shot('simulated-second-citation-failed')
     const noticeBounds = await sourceNotice.boundingBox()
     const sourceTitle = sourceDialog.getByRole('heading', { name: /^原文 · / })
     expect(noticeBounds.y + noticeBounds.height).toBeLessThan((await sourceTitle.boundingBox()).y)
     expect(Math.abs(noticeBounds.x + noticeBounds.width / 2 - (await page.evaluate(() => innerWidth)) / 2)).toBeLessThan(2)
-    await btn('下一段').press('Enter')
+    await sourceDialog.getByRole('button', { name: '重试', exact: true }).press('Enter')
     await expect(source.locator('[data-citation=true]')).toHaveAttribute('data-message-id', '3')
     await expect(source).toBeFocused()
-    await expect(btn('下一段')).toBeDisabled()
-    await expect(btn('上一段')).toBeEnabled()
     await shot('15-source-second')
     await btn('关闭原文').click()
-    await expect(citation).toBeFocused()
+    await expect(laterCitation).toBeFocused()
     await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.setSize(960, 640) })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(960)
     await expect(page.locator('#app-sidebar')).toBeVisible()
@@ -513,17 +512,11 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     await expect(source.locator('[data-citation=true]')).toHaveAttribute('data-message-id', '1')
     await shot('17-narrow-source')
     expect(await source.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-    await failNext(app, 'readInsightCitation', 1)
-    await btn('下一段').press('Enter')
-    await expect(page.locator('.insight-source-footer')).toContainText('1 / 2')
-    await sourceDialog.getByRole('button', { name: '重试', exact: true }).press('Enter')
-    await expect(source.locator('[data-citation=true]')).toHaveAttribute('data-message-id', '3')
-    await expect(page.locator('.insight-source-footer')).toContainText('2 / 2')
-    await expect(source).toBeFocused()
-    const topAfterRetry = await source.evaluate(el => el.scrollTop)
+    await source.focus()
+    const topBeforeScroll = await source.evaluate(el => el.scrollTop)
     await page.keyboard.press('ArrowDown')
-    await expect.poll(() => source.evaluate(el => el.scrollTop)).toBeGreaterThan(topAfterRetry)
-    await shot('narrow-source-keyboard-retry')
+    await expect.poll(() => source.evaluate(el => el.scrollTop)).toBeGreaterThan(topBeforeScroll)
+    await shot('narrow-source-keyboard-scroll')
     await page.keyboard.press('Escape')
     await expect(citation).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
@@ -554,7 +547,7 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
 
     await row.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除', exact: true }).click()
-    await failNext(app, 'deleteAnalysis', undefined, 'whomi:ai-call', true)
+    await failNext(app, 'deleteAnalysis', 'whomi:ai-call', true)
     const id = await row.getAttribute('data-list-id')
     await deletion.getByRole('button', { name: '确认删除', exact: true }).click()
     try {
@@ -682,7 +675,7 @@ test('citation reply navigation returns to the reply and matches conversation ti
       await expect(replyCard).toBeFocused()
       await expect(replyCard).toBeInViewport({ ratio: 1 })
       expect(Math.abs(await cardOffset() - originalOffset)).toBeLessThanOrEqual(2)
-      await expect(dialog.locator('.insight-source-footer')).toContainText('1 / 2')
+      await expect(evidenceBubble).toBeAttached()
     }
     await shot('citation-reply-return')
     await btn('关闭原文').click()
@@ -693,12 +686,11 @@ test('citation reply navigation returns to the reply and matches conversation ti
   } finally { await h.close() }
 })
 
-test('narrow citation dialog can close a pending read and change fragments during pagination', async ({}, info) => {
+test('narrow citation dialog ignores late source and context reads after opening another citation', async ({}, info) => {
   const conversationTitle = '合成会话 · ' + 'QuarterlyReview'.repeat(15)
   const h = await harness({ hold: false, reject: false, conversationTitle }), { app, page, btn, shot } = h
   const source = page.getByRole('region', { name: '引用聊天记录' })
   const dialog = page.getByRole('dialog', { name: '原文 · ' + conversationTitle })
-  const count = dialog.locator('.insight-source-footer')
   const highlighted = source.locator('[data-citation=true]')
   const held = () => expect.poll(() => app.evaluate(() => typeof globalThis.releaseSourceReply)).toBe('function')
   const release = () => app.evaluate(() => globalThis.releaseSourceReply?.())
@@ -719,7 +711,6 @@ test('narrow citation dialog can close a pending read and change fragments durin
     await held()
     await expect(dialog.getByRole('status')).toContainText('正在读取原文')
     await shot('source-loading-narrow-long-name')
-    await expect(count).not.toContainText('1 / 2')
     await expect(source.locator('[data-message-id]')).toHaveCount(0)
     await expect(btn('关闭原文')).toBeInViewport()
     await expect(btn('关闭原文')).toBeFocused()
@@ -729,7 +720,7 @@ test('narrow citation dialog can close a pending read and change fragments durin
     await second.press('Enter')
     await expect(highlighted).toHaveAttribute('data-message-id', '3')
     await release()
-    await expect(count).toContainText('1 / 1')
+    await expect(dialog.getByRole('status')).toHaveCount(0)
     await expect(dialog).toContainText('引用：ta 也会主动问你有没有主意。')
     await expect(highlighted).toHaveAttribute('data-message-id', '3')
     await btn('关闭原文').click()
@@ -740,45 +731,32 @@ test('narrow citation dialog can close a pending read and change fragments durin
     await source.getByText('范围外较晚聊天 30', { exact: true }).scrollIntoViewIfNeeded()
     await expect(highlighted).not.toBeInViewport()
     await expect(btn('回到引用')).toBeVisible()
-    await holdNextSourceReply(app, 'readInsightCitation')
-    await btn('下一段').press('Enter')
-    await held()
-    await expect(btn('下一段')).toBeDisabled()
     await btn('回到引用').press('Enter')
     await expect(source).toBeFocused()
     await expect(highlighted).toBeInViewport({ ratio: 1 })
     await expect(btn('回到引用')).toHaveCount(0)
-    await expect(count).toContainText('1 / 2')
-    await release()
-    await page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id)
-    await source.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await expect(highlighted).toHaveAttribute('data-message-id', '1')
-    await expect(highlighted).toBeInViewport({ ratio: 1 })
-    await expect(count).toContainText('1 / 2')
-    await expect(btn('下一段')).toBeEnabled()
-    await shot('source-return-after-late-fragment')
+    await shot('source-return-to-first-citation')
 
     await holdNextSourceReply(app, 'readMessages')
     await source.evaluate(viewport => { viewport.scrollTop = 0; viewport.dispatchEvent(new Event('scroll')) })
     await held()
-    await expect(count).toContainText('1 / 2')
-    await btn('下一段').press('Enter')
+    await btn('关闭原文').click()
+    await expect(first).toBeFocused()
+    await second.press('Enter')
     await expect(highlighted).toHaveAttribute('data-message-id', '3')
-    await expect(count).toContainText('2 / 2')
     const ids = () => source.locator('[data-message-id]').evaluateAll(rows => rows.map(row => row.dataset.messageId))
     const before = await ids()
     await release()
     await source.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     expect(await ids()).toEqual(before)
-    await expect(source).toBeFocused()
-    const viewport = await source.boundingBox(), previous = await btn('上一段').boundingBox(), next = await btn('下一段').boundingBox()
+    await expect(highlighted).toHaveAttribute('data-message-id', '3')
+    const viewport = await source.boundingBox()
     expect(viewport.height).toBeGreaterThan(120)
-    expect(previous.y + previous.height).toBeLessThanOrEqual(viewport.y)
-    expect(next.y).toBeGreaterThanOrEqual(viewport.y + viewport.height)
     expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     await shot('source-second-narrow-long-name')
     await page.keyboard.press('Escape')
-    await expect(first).toBeFocused()
+    await expect(second).toBeFocused()
     expect(h.requests).toHaveLength(requests)
     expect(h.errors).toEqual([])
   } catch (error) {
@@ -1179,11 +1157,11 @@ test('real Electron keeps same-name reports independent and rebuilds overview af
     await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible()
     if (await btn('展开会话列表').isVisible()) await btn('展开会话列表').click()
     deleteConversation = await requestDelete()
-    await failNext(app, 'deleteConversation', undefined, 'whomi:call')
+    await failNext(app, 'deleteConversation', 'whomi:call')
     await deleteConversation.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(deleteConversation.getByRole('alert')).toBeVisible()
     expect((await page.evaluate(() => window.whomi.ai.listAnalyses())).map(task => task.id)).toContain(kept)
-    await failNext(app, 'listConversations', undefined, 'whomi:call')
+    await failNext(app, 'listConversations', 'whomi:call')
     await deleteConversation.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(deleteConversation).toHaveCount(0)
     await expect(page.getByRole('heading', { name: '暂无洞察报告' })).toBeVisible()

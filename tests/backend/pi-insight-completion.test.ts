@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
-import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
+import { createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { journalFixture } from './journal-fixture'
@@ -21,7 +21,26 @@ const options = { snapshot, conversationId: '2', thinkingLevel: undefined, promp
   model: { id: 'm', model: 'local', label: '本机模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false, version: 1, contextWindow: 16000, maxTokens: 800 },
   read: async () => [{ id: '11', revision: 'a'.repeat(64), text: '周三一起约。', senderName: '我', isSelf: true, sentAtMs: 0, replyToMessageId: null }] }
 const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }], limitations: [], judgments: sampleJudgments() }
+const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['11'] }], limitations: [], judgments: sampleJudgments() }
+
+test.each(['7', '8'])('第 %s 版任务按冻结格式处理旧引用，保存扁平来源', async version => {
+  const methodology = createMethodologySnapshot('insight')
+  if (version === '7') {
+    methodology.hostAdapter = { ...methodology.hostAdapter, version, instructions: '使用 citations:[{id,fragments:[{messageIds:[]}]}]。' }
+    methodology.fingerprint = methodologyFingerprint(methodology)
+  }
+  const legacy = { ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] }
+  let requests = 0
+  const saved = await generatePiInsight({ ...options, methodology, editablePrompt: '',
+    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
+    save: async () => {}, run: async () => {
+      requests++
+      return { text: JSON.stringify(requests === 1 ? legacy : draft), checkpoint: 'done', usage: {} }
+    } })
+  expect(requests).toBe(version === '7' ? 1 : 2)
+  expect(saved.citations).toEqual([{ id: 'c', conversationId: '2', sources: snapshot.sources }])
+})
 
 test('新版任务要求四维均给出置信度，缺一项时先补齐再保存', async () => {
   const events: LogEvent[] = []
@@ -233,7 +252,7 @@ test('提前交稿和坏引用可在同一会话修正，重试保存沿用已�
   let saved: PiInsightCheckpoint | null = null
   const save = async (state: PiInsightCheckpoint) => { saved = structuredClone(state) }
   const requests: (string | null | undefined)[] = []
-  const badDraft = { ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['12'] }] }] }
+  const badDraft = { ...draft, citations: [{ id: 'c', messageIds: ['12'] }] }
   await expect(generatePiInsight({ ...options, save, run: async (input, io) => {
     requests.push(input.checkpoint)
     if (requests.length === 1) return { text: JSON.stringify(draft), checkpoint: 'first', usage: {} }

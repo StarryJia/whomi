@@ -25,6 +25,7 @@ import { BoundaryError, localId } from '../../../src/shared/desktop-validation'
 import type { AiModel, AiSkill, AiState, AiThread, AiThreadSummary, AiTurn, AiUsage, AnalysisPreparation, AnalysisTask, AnalysisUsage, PrepareAnalysisInput, ResumeAnalysisModel } from '../../../src/shared/ai-contract'
 import { threadTitle } from './thread-title'
 import { prepareTurnProfile } from './turn-profile'
+import { restoreStoredInsightReport } from './stored-insight-report'
 import type { InsightEvidenceCardRecord } from './insight-evidence-card'
 import { captureInsightSources, populateReportExcerpts, previewInsightScope, readCurrentInsightSources, readInsightCitationIds, readInsightSources, type StoredInsightSnapshot, type StoredInsightSourceRef } from './insight-sources'
 
@@ -50,6 +51,7 @@ type ReportRow = { data: string; content_revision: string | null }
 function readInsightReport(data: string, conversationId: bigint): InsightReport {
   const report = parse<InsightReport>(data)
   if (!isInsightReport(report)) fail('INVALID_REPORT', '请重新生成这份报告。')
+  restoreStoredInsightReport(report)
   const citations = new Map<string, InsightCitation>()
   const seen = new Set<string>()
   for (const entry of Array.isArray(report.citations) ? report.citations : []) {
@@ -70,8 +72,6 @@ function readInsightReport(data: string, conversationId: bigint): InsightReport 
     for (const paragraph of section) {
       if (!Array.isArray(paragraph?.content)) continue
       for (const part of paragraph.content) {
-        delete part?.quoteFragmentIndex
-        delete part?.quoteMessageId
         if (part?.citationId !== undefined && !isInsightCitationId(part.citationId)) part.citationId = unavailableId
       }
     }
@@ -193,7 +193,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     const citationIds = new Set<string>()
     for (const citation of report.citations) {
       if (citationIds.has(citation.id) || citation.conversationId !== String(row.conversation_id) ||
-        citation.fragments.some(fragment => fragment.sources.some(source => !validRef(source)))) {
+        citation.sources.some(source => !validRef(source))) {
         fail('INVALID_INSIGHT_CITATION', '请重新生成这份报告。')
       }
       citationIds.add(citation.id)
@@ -508,11 +508,10 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       if (saved.content_revision !== createHash('sha256').update(saved.data).digest('hex')) return { status: 'expired' }
       const report = readInsightReport(saved.data, row.conversation_id)
       const citation = resolveReportCitation(report, String(row.conversation_id), input.citationId)
-      const fragment = citation?.fragments[input.fragmentIndex]
-      if (!citation || !fragment || !isInsightCitation({ ...citation, fragments: [fragment] })) return { status: 'unavailable' }
+      if (!isInsightCitation(citation)) return { status: 'unavailable' }
       let highlightIds: string[] | null
       try {
-        highlightIds = readInsightCitationIds(reader, row.conversation_id, insightSnapshot(row), fragment.sources)
+        highlightIds = readInsightCitationIds(reader, row.conversation_id, insightSnapshot(row), citation.sources)
       } catch (error) {
         if (error instanceof BoundaryError && error.code === 'INSIGHT_SNAPSHOT_UNAVAILABLE') return { status: 'expired' }
         throw error

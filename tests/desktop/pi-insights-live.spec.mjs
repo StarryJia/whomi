@@ -123,8 +123,6 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
   const handoff = prior ? await takeOverInterruptedRun(count, prior, inspectPaused ? 'stopped' : 'failed', source.meta.name) : undefined
   const directory = handoff?.directory ?? resolve(await mkdtemp(join(tmpdir(), 'whomi-runtime-real-insight-' + count + '-')))
   let app, page, taskId, pausedCheckpoint
-  const earlyId = '2'
-  const correctionId = source.messages.find(m => m.replyToMessageId === earlyId)?.platformMessageId
   const save = (name, value) => writeFile(info.outputPath(name + '.json'), JSON.stringify(value, null, 2))
   const button = name => page.getByRole('button', { name, exact: true })
   const shot = name => page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled', timeout: 15_000 })
@@ -278,33 +276,26 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
       const citation = report.citations.find(c => c.id === link.citationId)
       await page.locator('.insight-prose .insight-chapter > p .insight-citation, .insight-personal-observations > p .insight-citation').nth(index).click()
       const region = page.getByRole('region', { name: '引用聊天记录' })
-      if (link.quoteFragmentIndex !== undefined) {
+      const ids = link.quoteMessageId ? [link.quoteMessageId] : citation.sources.map(source => source.messageId)
+      if (link.quoteMessageId) {
+        expect(citation.sources.some(source => source.messageId === link.quoteMessageId)).toBe(true)
         await expect(region.locator('[data-citation=true] mark')).toHaveText(link.text)
-        for (let part = link.quoteFragmentIndex; part > 0; part--) {
-          await button('上一段').click()
-          await expect(page.locator('.insight-source-footer')).toContainText(part + ' / ' + citation.fragments.length)
-        }
       }
-      for (const [part, fragment] of citation.fragments.entries()) {
-        if (part > 0) await button('下一段').click()
-        const ids = fragment.sources.map(s => s.messageId)
-        const earliest = Math.min(...ids.map(Number))
-        await expect(region.locator('[data-citation=true][data-message-id="' + earliest + '"]')).toBeAttached()
-        for (const id of ids) {
-          const line = region.locator('[data-citation=true][data-message-id="' + id + '"]')
-          // 远隔的多条原话可能落在同一引用片段的不同分页。
-          while (!(await line.count())) {
-            const current = region.locator('[data-message-id]')
-            const end = Number(await current.last().getAttribute('data-message-id'))
-            if (end >= Number(id)) break
-            await region.evaluate(element => { element.scrollTop = element.scrollHeight })
-            await expect.poll(async () => Number(await current.last().getAttribute('data-message-id'))).toBeGreaterThan(end)
-          }
-          await expect(line).toContainText(source.messages[Number(id) - 1].content)
+      const earliest = Math.min(...ids.map(Number))
+      await expect(region.locator('[data-citation=true][data-message-id="' + earliest + '"]')).toBeAttached()
+      for (const id of ids) {
+        const line = region.locator('[data-citation=true][data-message-id="' + id + '"]')
+        while (!(await line.count())) {
+          const current = region.locator('[data-message-id]')
+          const end = Number(await current.last().getAttribute('data-message-id'))
+          if (end >= Number(id)) break
+          await region.evaluate(element => { element.scrollTop = element.scrollHeight })
+          await expect.poll(async () => Number(await current.last().getAttribute('data-message-id'))).toBeGreaterThan(end)
         }
-        if (part === 0 || ids.some(id => [earlyId, correctionId].includes(id))) await shot('source-' + index + '-' + part)
-        highlights.push({ citationId: citation.id, part, text: link.text, ids })
+        await expect(line).toContainText(source.messages[Number(id) - 1].content)
       }
+      await shot('source-' + index)
+      highlights.push({ citationId: citation.id, text: link.text, ids })
       await button('关闭原文').click()
     }
     expect(inspected.size).toBe(report.citations.length)

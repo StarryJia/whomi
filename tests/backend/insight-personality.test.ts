@@ -5,7 +5,7 @@ import { dimensionKeys } from '../../src/shared/conversation-insights'
 
 const revisions = new Map(['1', '2'].map(messageId => [messageId, { messageId, revision: 'a'.repeat(64) }]))
 const section = [{ content: [{ text: '先约时间', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['1'] }] }] }
+const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['1'] }] }
 const observations = dimensionKeys.map(dimension => ({
   dimension, direction: dimension === 'JP' ? 'J' : null, text: dimension === 'JP' ? '你提议提前安排时间。' : '这段聊天只讨论了日程。',
   supportingIds: dimension === 'JP' ? ['1'] : [], counterexampleIds: [], alternativeExplanations: [], limitations: [],
@@ -14,6 +14,17 @@ function parse(judgments?: unknown, fields = {}) {
   const response = { text: JSON.stringify({ ...draft, judgments, ...fields }), usage: {}, checkpoint: 'done' }
   return parseReport(response, '8', revisions, new Set(revisions.keys()), new Set(['1']), null)
 }
+
+test('新版成稿只接受有消息编号的扁平引用，传统多阶段成稿按首次出现顺序合并旧来源', () => {
+  const fragments = [{ messageIds: ['2', '1'] }, { messageIds: ['2'] }]
+  for (const fields of [{}, { messageIds: [] }, { fragments }, { messageIds: ['1'], fragments }, { messageIds: ['1'], sources: [] }]) {
+    expect(() => parse(observations, { citations: [{ id: 'c', ...fields }] }))
+      .toThrowError(expect.objectContaining({ code: 'INVALID_INSIGHT_OUTPUT' }))
+  }
+  const response = { text: JSON.stringify({ ...draft, citations: [{ id: 'c', fragments }] }), usage: {}, checkpoint: 'done' }
+  const legacy = parseReport(response, '8', revisions, new Set(revisions.keys()), new Set(['1']), [])
+  expect(legacy.citations).toEqual([{ id: 'c', conversationId: '8', sources: [revisions.get('2'), revisions.get('1')] }])
+})
 
 test('两节正文均无引用时，即使四维判断有依据也退回成稿', () => {
   const uncited = [{ content: [{ text: '你提议提前约好时间。' }] }]
@@ -28,7 +39,7 @@ test('有具体风险的报告保留首段事实及其原文引用，普通报�
   })
   expect(marked.safetyLead).toBe(true)
   expect(marked.aboutYou).toEqual(risk)
-  expect(marked.citations[0].fragments[0].sources).toEqual([revisions.get('1')])
+  expect(marked.citations[0].sources).toEqual([revisions.get('1')])
   expect(() => validateAiResult('getReport', marked)).not.toThrow()
   expect(parse(observations)).not.toHaveProperty('safetyLead')
   expect(parse(observations, { safetyLead: false })).not.toHaveProperty('safetyLead')

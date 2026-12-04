@@ -18,7 +18,7 @@ const options = { snapshot, conversationId: '2', thinkingLevel: undefined, promp
     version: 1, contextWindow: 16000, maxTokens: 800 },
   read: async (ids: readonly string[]) => sources.filter(source => ids.includes(source.id)) }
 const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }],
+const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['11'] }],
   limitations: [], judgments: sampleJudgments() }
 const cursorFrom = (prompt: string) => /"resumeCursor":"([^"]+)"/.exec(prompt)![1]
 

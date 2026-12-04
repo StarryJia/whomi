@@ -38,7 +38,7 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
         if (id === '8') {
           const section = [{ content: [{ text: '今天路过活动室，顺手把窗户关上了。', citationId: 'c' }] }]
           completeModel(response, { text: JSON.stringify({ aboutYou: section, relationship: section,
-            citations: [{ id: 'c', fragments: [{ messageIds: ['1'] }] }], limitations: [], judgments: sampleJudgments() }) })
+            citations: [{ id: 'c', messageIds: ['1'] }], limitations: [], judgments: sampleJudgments() }) })
         } else {
           earlyStops++
           completeModel(response, { text: '本页阅读完成，继续读取剩余聊天。' })

@@ -1,6 +1,6 @@
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { ChevronDown, ChevronUp, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import type { AiApi } from '../../shared/ai-contract'
 import type { DesktopApi, MessagePage } from '../../shared/desktop-api'
 import type { InsightCitationWindow } from '../../shared/conversation-insights'
@@ -12,12 +12,12 @@ import { traceConversation } from '../../data/conversation-diagnostics'
 import './insight-source-dialog.css'
 
 type AvailableSource = Extract<InsightCitationWindow, { status: 'available' }>
-type PendingRead = { kind: 'fragment'; index: number } | { kind: 'context' } | { kind: 'reply'; id: string }
+type PendingRead = { kind: 'citation' | 'context' } | { kind: 'reply'; id: string }
 type MessageAnchor = { kind: 'target'; id: string } | { kind: 'reply' | 'context'; id: string; offset: number }
 type ReplyOrigin = { id: string; offset: number; page: MessagePage }
 export type InsightSourceDialogProps = {
-  taskId: string; citationId: string; phrase: string; conversationTitle: string; fragmentCount: number
-  initialFragmentIndex?: number; quote?: string; quoteMessageId?: string
+  taskId: string; citationId: string; phrase: string; conversationTitle: string
+  quote?: string; quoteMessageId?: string
   onClose: () => void; returnFocus: RefObject<HTMLElement | null>
   client: Pick<DesktopApi, 'readMessages' | 'locateSource'>; readCitation: AiApi['readInsightCitation']
 }
@@ -35,10 +35,9 @@ function awayFromCitation(viewport: HTMLElement) {
   })
 }
 
-export function InsightSourceDialog({ taskId, citationId, phrase, conversationTitle, fragmentCount, initialFragmentIndex = 0, quote, quoteMessageId, onClose, returnFocus, client, readCitation }: InsightSourceDialogProps) {
+export function InsightSourceDialog({ taskId, citationId, phrase, conversationTitle, quote, quoteMessageId, onClose, returnFocus, client, readCitation }: InsightSourceDialogProps) {
   const heading = useId()
   const [current, setCurrent] = useState<AvailableSource>()
-  const [fragment, setFragment] = useState(initialFragmentIndex)
   const [pending, setPending] = useState<PendingRead | null>(null)
   const [error, setError] = useState('')
   const [away, setAway] = useState(false)
@@ -56,19 +55,18 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     setPending(request)
   }, [])
 
-  const jump = useCallback(async (target: number) => {
-    if (active.current?.kind === 'fragment' && active.current.index === target) return
-    const request: PendingRead = { kind: 'fragment', index: target }
+  const locateCitation = useCallback(async () => {
+    if (active.current?.kind === 'citation') return
+    const request: PendingRead = { kind: 'citation' }
     locating.current?.end('unknown')
     const operation = traceConversation('locate')
     locating.current = operation
     operation.step('read')
     track(request)
     setError('')
-    retry.current = () => { void jump(target) }
+    retry.current = locateCitation
     try {
-      const next = await readCitation({ taskId, citationId, fragmentIndex: target,
-        ...(target === initialFragmentIndex && quoteMessageId ? { messageId: quoteMessageId } : {}) })
+      const next = await readCitation({ taskId, citationId, ...(quoteMessageId ? { messageId: quoteMessageId } : {}) })
       if (active.current !== request) return
       if (next.status !== 'available') {
         operation.step('locate', { found: false }); operation.end('failed')
@@ -78,14 +76,14 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
       source.current = next
       restore.current = 'citation'
       setReplyOrigin(undefined); setReplyTarget(undefined)
-      setCurrent(next); setFragment(target); setAway(false)
+      setCurrent(next); setAway(false)
     } catch (failure) {
       operation.end('failed', failure)
       if (active.current === request) setError(presentDiagnosticFailure(failure))
     } finally {
       if (active.current === request) track(null)
     }
-  }, [taskId, citationId, initialFragmentIndex, quoteMessageId, readCitation, track])
+  }, [taskId, citationId, quoteMessageId, readCitation, track])
 
   useLayoutEffect(() => {
     source.current = undefined
@@ -93,10 +91,9 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     setCurrent(undefined)
     setReplyOrigin(undefined); setReplyTarget(undefined)
     setAway(false)
-    setFragment(initialFragmentIndex)
-    void jump(initialFragmentIndex)
+    void locateCitation()
     return () => { active.current = null; locating.current?.end('unknown'); locating.current = null }
-  }, [jump, initialFragmentIndex])
+  }, [locateCitation])
 
   function returnToCitation() {
     const element = scroll.current && citationElements(scroll.current)[0]
@@ -215,28 +212,18 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     else if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120 && source.current.page.afterCursor) void load('after')
   }
 
-  function navigate(target: number) {
-    scroll.current?.focus({ preventScroll: true })
-    void jump(target)
-  }
-  const requestedFragment = pending?.kind === 'fragment' ? pending.index : undefined
-  const selectedMessageId = fragment === initialFragmentIndex ? quoteMessageId : undefined
-
   return <ReaderDialog busy={false} onDismiss={onClose} returnFocus={returnFocus} labelledBy={heading}>
     <div className="reader-modal-overlay" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
       <section className="insight-source-card">
         <header className="insight-source-heading"><div><h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p></div>
           <button type="button" autoFocus className="insight-source-close" aria-label="关闭原文" onClick={onClose}><X aria-hidden="true" /></button>
         </header>
-        <div className="insight-source-top">
-          {pending && <span className="insight-source-loading" role="status">正在读取原文…</span>}
-          <button type="button" disabled={!current || fragment === 0 || requestedFragment === fragment - 1} onClick={() => navigate(fragment - 1)}><ChevronUp aria-hidden="true" />上一段</button>
-        </div>
+        {pending && <span className="insight-source-loading" role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
           {current && <ReadOnlyMessages messages={current.page.items}
-            highlightIds={selectedMessageId ? current.highlightIds.filter(id => id === selectedMessageId) : current.highlightIds}
+            highlightIds={quoteMessageId ? current.highlightIds.filter(id => id === quoteMessageId) : current.highlightIds}
             replyTargetId={replyTarget?.targetId} onOpenReply={followReply} replyBusy={pending?.kind === 'reply'}
-            quote={fragment === initialFragmentIndex ? quote : undefined} />}
+            quote={quote} />}
         </div>
         {error && <div className="insight-source-error">
           <ExceptionNotice title={error} />
@@ -245,17 +232,15 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
             retry.current()
           }}>重试</button>
         </div>}
-        <footer className="insight-source-footer">
-          {replyOrigin && <button type="button" className="insight-source-return" onClick={returnToReply}>返回引用位置</button>}
-          {away && <button type="button" className="insight-source-return" onClick={() => {
+        {(replyOrigin || away) && <footer className="insight-source-footer">
+          {replyOrigin && <button type="button" onClick={returnToReply}>返回引用位置</button>}
+          {away && <button type="button" onClick={() => {
             track(null); setError('')
             scroll.current?.focus({ preventScroll: true })
             if (returnToCitation()) { setReplyOrigin(undefined); setReplyTarget(undefined) }
-            else void jump(fragment)
+            else void locateCitation()
           }}>回到引用</button>}
-          {current && <span>{fragment + 1} / {fragmentCount}</span>}
-          <button type="button" disabled={!current || fragment >= fragmentCount - 1 || requestedFragment === fragment + 1} onClick={() => navigate(fragment + 1)}><ChevronDown aria-hidden="true" />下一段</button>
-        </footer>
+        </footer>}
       </section>
     </div>
   </ReaderDialog>

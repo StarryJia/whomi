@@ -323,16 +323,25 @@ function parseChecking(
 export function parseReport(
   response: RuntimeResult, conversationId: string, refs: ReadonlyMap<string, InsightSourceRef>,
   writtenEvidence: ReadonlySet<string>, selfIds: ReadonlySet<string>, checks: readonly InsightCheck[] | null,
+  allowLegacyFragments = checks !== null,
 ): InsightReport {
   const body = outputObject(response)
   if (body.format !== undefined && body.format !== INSIGHT_PROMPT_VERSION) return invalidOutput('formatVersion', 'format', INSIGHT_PROMPT_VERSION, 'unsupported')
   const citations = array(body.citations, 200, (value): InsightCitation => {
     const citation = object(value, 'citations[]')
-    const fragments = array(citation.fragments, 50, fragment => ({
-      sources: sourceIds(object(fragment, 'citations[].fragments[]').messageIds, writtenEvidence, true, 'citations[].fragments[].messageIds').map(id => refs.get(id)!),
-    }), 'citations[].fragments')
-    if (!fragments.length) return invalidOutput('emptyFragments', 'citations[].fragments', 'nonempty', 0)
-    return { id: string(citation.id, 128, 'citations[].id'), conversationId, fragments }
+    let messageIds: string[]
+    if (allowLegacyFragments && 'fragments' in citation) {
+      const groups = array(citation.fragments, 50, fragment =>
+        sourceIds(object(fragment, 'citations[].fragments[]').messageIds, writtenEvidence, true, 'citations[].fragments[].messageIds'), 'citations[].fragments')
+      if (!groups.length) return invalidOutput('sourceRequired', 'citations[].fragments', 'nonempty', 0)
+      messageIds = unique(groups.flat())
+    } else {
+      if (!allowLegacyFragments && Object.keys(citation).some(key => key !== 'id' && key !== 'messageIds')) {
+        return invalidOutput('flatCitationRequired', 'citations[]', 'id and messageIds', 'unexpected field')
+      }
+      messageIds = sourceIds(citation.messageIds, writtenEvidence, true, 'citations[].messageIds')
+    }
+    return { id: string(citation.id, 128, 'citations[].id'), conversationId, sources: messageIds.map(id => refs.get(id)!) }
   }, 'citations')
   const citationIds = new Set(citations.map(citation => citation.id))
   const usedCitations = new Set<string>()

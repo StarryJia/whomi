@@ -198,6 +198,21 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         for (const [width, height] of [[1280, 800], [960, 640]]) {
           await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
           await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
+          const meaning = article.locator('.insight-prediction-meaning')
+          await expect(meaning.locator('span')).toHaveText(['E · 温和外向', 'S · 温和实感'])
+          const summary = await meaning.evaluate(row => {
+            const [first, second] = Array.from(row.children, item => item.getBoundingClientRect())
+            const range = document.createRange()
+            range.selectNodeContents(row)
+            const text = range.toString()
+            const bounds = row.getBoundingClientRect()
+            return { text, gap: second.left - first.right, lineOffset: second.top - first.top,
+              leftMargin: first.left - bounds.left, rightMargin: bounds.right - second.right }
+          })
+          expect(summary.text).toBe('E · 温和外向 S · 温和实感')
+          expect(summary.gap).toBeGreaterThanOrEqual(16)
+          expect(Math.abs(summary.lineOffset)).toBeLessThan(1)
+          expect(Math.abs(summary.leftMargin - summary.rightMargin)).toBeLessThan(2)
           const link = article.getByRole('button', { name: scene.trim(), exact: true })
           await link.evaluate(el => el.scrollIntoView({ block: 'center' }))
           const lines = await link.evaluate(quoteLines)

@@ -100,8 +100,11 @@ button.insight-report-row:active { background: var(--pressed); }
 }
 .insight-prediction-unknown { color: color-mix(in srgb, var(--text-muted) 72%, var(--surface)); }
 .insight-prediction-mild { color: color-mix(in srgb, var(--text) 56%, var(--surface)); }
-.insight-prediction-meaning { font-size: clamp(19px, 2vw, 26px); font-weight: 600; line-height: 1.5; }
-.insight-prediction-meaning span { display: inline-block; }
+.insight-prediction-meaning {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 6px clamp(16px, 2.2vw, 24px);
+  font-size: clamp(19px, 2vw, 26px); font-weight: 600; line-height: 1.5;
+}
+.insight-prediction-meaning span { white-space: nowrap; }
 .insight-prediction + .insight-chapter { padding-top: clamp(24px, 3vw, 34px); }
 .insight-chapter + .insight-chapter { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
 .insight-chapter h2 { margin: 0 0 14px; font-size: clamp(26px, 2.7vw, 34px); line-height: 1.35; letter-spacing: -.035em; }

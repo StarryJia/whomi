@@ -359,7 +359,7 @@ test.each([false, true])('writing recompresses facts after a larger checked find
     expect(payload.checks[0].finding).toEqual(finding)
     expect(payload.observations).toEqual([{ text: '本人已安排本次活动。', sourceIds: ['1'] }])
     return result({ ...noConclusion, aboutYou: [{ content: [{ text: '你已安排这次活动。', citationId: 'arrangement' }] }],
-      citations: [{ id: 'arrangement', fragments: [{ messageIds: ['1'] }] }] })
+      citations: [{ id: 'arrangement', messageIds: ['1'] }] })
   })
   const checkpoint = createInsightCheckpoint('7', model, defaultInsightPrompts, limits)
   checkpoint.stage = 'checking'
@@ -860,7 +860,7 @@ test('reading a later correction settles a candidate without a separate check an
     return result({
       ...noConclusion,
       relationship: [{ content: [{ text: 'ta 上个月订了场地，你随后修正了每次的说法。', citationId: 'last-month' }] }],
-      citations: [{ id: 'last-month', fragments: [{ messageIds: ['3', '4'] }] }],
+      citations: [{ id: 'last-month', messageIds: ['3', '4'] }],
     })
   })
   const configured = { ...input, limits: { ...limits, maxCalls: 4 } }
@@ -869,7 +869,7 @@ test('reading a later correction settles a candidate without a separate check an
   const report = await generateInsight({ ...configured, checkpoint: state.checkpoint }, deps)
   expect(stages).toEqual(['reading', 'reading', 'writing', 'writing'])
   expect(state.checkpoint?.callsReserved).toBe(4)
-  expect(report.citations[0].fragments[0].sources).toEqual([{ messageId: '3', revision: 'rev-3' }, { messageId: '4', revision: 'rev-4' }])
+  expect(report.citations[0].sources).toEqual([{ messageId: '3', revision: 'rev-3' }, { messageId: '4', revision: 'rev-4' }])
 })
 
 test('reading can revise a candidate, settle it, and reopen the same record when new evidence requires a check', async () => {
@@ -1037,7 +1037,7 @@ test('later evidence revises a first impression through a bounded reread without
     return result({
       aboutYou: [{ content: [{ text: '你提出了三个办法', citationId: 'first' }] }],
       relationship: [{ content: [{ text: 'ta 后来主动征求建议', citationId: 'later' }] }],
-      citations: [{ id: 'first', fragments: [{ messageIds: ['1'] }] }, { id: 'later', fragments: [{ messageIds: ['3'] }] }],
+      citations: [{ id: 'first', messageIds: ['1'] }, { id: 'later', messageIds: ['3'] }],
       limitations: ['这段材料只显示两次互动。'], judgments: [{
         dimension: 'TF', direction: null, text: '你提出解决办法，ta 主动求助的时机也不同。',
         supportingIds: ['1'], counterexampleIds: ['3'], alternativeExplanations: ['当时需求不同。'], limitations: ['适用范围有限。'],
@@ -1051,7 +1051,7 @@ test('later evidence revises a first impression through a bounded reread without
     .toEqual(state.writes.filter(checkpoint => checkpoint.stage === 'checking').map(() => ['1', '2', '3']))
   expect(state.reads).toContainEqual(['3'])
   expect(report.format).toBe('conversation-insights-v1')
-  expect(report.citations[1].fragments[0].sources).toEqual([{ messageId: '3', revision: 'rev-3' }])
+  expect(report.citations[1].sources).toEqual([{ messageId: '3', revision: 'rev-3' }])
   expect(report.judgments?.[0]).toMatchObject({
     direction: null,
     supportingSources: [{ messageId: '1', revision: 'rev-1' }],
@@ -1553,7 +1553,7 @@ test('read-backed facts can receive a cited neutral report without a checked int
     }
     return result({
       ...noConclusion, aboutYou: [{ content: [{ text: '你明确了自己能陪同的日期', citationId: 'day' }] }],
-      citations: [{ id: 'day', fragments: [{ messageIds: ['1'] }] }],
+      citations: [{ id: 'day', messageIds: ['1'] }],
     })
   })
   const report = await generateInsight(input, deps)
@@ -1575,12 +1575,12 @@ test.each([true, false])('a frozen source is citable from an open thread only wh
     expect(payload.openThreads.length).toBe(includeThread ? 1 : 0)
     return result({
       ...noConclusion, aboutYou: [{ content: [{ text: '你提到包裹不急', citationId: 'parcel' }] }],
-      citations: [{ id: 'parcel', fragments: [{ messageIds: ['2'] }] }],
+      citations: [{ id: 'parcel', messageIds: ['2'] }],
     })
   })
   if (includeThread) {
     await expect(generateInsight(input, deps)).resolves.toMatchObject({
-      citations: [{ id: 'parcel', fragments: [{ sources: [{ messageId: '2', revision: 'rev-2' }] }] }],
+      citations: [{ id: 'parcel', sources: [{ messageId: '2', revision: 'rev-2' }] }],
     })
   } else {
     await expect(generateInsight(input, deps)).rejects.toMatchObject({ code: 'INVALID_EVIDENCE' })

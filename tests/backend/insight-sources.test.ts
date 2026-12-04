@@ -255,14 +255,14 @@ test('报告拒绝未完整覆盖、跨会话或版本不符的来源', async ()
   const report: InsightReport = {
     format: 'conversation-insights-v1',
     aboutYou: [{ content: [{ text: '我先询问几点开始。', citationId: 'time' }] }], relationship: [],
-    citations: [{ id: 'time', conversationId: '1', fragments: [{ sources: [{ messageId: '1', revision: source.revision }] }] }], limitations: [],
+    citations: [{ id: 'time', conversationId: '1', sources: [{ messageId: '1', revision: source.revision }] }], limitations: [],
   }
   await expect(repository.completeAnalysis(task.id, report)).rejects.toHaveProperty('code', 'ANALYSIS_INCOMPLETE')
   await repository.saveInsightCheckpoint(task.id, 'complete', ['1', '4'], 2500)
   await expect(repository.completeAnalysis(task.id, { ...report, citations: [{ ...report.citations[0], conversationId: '2' }] }))
     .rejects.toHaveProperty('code', 'INVALID_INSIGHT_CITATION')
   for (const ref of [{ messageId: '2', revision: source.revision }, { messageId: '1', revision: '0'.repeat(64) }]) {
-    const citations = [{ ...report.citations[0], fragments: [{ sources: [ref] }] }]
+    const citations = [{ ...report.citations[0], sources: [ref] }]
     await expect(repository.completeAnalysis(task.id, { ...report, citations })).rejects.toHaveProperty('code', 'INVALID_INSIGHT_CITATION')
   }
   expect(repository.getAnalysis(task.id)).not.toHaveProperty('insightContentRevision')
@@ -336,14 +336,14 @@ test('一条已保存的引用异常时，报告列表、正文和其余引用�
     const task = await repository.confirmAnalysis({ token: preparation.token, requestId })
     ids.push(task.id)
     const [source] = repository.readInsightSources({ taskId: task.id, messageIds: ['1'] })
-    const citation = { id: 'time', conversationId: '1', fragments: [{ sources: [{ messageId: '1', revision: source.revision }] }] }
+    const citation = { id: 'time', conversationId: '1', sources: [{ messageId: '1', revision: source.revision }] }
     const report: InsightReport = {
       format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '那次问时间', citationId: 'time' }, { text: '稍后又问', citationId: 'later' }] }],
       citations: [citation, { ...citation, id: 'later' }], relationship: [], limitations: [],
     }
     await repository.saveInsightCheckpoint(task.id, 'done', ['1', '4'])
     if (requestId === 'damaged-report') {
-      await expect(repository.completeAnalysis(task.id, { ...report, citations: [{ ...citation, fragments: [] }] }))
+      await expect(repository.completeAnalysis(task.id, { ...report, citations: [{ ...citation, sources: [] }] }))
         .rejects.toHaveProperty('code', 'INVALID_RESPONSE')
       await expect(repository.completeAnalysis(task.id, { ...report, relationship: [{ content: [{ text: '约定见面', citationId: ' ' }] }] }))
         .rejects.toHaveProperty('code', 'INVALID_RESPONSE')
@@ -352,7 +352,7 @@ test('一条已保存的引用异常时，报告列表、正文和其余引用�
   }
   const [damagedId, intactId] = ids
   const original = repository.getReport(damagedId) as InsightReport
-  const bad = { ...original.citations[1], fragments: [] }
+  const bad = { ...original.citations[1], sources: [] }
   const duplicate = { ...original.citations[0], id: 'ambiguous' }
   const foreign = { ...original.citations[0], id: 'foreign', conversationId: '2' }
   const valid = { ...original.citations[0], id: 'unavailable' }
@@ -375,7 +375,7 @@ test('一条已保存的引用异常时，报告列表、正文和其余引用�
   expect(damaged.relationship[0].content).toEqual([
     { text: '随后确认', citationId: expect.any(String) }, { text: '再次核对', citationId: valid.id }, { text: '。' },
   ])
-  const read = (citationId: string) => repository.readInsightCitation({ taskId: damagedId, citationId, fragmentIndex: 0 })
+  const read = (citationId: string) => repository.readInsightCitation({ taskId: damagedId, citationId })
   for (const part of [damaged.aboutYou[0].content[2], damaged.relationship[0].content[0]]) {
     expect(await read(part.citationId!)).toEqual({ status: 'unavailable' })
   }
@@ -386,6 +386,35 @@ test('一条已保存的引用异常时，报告列表、正文和其余引用�
   expect(await read('time')).toMatchObject({ status: 'available', highlightIds: ['1'] })
   update.run(data, '0'.repeat(64), damagedId)
   expect(await read('time')).toEqual({ status: 'expired' })
+})
+
+test('读取旧报告时按原序合并引用并重新定位原话，保留数据库原文和内容校验值', async () => {
+  const { repository, store } = await setup()
+  const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
+  const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'legacy-citations' })
+  const [self, other] = repository.analysisContext(task.id).snapshot.sources
+  const report: InsightReport = {
+    format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '九点', citationId: 'time' }] }], relationship: [],
+    citations: [{ id: 'time', conversationId: '1', sources: [other, self] }],
+  }
+  await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
+  await repository.completeAnalysis(task.id, report)
+  const data = JSON.stringify({ ...report,
+    aboutYou: [{ content: [{ text: '九点', citationId: 'time', quoteFragmentIndex: 1, quoteMessageId: self.messageId }] }],
+    citations: [{ id: 'time', conversationId: '1', fragments: [{ sources: [other, other] }, { sources: [self, other] }] }],
+  })
+  const revision = createHash('sha256').update(data).digest('hex')
+  store.writer.prepare('UPDATE ai_reports SET data=?,content_revision=? WHERE task_id=?').run(data, revision, task.id)
+
+  expect(repository.getAnalysis(task.id)).toMatchObject({ insightContentRevision: revision, report })
+  const loaded = repository.getReport(task.id)
+  expect(loaded.citations).toEqual(report.citations)
+  expect(loaded.aboutYou[0].content).toEqual([{ text: '九点', citationId: 'time', quoteMessageId: other.messageId }])
+  expect(() => validateAiResult('getReport', loaded)).not.toThrow()
+  expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'time', messageId: other.messageId }))
+    .toMatchObject({ status: 'available', highlightIds: [self.messageId, other.messageId] })
+  expect(store.reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(task.id))
+    .toEqual({ data, content_revision: revision })
 })
 
 test('回复补全或重新确认本人后，旧报告仍能定位原文，未完任务保持原来的输入版本', async () => {
@@ -400,7 +429,7 @@ test('回复补全或重新确认本人后，旧报告仍能定位原文，未�
   const report: InsightReport = {
     format: 'conversation-insights-v1', relationship: [{ content: [{ text: '对方说今天九点。', citationId: 'reply' }] }],
     aboutYou: [], limitations: [],
-    citations: [{ id: 'reply', conversationId: '1', fragments: [{ sources: [{ messageId: source.id, revision: source.revision }] }] }],
+    citations: [{ id: 'reply', conversationId: '1', sources: [{ messageId: source.id, revision: source.revision }] }],
   }
   expect(repository.analysisContext(task.id).snapshot?.sources[0]).toEqual({ messageId: '1', revision: expect.any(String) })
   await repository.saveInsightCheckpoint(task.id, 'done', ['1', '4'])
@@ -408,7 +437,7 @@ test('回复补全或重新确认本人后，旧报告仍能定位原文，未�
 
   const inProgress = await begin('stopped-before-resolution')
   await repository.saveAnalysis(inProgress.id, { state: 'stopped' })
-  const read = () => repository.readInsightCitation({ taskId: task.id, citationId: 'reply', fragmentIndex: 0 })
+  const read = () => repository.readInsightCitation({ taskId: task.id, citationId: 'reply' })
   store.writer.exec("UPDATE message_replies SET target_message_id=1,original_id='first',id_namespace='source',state='resolved' WHERE message_id=4")
   expect(await read()).toMatchObject({ status: 'available', highlightIds: ['4'] })
   expect(() => repository.readInsightSources({ taskId: inProgress.id, messageIds: ['4'] })).toThrow()
@@ -445,7 +474,7 @@ test.each([10, 12, 13])('版本 %i 升级时按真实引用识别微信撤回，
   const ready = await begin('old-report')
   const [old] = repository.readInsightSources({ taskId: ready.id, messageIds: ['1'] })
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '旧报告的判断。', citationId: 'a' }] }],
-    relationship: [], limitations: [], citations: [{ id: 'a', conversationId: '1', fragments: [{ sources: [{ messageId: '1', revision: old.revision }] }] }] }
+    relationship: [], limitations: [], citations: [{ id: 'a', conversationId: '1', sources: [{ messageId: '1', revision: old.revision }] }] }
   await repository.saveInsightCheckpoint(ready.id, 'ready', ['1', '4'])
   await repository.completeAnalysis(ready.id, report)
   const stopped = await begin('old-pause')
@@ -464,7 +493,7 @@ test.each([10, 12, 13])('版本 %i 升级时按真实引用识别微信撤回，
   expect(store.reader.prepare('SELECT member_id,kind FROM messages WHERE id=4').get()).toEqual({ member_id: 2n, kind: 'reply' })
   expect(repository.getAnalysis(ready.id).report).toEqual(report)
   expect(repository.readInsightSources({ taskId: stopped.id, messageIds: ['1'] })).toEqual([old])
-  const citation = await repository.readInsightCitation({ taskId: ready.id, citationId: 'a', fragmentIndex: 0 })
+  const citation = await repository.readInsightCitation({ taskId: ready.id, citationId: 'a' })
   expect(citation).toMatchObject({ status: 'available', highlightIds: ['1'] })
   if (citation.status === 'available') expect(citation.page.items.find(m => m.id === '1')).toMatchObject({
     kind: 'system', senderKind: 'system', memberId: null, senderName: '', isSelf: false, text: old.text,
@@ -487,7 +516,7 @@ test('保存后引用只高亮实际证据，报告删除和整会话删除撤�
       aboutYou: [{ content: [{ text: '我先询问时间。', citationId: 'time' }] }],
       relationship: [], limitations: [],
       judgments: [{ dimension: 'JP' as const, direction: 'J' as const, text: '我先询问时间。', supportingSources: [{ messageId: source[0].id, revision: source[0].revision }], counterexampleSources: [], alternativeExplanations: [], limitations: [] }],
-      citations: [{ id: 'time', conversationId, fragments: [{ sources: source.map(message => ({ messageId: message.id, revision: message.revision })) }] }],
+      citations: [{ id: 'time', conversationId, sources: source.map(message => ({ messageId: message.id, revision: message.revision })) }],
     }
   }
   async function complete(taskId: string, conversationId: string, ids: string[]) {
@@ -502,7 +531,7 @@ test('保存后引用只高亮实际证据，报告删除和整会话删除撤�
   await complete(second.id, '1', ['1', '4'])
   const other = await begin('2', 'other')
   await complete(other.id, '2', ['5'])
-  const read = () => repository.readInsightCitation({ taskId: first.id, citationId: 'time', fragmentIndex: 0 })
+  const read = () => repository.readInsightCitation({ taskId: first.id, citationId: 'time' })
   const located = await read()
   expect(located).toMatchObject({ status: 'available', highlightIds: ['1', '2'], page: { items: [{ id: '1' }, { id: '4' }, { id: '2' }, { id: '3' }] } })
   expect(() => validateAiResult('readInsightCitation', located)).not.toThrow()
@@ -510,7 +539,7 @@ test('保存后引用只高亮实际证据，报告删除和整会话删除撤�
   const renamed = await repository.renameAnalysis({ taskId: first.id, title: '那次合作' })
   await repository.renameAnalysis({ taskId: second.id, title: '那次合作' })
   expect(renamed).toMatchObject({ id: first.id, title: '那次合作', insightContentRevision: completedFirst.insightContentRevision, report: completedFirst.report })
-  expect(await repository.readInsightCitation({ taskId: first.id, citationId: 'missing', fragmentIndex: 0 })).toEqual({ status: 'unavailable' })
+  expect(await repository.readInsightCitation({ taskId: first.id, citationId: 'missing' })).toEqual({ status: 'unavailable' })
   store.writer.exec(`INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms)
     VALUES(6,1,2,'member','小林','text','这条消息是后来导入的。',4,${start + 1})`)
   expect(await read()).toMatchObject({ status: 'available', highlightIds: ['1', '2'] })
@@ -539,36 +568,40 @@ test('人格观察可保留未知，依据与反例按保存的版本分别回�
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'personality-evidence' })
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
-  const narrativeId = 'mbti.0.supporting'
+  const narrativeId = 'mbti.0.supporting.0'
   const report: InsightReport = {
     format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '对方答复', citationId: narrativeId }] }],
-    relationship: [], citations: [{ id: narrativeId, conversationId: '1', fragments: [{ sources: [other] }] }], limitations: [],
+    relationship: [], citations: [{ id: narrativeId, conversationId: '1', sources: [other] }], limitations: [],
     judgments: [
-      { dimension: 'JP', direction: 'J', text: '你先确认了开始时间。', supportingSources: [self], counterexampleSources: [other], alternativeExplanations: [], limitations: [] },
+      { dimension: 'JP', direction: 'J', text: '你先确认了开始时间。', supportingSources: [self, other], counterexampleSources: [other], alternativeExplanations: [], limitations: [] },
       { dimension: 'EI', direction: null, text: '这些发言没有描述你独处或社交后的感受。', supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
     ],
   }
   await repository.completeAnalysis(task.id, report)
   const saved = repository.getReport(task.id)
   expect(saved.judgments?.[0]).toMatchObject({
-    supportingSources: [{ ...self, excerpts: ['我们几点开始？'] }],
+    supportingSources: [{ ...self, excerpts: ['我们几点开始？'] }, { ...other, excerpts: ['今天九点。'] }],
     counterexampleSources: [{ ...other, excerpts: ['今天九点。'] }],
   })
   expect(repository.listAnalyses()[0].report?.judgments).toEqual(report.judgments)
   expect(() => validateAiResult('getReport', saved)).not.toThrow()
-  const support = judgmentCitation(saved, '1', 0, 'supporting')!
-  const counter = judgmentCitation(saved, '1', 0, 'counterexample')!
-  const read = (citationId: string, fragmentIndex = 0) => repository.readInsightCitation({ taskId: task.id, citationId, fragmentIndex })
+  const support = judgmentCitation(saved, '1', 0, 'supporting', 0)!
+  const secondSupport = judgmentCitation(saved, '1', 0, 'supporting', 1)!
+  const counter = judgmentCitation(saved, '1', 0, 'counterexample', 0)!
+  const read = (citationId: string) => repository.readInsightCitation({ taskId: task.id, citationId })
   expect(support.id).not.toBe(narrativeId)
   expect(await read(support.id)).toMatchObject({ status: 'available', highlightIds: [self.messageId] })
+  expect(await read(secondSupport.id)).toMatchObject({ status: 'available', highlightIds: [other.messageId] })
+  expect(await read('mbti.0.supporting')).toMatchObject({ status: 'available', highlightIds: [self.messageId] })
   expect(await read(narrativeId)).toMatchObject({ status: 'available', highlightIds: [other.messageId] })
   expect(await read(counter.id)).toMatchObject({ status: 'available', highlightIds: [other.messageId] })
-  expect(judgmentCitation(saved, '1', 1, 'supporting')).toBeUndefined()
-  expect(await read(support.id, 1)).toEqual({ status: 'unavailable' })
+  expect(judgmentCitation(saved, '1', 1, 'supporting', 0)).toBeUndefined()
+  expect(await read('mbti.0.supporting.2')).toEqual({ status: 'unavailable' })
   store.writer.prepare('UPDATE messages SET text=? WHERE id=?').run('过期原文', self.messageId)
-  expect(repository.getReport(task.id).judgments?.[0].supportingSources).toEqual([self])
+  expect(repository.getReport(task.id).judgments?.[0].supportingSources).toEqual([self, { ...other, excerpts: ['今天九点。'] }])
   expect(repository.getReport(task.id).judgments?.[0].counterexampleSources).toMatchObject([{ excerpts: ['今天九点。'] }])
   expect(await read(support.id)).toEqual({ status: 'expired' })
+  expect(await read(secondSupport.id)).toMatchObject({ status: 'available', highlightIds: [other.messageId] })
 })
 
 test('已保存的人格观察可按单条依据打开第 201 个来源', async () => {
@@ -588,8 +621,8 @@ test('已保存的人格观察可按单条依据打开第 201 个来源', async 
   }
   await repository.saveInsightCheckpoint(task.id, 'done', sources.map(ref => ref.messageId))
   await repository.completeAnalysis(task.id, report)
-  const citation = judgmentCitation(report, '1', 0, 'supporting')!
-  expect(await repository.readInsightCitation({ taskId: task.id, citationId: citation.id, fragmentIndex: 200 }))
+  const citation = judgmentCitation(report, '1', 0, 'supporting', 200)!
+  expect(await repository.readInsightCitation({ taskId: task.id, citationId: citation.id }))
     .toMatchObject({ status: 'available', highlightIds: ['300'] })
 })
 
@@ -606,32 +639,32 @@ test('存档的短引文必须逐字来自对应消息，打开报告时保留�
   report.judgments![0].supportingSources[0].excerpts = ['我们', '几点开始']
   await repository.completeAnalysis(task.id, report)
   expect(repository.getReport(task.id)).toEqual(report)
-  expect(judgmentCitation(report, '1', 0, 'supporting')?.fragments).toEqual([{ sources: [self] }])
+  expect(judgmentCitation(report, '1', 0, 'supporting', 0)?.sources).toEqual([self])
 })
 
-test('普通正文的原话定位到唯一匹配的片段，概述和重复原话仍按整处引用阅读', async () => {
+test('普通正文的原话定位到唯一匹配的来源消息，概述和重复原话仍按整处引用阅读', async () => {
   const { repository, store } = await setup()
   store.writer.prepare('UPDATE messages SET text=? WHERE id=1').run('今天我们几点开始？')
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
-  const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'body-fragment' })
+  const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'body-source' })
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [{ content: [
     { text: '今天', citationId: 'c' }, { text: '你们商量了时间', citationId: 'c' },
   ] }], relationship: [{ content: [{ text: '九点', citationId: 'c' }] }],
-    citations: [{ id: 'c', conversationId: '1', fragments: [{ sources: [self] }, { sources: [other] }] }], limitations: [] }
+    citations: [{ id: 'c', conversationId: '1', sources: [self, other] }], limitations: [] }
   await repository.completeAnalysis(task.id, report)
   const loaded = repository.getReport(task.id)
-  expect(loaded.relationship[0].content[0]).toEqual({ text: '九点', citationId: 'c', quoteFragmentIndex: 1, quoteMessageId: other.messageId })
+  expect(loaded.relationship[0].content[0]).toEqual({ text: '九点', citationId: 'c', quoteMessageId: other.messageId })
   expect(loaded.aboutYou).toEqual(report.aboutYou)
   expect(() => validateAiResult('getReport', loaded)).not.toThrow()
-  const forged = { ...report, aboutYou: [{ content: [{ text: '不存在的原句', citationId: 'c', quoteFragmentIndex: 0, quoteMessageId: self.messageId }] }] }
+  const forged = { ...report, aboutYou: [{ content: [{ text: '不存在的原句', citationId: 'c', quoteMessageId: self.messageId }] }] }
   const data = JSON.stringify(forged)
   store.writer.prepare('UPDATE ai_reports SET data=?,content_revision=? WHERE task_id=?').run(data, createHash('sha256').update(data).digest('hex'), task.id)
   expect(repository.getReport(task.id).aboutYou[0].content[0]).toEqual({ text: '不存在的原句', citationId: 'c' })
   expect(repository.listAnalyses()[0].report?.aboutYou[0].content[0]).toEqual({ text: '不存在的原句', citationId: 'c' })
   store.writer.prepare('UPDATE messages SET text=? WHERE id=4').run('后来改成了别的时间')
-  expect(repository.getReport(task.id).relationship[0].content[0]).not.toHaveProperty('quoteFragmentIndex')
+  expect(repository.getReport(task.id).relationship[0].content[0]).not.toHaveProperty('quoteMessageId')
 })
 
 test('旧判断优先匹配分析里的引语，完整展示短消息，过长的原文只保留入口', async () => {
@@ -663,15 +696,15 @@ test('短消息中已保护的内容不随旧报告展开，同一消息的普�
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [], relationship: [{ content: [
     { text: '你来定时间', citationId: 'c' }, { text: 'sample@example.invalid', citationId: 'c' },
-  ] }], citations: [{ id: 'c', conversationId: '1', fragments: [{ sources: [self] }] }], limitations: [],
+  ] }], citations: [{ id: 'c', conversationId: '1', sources: [self] }], limitations: [],
     judgments: [{ dimension: 'JP', direction: null, text: '你交给对方安排。', supportingSources: [self], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] }
   await repository.completeAnalysis(task.id, report)
   const selected = repository.getReport(task.id)
   expect(selected.judgments?.[0].supportingSources[0]).toEqual({ ...self, excerpts: [] })
-  expect(selected.relationship[0].content).toEqual([{ text: '你来定时间', citationId: 'c', quoteFragmentIndex: 0, quoteMessageId: self.messageId }, { text: 'sample@example.invalid', citationId: 'c' }])
+  expect(selected.relationship[0].content).toEqual([{ text: '你来定时间', citationId: 'c', quoteMessageId: self.messageId }, { text: 'sample@example.invalid', citationId: 'c' }])
 })
 
-test('同片段内相隔百条的原话可直接定位，其他片段和会话的消息不能作为落点', async () => {
+test('同一引用内相隔百条的原话可直接定位，引用外的本会话和其他会话消息不能作为落点', async () => {
   const { repository, store } = await setup()
   store.writer.prepare('UPDATE messages SET text=? WHERE id=1').run('今天几点开始？')
   const insert = store.writer.prepare(`INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms)
@@ -686,12 +719,12 @@ test('同片段内相隔百条的原话可直接定位，其他片段和会话�
   const last = sources.at(-1)!
   await repository.saveInsightCheckpoint(task.id, 'done', sources.map(ref => ref.messageId))
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '今天', citationId: 'when' }] }], relationship: [{ content: [{ text: '九点', citationId: 'when' }] }],
-    citations: [{ id: 'when', conversationId: '1', fragments: [{ sources: [middle] }, { sources: [first, last] }] }], limitations: [] }
+    citations: [{ id: 'when', conversationId: '1', sources: [first, last] }], limitations: [] }
   await repository.completeAnalysis(task.id, report)
   const loaded = repository.getReport(task.id)
-  expect(loaded.relationship[0].content[0]).toEqual({ text: '九点', citationId: 'when', quoteFragmentIndex: 1, quoteMessageId: last.messageId })
+  expect(loaded.relationship[0].content[0]).toEqual({ text: '九点', citationId: 'when', quoteMessageId: last.messageId })
   expect(loaded.aboutYou).toEqual(report.aboutYou)
-  const input = { taskId: task.id, citationId: 'when', fragmentIndex: 1 }
+  const input = { taskId: task.id, citationId: 'when' }
   const defaultWindow = await repository.readInsightCitation(input)
   const anchored = await repository.readInsightCitation({ ...input, messageId: last.messageId })
   expect(defaultWindow.status === 'available' && defaultWindow.page.items.some(message => message.id === last.messageId)).toBe(false)

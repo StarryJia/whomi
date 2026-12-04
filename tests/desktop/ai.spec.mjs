@@ -24,7 +24,7 @@ test('real Pi process persists analysis reports and dialogue through the isolate
       completeModel(response, { text: JSON.stringify({
         aboutYou: [{ content: [{ text: '你约定了时间。', citationId: 'time' }] }],
         relationship: [{ content: [{ text: '你们商量了见面的时间。' }] }],
-        citations: [{ id: 'time', fragments: [{ messageIds: [source.id] }] }], limitations: [], judgments: sampleJudgments(),
+        citations: [{ id: 'time', messageIds: [source.id] }], limitations: [], judgments: sampleJudgments(),
       }) })
     })
   })

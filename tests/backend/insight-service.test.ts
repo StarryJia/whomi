@@ -67,7 +67,7 @@ async function queueFixture(beforeSave?: (id: string, state: AnalysisTask['state
       requests.push(entry.modelId + ':write')
       await insight.record({ type: 'request', requestId: 'write', kind: 'inference', success: true, spans: [], checkpoint: 'write', usage: {} })
       const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
-      return { text: JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'walk', fragments: [{ messageIds: [entry.conversationId] }] }], judgments: sampleJudgments() }), usage: {}, checkpoint: 'write' }
+      return { text: JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'walk', messageIds: [entry.conversationId] }], judgments: sampleJudgments() }), usage: {}, checkpoint: 'write' }
     } },
   })
   onTestFinished(() => service.close())

@@ -15,7 +15,7 @@ const snapshot = (length: number): InsightSnapshot => ({ taskId: '5', scope: { k
   sourceStartTimeMs: null, sourceEndTimeMs: null, createdAtMs: 0, sources: Array.from({ length }, (_, i) => source(i)) })
 const report = (...indices: number[]): InsightReport => ({
   format: 'conversation-insights-v1', aboutYou: [], relationship: [],
-  citations: [{ id: 'a', conversationId: '9', fragments: [{ sources: indices.map(source) }] }],
+  citations: [{ id: 'a', conversationId: '9', sources: indices.map(source) }],
 })
 const segments = (count: number): InsightSegmentPlan[] => Array.from({ length: count }, (_, i) => ({
   index: i, startIndex: i * 10, endIndex: i * 10 + 9, startMessageId: source(i * 10).messageId,
@@ -69,7 +69,7 @@ test.each([
   const snap = snapshot(lateOnly ? 50 : 10), last = snap.sources.at(-1)!.messageId
   const paragraph = { content: [{ text: '商定时间。' }] }
   const aboutYou = [{ content: [{ text: '确认', citationId: 'c' }] }, paragraph]
-  const citations = [{ id: 'c', fragments: [{ messageIds: [last] }] }]
+  const citations = [legacy ? { id: 'c', fragments: [{ messageIds: [last] }] } : { id: 'c', messageIds: [last] }]
   const judgments = sampleJudgments()
   const text = JSON.stringify({ aboutYou, relationship: [paragraph], citations,
     judgments: legacy ? judgments.map(({ confidence, ...row }) => row) : judgments })
@@ -90,7 +90,7 @@ test.each([
   expect(prompts).toHaveLength(legacy && !lateOnly ? 1 : 2)
   const correction = prompts[1] ?? ''
   expect(correction.includes('前 60%')).toBe(lateOnly)
-  for (const term of ['aboutYou 第 2 段', 'relationship 第 1 段', '连续原话或具体事件短语']) {
+  for (const term of ['aboutYou 第 2 段', 'relationship 第 1 段', '连续原话或具体事件短语', '通过 citations 中的 messageIds']) {
     expect(correction.includes(term)).toBe(!legacy)
   }
   expect(result).toMatchObject({ aboutYou, relationship: [paragraph] })

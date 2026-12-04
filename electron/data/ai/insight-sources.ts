@@ -137,7 +137,7 @@ export function populateReportExcerpts(db: Store['reader'], conversationId: bigi
   const refs = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources])
   const ids = new Set(refs.map(ref => ref.messageId))
   for (const citation of citations.values()) {
-    for (const fragment of citation.fragments) for (const ref of fragment.sources) ids.add(ref.messageId)
+    for (const ref of citation.sources) ids.add(ref.messageId)
   }
   if (!ids.size) return
   const originals = snapshot ? readSavedInsightSources(db, conversationId, snapshot, ids) : new Map<string, { revision: string; text: string }>()
@@ -175,13 +175,9 @@ export function populateReportExcerpts(db: Store['reader'], conversationId: bigi
   for (const paragraph of [...report.aboutYou, ...report.relationship]) {
     for (const part of paragraph.content) {
       const citation = part.citationId && citations.get(part.citationId)
-      if (!citation || citation.fragments.some(fragment => fragment.sources.some(ref => originalText(ref) === undefined))) continue
-      const positions = citation.fragments.flatMap((fragment, index) => fragment.sources
-        .filter(ref => matches(ref, part.text)).map(ref => ({ index, messageId: ref.messageId })))
-      if (positions.length === 1) {
-        part.quoteFragmentIndex = positions[0].index
-        part.quoteMessageId = positions[0].messageId
-      }
+      if (!citation || citation.sources.some(ref => originalText(ref) === undefined)) continue
+      const matching = citation.sources.filter(ref => matches(ref, part.text))
+      if (matching.length === 1) part.quoteMessageId = matching[0].messageId
     }
   }
 }

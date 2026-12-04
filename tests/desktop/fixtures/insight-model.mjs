@@ -17,7 +17,7 @@ export function safetyReport() {
     aboutYou: [{ content: [{ text: '你说「' }, { text: '我有伤害自己的念头', citationId: 'risk' },
       { text: '」，明确表达了当时的自伤想法，也说自己感到害怕。' }] }],
     relationship: [{ content: [{ text: 'ta 表示愿意陪你寻求帮助。' }] }],
-    citations: [{ id: 'risk', fragments: [{ messageIds: ['1'] }] }],
+    citations: [{ id: 'risk', messageIds: ['1'] }],
     judgments: sampleJudgments(),
   }
 }
@@ -68,8 +68,8 @@ export function suggestionReport() {
     aboutYou: [{ content: [{ text: '你一开始就给了三个办法', citationId: 'suggestion-shift' }] }],
     relationship: [{ content: [{ text: 'ta 也会主动问你有没有主意。', citationId: 'asked-later' }] }],
     citations: [
-      { id: 'suggestion-shift', fragments: [{ messageIds: ['1'] }, { messageIds: ['3'] }] },
-      { id: 'asked-later', fragments: [{ messageIds: ['3'] }] },
+      { id: 'suggestion-shift', messageIds: ['1'] },
+      { id: 'asked-later', messageIds: ['3'] },
     ],
     judgments: sampleJudgments({ TF: {
       direction: null, text: '不同阶段对建议的需要不同。',

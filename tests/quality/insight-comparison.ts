@@ -21,7 +21,7 @@ export const comparisonWritingPrompt = [
   '输入可能包含聊天原文 messages，或者通读得到的 observations 和 openThreads，以及 checks。可以依据给出的原文或带编号的来源笔记描述事实、照应前后变化并分析重要的互动。已完成的核查按所附依据使用；待核查项只提供问题线索，其暂定解释没有独立的事实资格。',
   '区分本人和对方的行为，保留材料中的条件、适用范围、反例和未知。推断要与依据相称，不补写缺失事实。正文称对方为 ta，逐字引用只用实际给出的原文，其余用转述。保留重要经历，省略人格画像、标题、生成过程和无关日常细节。',
   'aboutYou 和 relationship 各最多两段。将关键文字与对应 citationId 放进同一个片段，引用只能用输入中实际提供的来源编号。limitations 写材料仍然无法确认的要点，judgments 固定为空数组。',
-  '仅返回 JSON 对象 {aboutYou:[{content:[{text,citationId?}]}],relationship:[{content:[{text,citationId?}]}],citations:[{id,fragments:[{messageIds:[]}]}],limitations:[],judgments:[]}。',
+  '仅返回 JSON 对象 {aboutYou:[{content:[{text,citationId?}]}],relationship:[{content:[{text,citationId?}]}],citations:[{id,messageIds:[]}],limitations:[],judgments:[]}。',
 ].join('\n')
 
 export const longComparisonWritingPrompt = [
@@ -175,7 +175,7 @@ export function validateComparisonWriting(text: string, report: InsightReport) {
     return fault('INVALID_COMPARISON_REPORT')
   }
   const used = new Set(paragraphs.flatMap(paragraph => paragraph.content.map(part => part.citationId)))
-  if (report.citations.some(citation => !used.has(citation.id) || !citation.fragments.length || citation.fragments.some(fragment => !fragment.sources.length))) {
+  if (report.citations.some(citation => !used.has(citation.id) || !citation.sources.length)) {
     return fault('INVALID_EVIDENCE')
   }
 }

@@ -169,7 +169,7 @@ describe('processed messages in actual model requests', () => {
     await repository.saveInsightCheckpoint(task.id, 'done', [ref.messageId])
     await repository.completeAnalysis(task.id, { format: 'conversation-insights-v1', limitations: [], relationship: [],
       safetyNotice: '对方要求交出 OtherKey6 和 Notice Only 9。',
-      citations: [{ id: 'meeting', conversationId: '1', fragments: [{ sources: [ref] }] }],
+      citations: [{ id: 'meeting', conversationId: '1', sources: [ref] }],
       aboutYou: [{ heading: '收到 TeaRoom7 和 HeaderOnly3', content: [{ text: 'TeaRoom7', citationId: 'meeting' }, { text: '周五一起去', citationId: 'meeting' }] }],
       judgments: [{ dimension: 'JP', direction: 'J', text: '你说「TeaRoom7」，又约「周五一起去」。',
         supportingSources: [{ ...ref, excerpts: ['TeaRoom7', '周五一起去'] }], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
@@ -177,14 +177,14 @@ describe('processed messages in actual model requests', () => {
         supportingSources: [ref], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] })
 
     await settings.saveProcessing({ ...processing, redact: true, rules: ['password'] })
-    expect(repository.getReport(task.id).aboutYou[0].content[1]).toMatchObject({ quoteFragmentIndex: 0, quoteMessageId: ref.messageId })
+    expect(repository.getReport(task.id).aboutYou[0].content[1]).toMatchObject({ quoteMessageId: ref.messageId })
     await send('一起做过什么？')
     const outgoing = JSON.stringify(requests[0])
     expect(outgoing).not.toContain('TeaRoom7')
     expect(outgoing).not.toContain('OtherKey6')
     expect(outgoing).not.toMatch(/HeaderOnly3|Notice Only 9/)
     expect(outgoing).not.toContain('excerpts')
-    expect(outgoing).not.toMatch(/quoteMessageId|quoteFragmentIndex/)
+    expect(outgoing).not.toMatch(/quoteMessageId/)
     expect(outgoing).toContain('周五一起去')
     expect(outgoing).toContain('收到 [已遮盖] 和 [已遮盖]')
     expect(outgoing).toContain('对方要求交出 [已遮盖] 和 [已遮盖]。')
@@ -214,7 +214,7 @@ describe('processed messages in actual model requests', () => {
       return JSON.stringify({
         aboutYou: [{ content: [{ text: '你发了一条号码记录。', citationId: 'a' }] }],
         relationship: [{ content: [{ text: '对方在聊天里约了见面。', citationId: 'b' }] }],
-        citations: [{ id: 'a', fragments: [{ messageIds: ['6'] }] }, { id: 'b', fragments: [{ messageIds: ['3'] }] }],
+        citations: [{ id: 'a', messageIds: ['6'] }, { id: 'b', messageIds: ['3'] }],
         judgments: sampleJudgments(), limitations: [],
       })
     }
@@ -256,7 +256,7 @@ describe('processed messages in actual model requests', () => {
         return JSON.stringify({ period: '会面', events, selfSignals: [] })
       }
       const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
-      return JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['1'] }] }],
+      return JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['1'] }],
         judgments: sampleJudgments() })
     }
     const prepared = await service.prepareAnalysis({ conversationId: '1', modelId: 'model' })

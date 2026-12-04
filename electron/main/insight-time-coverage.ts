@@ -19,14 +19,14 @@ export function paragraphCitationCorrection(report: InsightReport): string {
   })
   if (!missing.length) return ''
   return `请为缺少引用的段落补充 citationId：${missing.join('；')}。将引用绑定到连续原话或具体事件短语，` +
-    '通过 citations 中的 fragments.messageIds 定位到相应消息。有阶段证据卡时使用对应事件的 messageIds。请提交完整报告 JSON。'
+    '通过 citations 中的 messageIds 定位到相应消息。有阶段证据卡时使用对应事件的 messageIds。请提交完整报告 JSON。'
 }
 
 export function analyzeInsightTimeCoverage(
   snapshot: InsightSnapshot, report: InsightReport, segments: readonly InsightSegmentPlan[] = [],
   evidenceCards: readonly InsightEvidenceCard[] = [],
 ): InsightTimeCoverage {
-  const cited = new Set(report.citations.flatMap(c => c.fragments.flatMap(f => f.sources.map(s => s.messageId))))
+  const cited = new Set(report.citations.flatMap(c => c.sources.map(s => s.messageId)))
   for (const judgment of report.judgments ?? []) {
     for (const ref of [...judgment.supportingSources, ...judgment.counterexampleSources]) cited.add(ref.messageId)
   }

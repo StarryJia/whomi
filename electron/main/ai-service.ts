@@ -12,7 +12,8 @@ import { defaultPrompts } from '../../src/shared/system-prompts'
 import type { AnalysisContext, TurnContext } from '../data/ai/repository'
 import { fitDialogueInstructions } from './dialogue-instructions'
 import { legacyPrompts } from '../data/ai/legacy-prompts'
-import { supportsSegmentPlanning } from '../data/ai/methodology'
+import { supportsSegmentPlanning, usesLegacyInsightCitations } from '../data/ai/methodology'
+import { restoreStoredInsightReport } from '../data/ai/stored-insight-report'
 import { acceptedThinking, insightModelProtocol, reasoningCapabilities } from '../agent/reasoning-capabilities'
 import { createHash, randomUUID } from 'node:crypto'
 import type { AiEvent, AiMethods, AiModel, AiThread, AiTurn, AiUsage, AnalysisTask } from '../../src/shared/ai-contract'
@@ -368,6 +369,9 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       const checkpoint: InsightCheckpoint | PiInsightCheckpoint | SegmentedInsightCheckpoint | null = initial.checkpoint ? parsePrivateJson(initial.checkpoint) as InsightCheckpoint | PiInsightCheckpoint | SegmentedInsightCheckpoint : null
       if (checkpoint && ![1, 'pi-insight-v1', 'segmented-insight-v1'].includes(checkpoint.version)) {
         throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
+      }
+      if (checkpoint?.report && (checkpoint.version === 1 || !initial.methodology || usesLegacyInsightCitations(initial.methodology))) {
+        checkpoint.report = restoreStoredInsightReport(checkpoint.report)
       }
       const processor = resumeProcessor ?? await analysisProcessor(id, initial.task.conversationId,
         checkpoint && checkpoint.version !== 1 ? checkpoint.processing : initial.processing)

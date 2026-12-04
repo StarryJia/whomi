@@ -276,7 +276,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(checkpoint).toMatchObject({ checkpoint: expect.any(String), requests: 3, coverage: { coveredMessageIds: ['1'] } })
     expect(JSON.stringify(fixture.events)).not.toContain('key=private')
     const sections = [{ content: [{ text: '周三散步', citationId: 'c1' }] }]
-    const report = { aboutYou: sections, relationship: sections, citations: [{ id: 'c1', fragments: [{ messageIds: ['1'] }] }], limitations: [], judgments: sampleJudgments() }
+    const report = { aboutYou: sections, relationship: sections, citations: [{ id: 'c1', messageIds: ['1'] }], limitations: [], judgments: sampleJudgments() }
     answer = response => {
       const item = { type: 'message', id: 'msg_1', role: 'assistant', content: [{ type: 'output_text', text: JSON.stringify(report) }] }
       frames(response, { type: 'response.output_item.done', output_index: 0, item },
@@ -284,7 +284,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     }
     await expect(fixture.run(checkpoint)).resolves.toMatchObject({
       aboutYou: sections, relationship: sections,
-      citations: [{ id: 'c1', fragments: [{ sources: [{ messageId: '1' }] }] }],
+      citations: [{ id: 'c1', sources: [{ messageId: '1' }] }],
     })
     const sessions = fixture.states.flatMap(state => state.checkpoint ? [JSON.parse(state.checkpoint).sessionFile] : [])
     expect(new Set(sessions).size).toBe(1)
@@ -375,7 +375,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const fixture = overloadFixture()
     const received: number[] = []
     const sections = [{ content: [{ text: '周三散步', citationId: 'c1' }] }]
-    const report = { aboutYou: sections, relationship: sections, citations: [{ id: 'c1', fragments: [{ messageIds: ['1'] }] }], limitations: [], judgments: sampleJudgments() }
+    const report = { aboutYou: sections, relationship: sections, citations: [{ id: 'c1', messageIds: ['1'] }], limitations: [], judgments: sampleJudgments() }
     answer = response => {
       received.push(Date.now())
       if (requests.length === 2) return frames(response, busy)
@@ -439,7 +439,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     })
     const selected = { ...model, model: 'gpt-6.1-sol', baseUrl: 'https://api.openai.com/v1', protocol, contextWindow: null, maxTokens: null }
     const section = [{ content: [{ text: '一起散步', citationId: 'c1' }] }]
-    const report = { aboutYou: section, relationship: section, citations: [{ id: 'c1', fragments: [{ messageIds: ['1'] }] }], limitations: [], judgments: sampleJudgments() }
+    const report = { aboutYou: section, relationship: section, citations: [{ id: 'c1', messageIds: ['1'] }], limitations: [], judgments: sampleJudgments() }
     const normalAnswer = answer
     answer = response => {
       if (!routes.at(-1)?.endsWith('/responses')) {
@@ -467,7 +467,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
       read: async () => [source], run: (request, io) => runtime.run(request, { ...options(), insight: { read: io.read,
         record: async event => { settled.push(event); await io.record(event) } } }),
     })
-    expect(saved.citations[0].fragments[0].sources).toEqual([{ messageId: '1', revision: source.revision }])
+    expect(saved.citations[0].sources).toEqual([{ messageId: '1', revision: source.revision }])
     expect(routes).toEqual(Array(2).fill('https://api.openai.com/v1/responses'))
     expect(selected.protocol).toBe(protocol)
     for (const req of requests) {

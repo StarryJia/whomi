@@ -25,9 +25,9 @@ const insight = [
 
   '时间与篇幅。覆盖所选时段的早期、中期和晚期。结合实际记录写有哪些选项、你怎样选、给了什么理由、ta 怎样回应。跨期可比的经历才能写成持续模式。区分行为转折与后来补充的旧事背景。根据消息量、时间跨度和事件密度安排详略：短对话直接写清观察；数千条消息或跨期的聊天要保留关键阶段、转折点与具体故事。个人观察、四维判断和相处正文共用的经历只展开一次。',
 
-  '报告结构。{safetyNotice?:string,aboutYou:[{heading?,content:[{text,citationId?}]}],relationship:[{heading?,content:[{text,citationId?}]}],citations:[{id,fragments:[{messageIds:[]}]}],judgments:[]}。省略顶层 limitations。aboutYou 写「个人观察」，relationship 写「你们的相处」，称对方为 ta，不建立 ta 的完整人格画像。两节中开启新主题或阶段的段落可写一级小标题 heading，短对话可省略。',
+  '报告结构。{safetyNotice?:string,aboutYou:[{heading?,content:[{text,citationId?}]}],relationship:[{heading?,content:[{text,citationId?}]}],citations:[{id,messageIds:[]}],judgments:[]}。省略顶层 limitations。aboutYou 写「个人观察」，relationship 写「你们的相处」，称对方为 ta，不建立 ta 的完整人格画像。两节中开启新主题或阶段的段落可写一级小标题 heading，短对话可省略。',
 
-  '正文引用。aboutYou 和 relationship 每段至少绑定一个 citationId。可以绑定逐字短引，也可以绑定具体事件短语。优先从证据卡 events[].excerpts 取连续原话，避开脱敏标记；叙述和引文分开，如 {"content":[{"text":"你说「"},{"text":"逐字短句","citationId":"c1"},{"text":"」，随后……"}]}。事件短语直接定位到证据卡该事件的 messageIds，不加引号。citationId 对应 citations 中的 id，fragments.messageIds 只用授权消息编号。',
+  '正文引用。aboutYou 和 relationship 每段至少绑定一个 citationId。可以绑定逐字短引，也可以绑定具体事件短语。优先从证据卡 events[].excerpts 取连续原话，避开脱敏标记；叙述和引文分开，如 {"content":[{"text":"你说「"},{"text":"逐字短句","citationId":"c1"},{"text":"」，随后……"}]}。事件短语直接定位到证据卡该事件的 messageIds，不加引号。citationId 对应 citations 中的 id，citations[].messageIds 只用授权消息编号。',
 
   '人格倾向。judgments 写「在这段关系里你呈现出的 MBTI 倾向」。MBTI（迈尔斯–布里格斯性格类型指标）在这里描述材料中的表现，不作终身定型、临床结论或标准化测验评分。按 EI 精力来源、SN 理解信息、TF 做决定、JP 安排方式各写一项 {dimension,direction,confidence,text,supportingIds:[],counterexampleIds:[],excerpts:[{messageId,text}]}。新报告的 alternativeExplanations 和 limitations 可省略或填 []。',
   'confidence 分三档：clear 表示多个场景反复出现一致线索，direction 取该维度的单个字母；mild 表示较温和、混合或局限于特定情境的方向线索，仍给出字母；insufficient 仅用于几乎没有相关线索的维度，此时 direction 为 null。材料丰富时尽量形成完整四维读法，坦率区分明确与温和倾向。text 用第二人称解释具体表现。',
@@ -54,7 +54,7 @@ export function methodologyFingerprint(snapshot: Omit<MethodologySnapshot, 'fing
 export function createMethodologySnapshot(mode: Mode): MethodologySnapshot {
   const snapshot = { schemaVersion: 1 as const, methodology: loadPersonalysis(mode),
     hostAdapter: { mode, instructions: common + '\n\n' + (mode === 'insight' ? insight : dialogue),
-      ...(mode === 'insight' ? { version: '7', segmentInstructions: currentSegmentInstructions } : { version: '2' }) } }
+      ...(mode === 'insight' ? { version: '8', segmentInstructions: currentSegmentInstructions } : { version: '2' }) } }
   return { ...snapshot, fingerprint: methodologyFingerprint(snapshot) }
 }
 
@@ -64,6 +64,10 @@ function hasFields(value: unknown, names: readonly string[]): value is Record<st
 }
 const nonempty = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0
 const digest = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value)
+
+export function usesLegacyInsightCitations({ hostAdapter }: MethodologySnapshot) {
+  return hostAdapter.mode === 'insight' && /^[1-7]$/.test(hostAdapter.version)
+}
 
 export function supportsSegmentPlanning({ hostAdapter }: MethodologySnapshot) {
   // 第 4 版在引入分段之前已经使用，只有已保存的分段断点能证明它采用了分段流程。
@@ -87,7 +91,7 @@ export function parseMethodologySnapshot(raw: string, expectedMode?: Mode): Meth
   if (!hasFields(value, ['schemaVersion', 'methodology', 'hostAdapter', 'fingerprint']) || value.schemaVersion !== 1 || !digest(value.fingerprint)) throw invalid()
   const m = value.methodology, h = value.hostAdapter
   const hostFields = ['mode', 'version', 'instructions']
-  if (h && typeof h === 'object' && 'mode' in h && h.mode === 'insight' && 'version' in h && (h.version === '6' || h.version === '7')) hostFields.push('segmentInstructions')
+  if (h && typeof h === 'object' && 'mode' in h && h.mode === 'insight' && 'version' in h && (h.version === '6' || h.version === '7' || h.version === '8')) hostFields.push('segmentInstructions')
   if (!hasFields(m, ['id', 'version', 'sourceRepo', 'sourceCommit', 'sourceSha256', 'bodySha256', 'body']) ||
       !Object.values(m).every(nonempty) || !digest(m.sourceSha256) || !digest(m.bodySha256) ||
       typeof m.sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(m.sourceCommit) ||

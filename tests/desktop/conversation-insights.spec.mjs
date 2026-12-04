@@ -15,7 +15,7 @@ function replyForScope(messages) {
     : { direction: 'T', text: '你起初先给出了解决办法。' })
   if (includesLaterReply) {
     reply.aboutYou.push({ content: [{ text: '你先听 ta 讲完', citationId: 'later-listening' }] })
-    reply.citations.push({ id: 'later-listening', fragments: [{ messageIds: ['4'] }] })
+    reply.citations.push({ id: 'later-listening', messageIds: ['4'] })
   }
   return reply
 }
@@ -186,10 +186,8 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
       supportingSources: [{ messageId: '1', revision: expect.any(String) }],
       counterexampleSources: [{ messageId: '3', revision: expect.any(String) }],
     })
-    for (const [fragmentIndex, id] of ['1', '3'].entries()) {
-      const window = await page.evaluate(({ taskId, fragmentIndex }) => window.whomi.ai.readInsightCitation({
-        taskId, citationId: 'suggestion-shift', fragmentIndex,
-      }), { taskId: task.id, fragmentIndex })
+    for (const [citationId, id] of [['suggestion-shift', '1'], ['asked-later', '3']]) {
+      const window = await page.evaluate(input => window.whomi.ai.readInsightCitation(input), { taskId: task.id, citationId })
       expect(window).toMatchObject({ status: 'available', startMessageId: id, endMessageId: id, highlightIds: [id] })
       expect(window.page.items.find(message => message.id === id)?.text).toBe(messages[Number(id) - 1].content)
     }
@@ -244,7 +242,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     const feeling = saved.report.judgments.find(item => item.dimension === 'TF')
     expect(feeling).toMatchObject({ direction: 'F', confidence: 'mild', supportingSources: [{ messageId: '4', revision: expect.any(String) }] })
     expect(feeling.counterexampleSources).toEqual(savedReport.judgments.find(item => item.dimension === 'TF').counterexampleSources)
-    expect(saved.report.citations.find(item => item.id === 'later-listening').fragments[0].sources)
+    expect(saved.report.citations.find(item => item.id === 'later-listening').sources)
       .toEqual(feeling.supportingSources)
     await expect.poll(() => page.evaluate(() => window.syntheticInsightEvents)).toContainEqual({
       kind: 'analysis', snapshot: expect.objectContaining({
@@ -269,7 +267,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     await button('你先听 ta 讲完').click()
     await expect(citation.getByText(messages[3].content, { exact: true })).toBeVisible()
     expect((await page.evaluate(id => window.whomi.ai.listAnalyses(id), conversation.id)).map(item => item.id)).toEqual([second.id])
-    expect(await page.evaluate(taskId => window.whomi.ai.readInsightCitation({ taskId, citationId: 'suggestion-shift', fragmentIndex: 0 }), task.id))
+    expect(await page.evaluate(taskId => window.whomi.ai.readInsightCitation({ taskId, citationId: 'suggestion-shift' }), task.id))
       .toEqual({ status: 'unavailable' })
     const preserved = await page.evaluate(conversationId => window.whomi.readMessages({ conversationId, direction: 'before', limit: 20 }), conversation.id)
     expect(preserved.items.map(message => message.text)).toEqual(messages.slice(0, 12).map(message => message.content))

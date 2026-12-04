@@ -73,12 +73,12 @@ test('洞察改名和原文引用只从持有对应报告的窗口调用', async
   await router.invoke(1, 'getAnalysis', ['1'])
   for (const [method, input] of [
     ['renameAnalysis', { taskId: '1', title: '那次合作' }],
-    ['readInsightCitation', { taskId: '1', citationId: 'time', fragmentIndex: 0 }],
+    ['readInsightCitation', { taskId: '1', citationId: 'time' }],
   ] as const) {
     await expect(router.invoke(2, method, [input])).rejects.toHaveProperty('code', 'INVALID_OWNER')
   }
   await expect(router.invoke(1, 'renameAnalysis', [{ taskId: '1', title: '那次合作' }])).resolves.toMatchObject({ title: '那次合作' })
-  await expect(router.invoke(1, 'readInsightCitation', [{ taskId: '1', citationId: 'time', fragmentIndex: 0 }])).resolves.toEqual({ status: 'unavailable' })
+  await expect(router.invoke(1, 'readInsightCitation', [{ taskId: '1', citationId: 'time' }])).resolves.toEqual({ status: 'unavailable' })
 })
 
 test('准备快照只能由原窗口释放，释放后不影响其他窗口的准备', async () => {

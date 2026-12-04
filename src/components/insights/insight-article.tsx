@@ -7,7 +7,7 @@ type ArticleProps = {
   conversationId?: string
   allowSourceExcerpts?: boolean
   citationsLoading?: boolean
-  onOpenCitation?: (citation: InsightCitation | undefined, trigger: HTMLElement, fragmentIndex?: number, quote?: string, quoteMessageId?: string) => void
+  onOpenCitation?: (citation: InsightCitation | undefined, trigger: HTMLElement, quote?: string, quoteMessageId?: string) => void
 }
 
 function traitName(axis: InsightJudgment['dimension'], direction: NonNullable<InsightJudgment['direction']>) {
@@ -46,11 +46,11 @@ function Prediction({ rows }: { rows: ReturnType<typeof dimensionRows> }) {
         className={!direction ? 'insight-prediction-unknown' : confidence === 'mild' ? 'insight-prediction-mild' : undefined}>{direction ?? '?'}</span>)}
     </strong>
     {!!known.length && <p className="insight-prediction-meaning">{known.map(({ axis, direction, confidence }, index) =>
-      <Fragment key={axis}>{index > 0 && '、'}<span>{directionLabel(axis, direction, confidence)}</span></Fragment>)}</p>}
+      <Fragment key={axis}>{index > 0 && ' '}<span>{directionLabel(axis, direction, confidence)}</span></Fragment>)}</p>}
   </section>
 }
 
-type Evidence = { kind: 'supporting' | 'counterexample'; text?: string; citation: InsightCitation; fragmentIndex: number; key: string }
+type Evidence = { kind: 'supporting' | 'counterexample'; text?: string; citation: InsightCitation; sourceNumber?: number; key: string }
 type Quote = Evidence & { text: string; display?: string }
 
 const quotationMarks = [['「', '」'], ['“', '”'], ['『', '』'], ['‘', '’'], ['"', '"']]
@@ -114,12 +114,12 @@ function Observation({ report, item, index, conversationId, allowSourceExcerpts,
   const occurrences = new Map<string, number>()
   if (conversationId && allowSourceExcerpts) {
     for (const kind of ['supporting', 'counterexample'] as const) {
-      const citation = judgmentCitation(report, conversationId, index, kind)
-      if (!citation) continue
       const sources = kind === 'supporting' ? item.supportingSources : item.counterexampleSources
-      sources.forEach(({ excerpts }, fragmentIndex) => {
+      sources.forEach(({ excerpts }, sourceIndex) => {
         if (!excerpts) return
-        const ref = { kind, citation, fragmentIndex, key: citation.id + ':' + fragmentIndex }
+        const citation = judgmentCitation(report, conversationId, index, kind, sourceIndex)
+        if (!citation) return
+        const ref = { kind, citation, sourceNumber: sources.length > 1 ? sourceIndex + 1 : undefined, key: citation.id }
         if (!excerpts.length) remaining.add(ref)
         for (const [index, text] of excerpts.entries()) {
           remaining.add({ ...ref, text, key: ref.key + ':' + index })
@@ -131,14 +131,12 @@ function Observation({ report, item, index, conversationId, allowSourceExcerpts,
   function sourceLink(source: Evidence, display?: string) {
     let label = source.text
     if (!label) {
-      label = source.citation.fragments.length > 1 ? '第 ' + (source.fragmentIndex + 1) + ' 条引用消息'
+      label = source.sourceNumber ? '第 ' + source.sourceNumber + ' 条引用消息'
         : source.kind === 'supporting' ? '这条消息' : '另一条消息'
     }
     return onOpenCitation
       ? <CitationLink key={source.key} hasDialog label={label} display={display ?? label}
-        message={source.citation.fragments[source.fragmentIndex].sources[0].messageId} open={trigger =>
-        source.text ? onOpenCitation(source.citation, trigger, source.fragmentIndex, source.text)
-          : onOpenCitation(source.citation, trigger, source.fragmentIndex)} />
+        message={source.citation.sources[0].messageId} open={trigger => onOpenCitation(source.citation, trigger, source.text)} />
       : display ?? label
   }
   // 不同消息可能出现完全相同的原话。无法从分析文字区分时，按各自的来源列出。
@@ -171,18 +169,18 @@ export function InsightArticle({ report, conversationId, allowSourceExcerpts = t
   const rows = dimensionRows(report.judgments ?? [])
   const observed = rows.filter(row => row.entries.length)
   const citations = new Map(report.citations
-    .filter(item => item.conversationId === conversationId && item.fragments.length)
+    .filter(item => item.conversationId === conversationId && item.sources.length)
     .map(item => [item.id, item]))
   function paragraphs(values: InsightReport['aboutYou'], Heading: 'h3' | 'h4' = 'h3') {
     return values.map((paragraph, index) => <Fragment key={index}>
       {paragraph.heading && <Heading className="insight-paragraph-heading">{paragraph.heading}</Heading>}
-      <p>{inlineParts(paragraph.content).map(({ text, display, citationId, quoteFragmentIndex, quoteMessageId }, part) => {
+      <p>{inlineParts(paragraph.content).map(({ text, display, citationId, quoteMessageId }, part) => {
         if (!citationId || !onOpenCitation) return <Fragment key={part}>{display}</Fragment>
         const citation = citations.get(citationId)
         return <CitationLink key={part} disabled={citationsLoading} label={text} display={display} hasDialog={!!citation}
           open={trigger => {
-            if (allowSourceExcerpts && citation && quoteFragmentIndex !== undefined && Number.isInteger(quoteFragmentIndex) && citation.fragments[quoteFragmentIndex]) {
-              onOpenCitation(citation, trigger, quoteFragmentIndex, text, quoteMessageId)
+            if (allowSourceExcerpts && quoteMessageId && citation?.sources.some(source => source.messageId === quoteMessageId)) {
+              onOpenCitation(citation, trigger, text, quoteMessageId)
             } else onOpenCitation(citation, trigger)
           }} />
       })}</p>

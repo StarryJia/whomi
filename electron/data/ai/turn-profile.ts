@@ -8,7 +8,7 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
   const judgments = report.judgments ?? []
   const evidence = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources])
   const paragraphs = [...report.aboutYou, ...report.relationship]
-  const citations = new Map(report.citations.map(citation => [citation.id, citation.fragments.flatMap(fragment => fragment.sources)]))
+  const citations = new Map(report.citations.map(citation => [citation.id, citation.sources]))
   const hidden = new Set<string>()
   const hiddenInHeadingsAndNotice = new Set<string>()
   if (settings && (settings.redact || settings.clean || settings.denoise)) {
@@ -60,7 +60,6 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
   for (const paragraph of paragraphs) {
     if (paragraph.heading !== undefined) paragraph.heading = replacePhrases(paragraph.heading, allPhrases)
     for (const part of paragraph.content) {
-      delete part.quoteFragmentIndex
       delete part.quoteMessageId
       part.text = protect(part.text)
     }

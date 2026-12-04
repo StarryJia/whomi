@@ -35,11 +35,10 @@ const uniqueSources = (check: Check): Check => value => array(check, 2000)(value
 const sourceRefs = uniqueSources(sourceRef)
 const excerpts: Check = value => array(text(240, true), 400)(value) && new Set(value as string[]).size === (value as string[]).length
 const judgmentSources = uniqueSources(object({ messageId: localId, revision, excerpts: optional(excerpts) }))
-const fragment = object({ sources: value => sourceRefs(value) && (value as unknown[]).length > 0 })
 export const isInsightCitationId = key
-const citation = object({ id: isInsightCitationId, conversationId: localId, fragments: value => array(fragment, 200)(value) && (value as unknown[]).length > 0 })
+const citation = object({ id: isInsightCitationId, conversationId: localId, sources: value => sourceRefs(value) && (value as unknown[]).length > 0 })
 export function isInsightCitation(value: unknown): value is InsightCitation { return citation(value) }
-const paragraphs = array(object({ heading: optional(text(200, true)), content: array(object({ text: text(20000, true), citationId: optional(isInsightCitationId), quoteFragmentIndex: optional(count), quoteMessageId: optional(localId) }), 200) }), 200)
+const paragraphs = array(object({ heading: optional(text(200, true)), content: array(object({ text: text(20000, true), citationId: optional(isInsightCitationId), quoteMessageId: optional(localId) }), 200) }), 200)
 const notes = array(text(4000, true), 200)
 const judgmentFields = { confidence: optional(value => value === 'clear' || value === 'mild' || value === 'insufficient'),
   text: text(4000, true), supportingSources: judgmentSources, counterexampleSources: judgmentSources, alternativeExplanations: notes, limitations: notes }
@@ -76,7 +75,7 @@ const input: Record<keyof AiMethods, Check[]> = {
   prepareAnalysis: [object({ conversationId: localId, modelId: key, thinkingLevel: optional(thinking), scope: optional(isInsightScope) })], confirmAnalysis: [object({ token: key, requestId: key })],
   discardAnalysisPreparation: [key],
   getAnalysis: [localId], listAnalyses: [optional(localId)], arrangeAnalysis: [listArrangement], renameAnalysis: [object({ taskId: localId, title: value => insightTitle(value) !== null })], deleteAnalysis: [localId], stopAnalysis: [localId], continueAnalysis: [localId, optional(object({ modelId: key, version: positive, thinkingLevel: optional(thinking) }))], getReport: [localId],
-  readInsightCitation: [object({ taskId: localId, citationId: isInsightCitationId, fragmentIndex: count, messageId: optional(localId) })],
+  readInsightCitation: [object({ taskId: localId, citationId: isInsightCitationId, messageId: optional(localId) })],
   openThread: [localId], listThreads: [localId], createThread: [localId], getThread: [localId], arrangeThread: [localId, listArrangement], deleteThread: [localId, localId], sendTurn: [object({ threadId: localId, requestId: key, prompt: text(100000, true), referenceIds: ids, modelId: key, thinkingLevel: optional(thinking), skillId: optional(key) })], retryTurn: [localId], stopTurn: [localId],
 }
 const output: Record<keyof AiMethods, Check> = {

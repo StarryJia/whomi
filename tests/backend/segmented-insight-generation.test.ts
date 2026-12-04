@@ -49,7 +49,7 @@ function draft(early: boolean) {
   const ids = early ? ['1', '5'] : ['5']
   const cited = ids.map(id => ({ text: originals[Number(id) - 1], citationId: 'c' + id }))
   return { aboutYou: [{ content: cited }], relationship: [{ content: [{ text: '这次你把联系的事交给了 ta。', citationId: 'c5' }] }],
-    citations: ids.map(id => ({ id: 'c' + id, fragments: [{ messageIds: [id] }] })), judgments: sampleJudgments() }
+    citations: ids.map(id => ({ id: 'c' + id, messageIds: [id] })), judgments: sampleJudgments() }
 }
 
 async function reply(io: InsightRuntimeCallbacks, requestId: string, body: unknown) {
@@ -348,7 +348,7 @@ test('续跑时保留旧卡和分片进度，只移除在原文中找不到的�
     }
     const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
     return reply(io, 'synthesis-' + ++calls, { aboutYou: section, relationship: section,
-      citations: [{ id: 'c', fragments: [{ messageIds: ['1', '2'] }] }], judgments: sampleJudgments() })
+      citations: [{ id: 'c', messageIds: ['1', '2'] }], judgments: sampleJudgments() })
   }
   await generateSegmentedInsight({ ...f.options(), readSegment, run })
   expect(segmentPrompts[0]).toContain('[片段 ' + visiblePrefix.length + '-')

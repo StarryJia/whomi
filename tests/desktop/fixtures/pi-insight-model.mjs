@@ -116,7 +116,7 @@ function reportDraft(firstId, lateId, detailId, imaginedId, scene) {
     aboutYou: [{ content: [{ text: excerptCaption[0], citationId: 'early' }, { text: '。这句话能说明你当时的感受。' }] }],
     relationship: [{ content: [{ text: '你说起这次聚会时，ta 提醒你「' }, { text: excerptCaption[1], citationId: 'later' },
       { text: '」。你们说的是两次聚会。把时间说清，再商量下一次谁来联系，分工就容易谈了。' }] }],
-    citations: [{ id: 'early', fragments: [{ messageIds: [firstId] }] }, { id: 'later', fragments: [{ messageIds: [lateId] }] }],
+    citations: [{ id: 'early', messageIds: [firstId] }, { id: 'later', messageIds: [lateId] }],
     limitations: ['两次聚会不足以判断更长时间里的分工。'],
     judgments: sampleJudgments({ EI: {
       direction: 'E', supportingIds: [imaginedId], counterexampleIds: [firstId],
