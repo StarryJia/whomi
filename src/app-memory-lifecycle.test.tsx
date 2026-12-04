@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
 import App from './App'
@@ -29,11 +29,11 @@ it('两段关系在安排方式上平票时并列列出关系，其他维度保�
   render(<App preview importApi={api} />)
   await userEvent.click(screen.getByRole('button', { name: '个人总览' }))
   const row = await screen.findByRole('group', { name: '判断 J / 感知 P' })
-  expect(row).toHaveTextContent('关系票数持平')
+  expect(within(row).getByText('较均衡')).toBeVisible()
   expect(row.querySelector('[role=img]')).toBeNull()
-  expect(row).not.toHaveTextContent('较均衡')
-  expect(row).toHaveTextContent('在「我和同学们」这段聊天中，你更习惯提前安排')
-  expect(row).toHaveTextContent('与貂蝉相处时，你更习惯保留弹性')
+  expect(screen.getByLabelText('当前推测类型')).toHaveTextContent('????')
+  expect(within(row).getByText('在「我和同学们」这段聊天中，你更习惯提前安排。')).toBeVisible()
+  expect(within(row).getByText('与貂蝉相处时，你更习惯保留弹性。')).toBeVisible()
   expect(screen.getByRole('button', { name: /与貂蝉相处时.*我和装修进度.*你的倾向/ })).toBeVisible()
   expect(screen.getByRole('group', { name: '外向 E / 内向 I' })).toHaveTextContent('尚待了解')
 })

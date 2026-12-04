@@ -36,11 +36,10 @@ function PreferenceRow({ axis, estimate }: { axis: keyof InsightDimensions; esti
   if (estimate.status === 'unknown') {
     evidence = estimate.reason
   } else if (estimate.status === 'split') {
-    result = '关系票数持平'
+    result = '较均衡'
     evidence = estimate.contexts.map(context => <p key={context}>{context}</p>)
   } else {
-    const strength = estimate.strength === 'slight' ? '略偏' : '偏向'
-    result = estimate.leaning === 'balanced' ? '较均衡' : strength + (estimate.leaning === 'left' ? left : right)
+    result = '偏向' + (estimate.leaning === 'left' ? left : right)
     evidence = estimate.context
   }
 
@@ -139,8 +138,7 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
   useEffect(() => { initialize(discoveries) }, [discoveries, initialize])
   const summary = dimensionKeys.map(axis => {
     const estimate = data?.preferences?.[personalityDimensions[axis].id]
-    return estimate?.status === 'known' && estimate.leaning !== 'balanced'
-      ? axis[estimate.leaning === 'left' ? 0 : 1] : '?'
+    return estimate?.status === 'known' ? axis[estimate.leaning === 'left' ? 0 : 1] : '?'
   }).join('')
   const visibleDiscoveries = discoveries.map((discovery) => ({ discovery, scenes: contextualScenes(discovery) }))
     .filter(({ discovery, scenes }) => discovery.observation.trim() && scenes.length)

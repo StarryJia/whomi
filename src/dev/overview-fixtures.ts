@@ -64,9 +64,9 @@ const friendConversations: readonly Conversation[] = [
 const conversations = [...friendConversations, ...exampleConversations]
 
 const partialPreferences: OverviewData['preferences'] = {
-  energy: { status: 'known', leaning: 'left', strength: 'slight', context: '在这些交流中，主动发起讨论并跟进。' },
+  energy: { status: 'known', leaning: 'left', context: '在这些交流中，主动发起讨论并跟进。' },
   information: { status: 'unknown', reason: '材料不足以区分具体经验与整体可能性。' },
-  decisions: { status: 'known', leaning: 'right', strength: 'slight', context: '朋友说想先休息时，接受了改天再练习。' },
+  decisions: { status: 'known', leaning: 'right', context: '朋友说想先休息时，接受了改天再练习。' },
   approach: { status: 'unknown', reason: '这些场景还不足以判断整体安排偏好。' },
 }
 
@@ -128,22 +128,28 @@ export const overviewScenarios: readonly OverviewScenario[] = [
   },
   {
     id: 'balanced', label: '均衡与未知 · 分别展示',
-    description: '有依据的均衡与材料不足的未知采用不同呈现。',
+    description: '示例中的两段关系倾向相反，获取信息的偏好仍缺少依据。',
     conversations, overview: { materialStatus: 'partial', preferences: {
-      energy: { status: 'known', leaning: 'balanced', context: '在示例设定中，主动交流和独处恢复都稳定出现。' },
+      energy: { status: 'split', contexts: [
+        '和小林聊答辩时，你会主动问起上次没讲顺的图。',
+        '和小周聊页面试用时，你更喜欢先独自梳理反馈，再和他讨论。',
+      ] },
       information: { status: 'unknown', reason: '还没有足以比较两侧偏好的示例。' },
-      decisions: { status: 'known', leaning: 'right', strength: 'slight', context: '示例设定略偏向先考虑人的感受。' },
-      approach: { status: 'known', leaning: 'balanced', context: '在示例设定中，事先安排和灵活调整都稳定出现。' },
+      decisions: { status: 'known', leaning: 'right', context: '小林说想休息时，你同意改天再练习。' },
+      approach: { status: 'split', contexts: [
+        '和小林约答辩练习时，你提前定好了通话时间。',
+        '和小周商量页面试用时，你们留出弹性，等下午遇到问题再联系。',
+      ] },
     }, discoveries: [] },
   },
   {
     id: 'no-spark', label: '有类型结果 · 暂无 Spark',
     description: '四组展示定性倾向，Spark 保持空状态。',
     conversations, overview: { materialStatus: 'ready', preferences: {
-      energy: { status: 'known', leaning: 'left', strength: 'slight' },
-      information: { status: 'known', leaning: 'right', strength: 'slight' },
-      decisions: { status: 'known', leaning: 'right', strength: 'clear' },
-      approach: { status: 'known', leaning: 'left', strength: 'slight' },
+      energy: { status: 'known', leaning: 'left' },
+      information: { status: 'known', leaning: 'right' },
+      decisions: { status: 'known', leaning: 'right' },
+      approach: { status: 'known', leaning: 'left' },
     }, discoveries: [] },
   },
   {
