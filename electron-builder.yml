@@ -1,5 +1,7 @@
 appId: local.whomi.desktop
 productName: Whomi
+buildNumber: '0'
+copyright: Copyright © 2026 ${productName}
 directories:
   output: release
   buildResources: build
@@ -97,4 +99,5 @@ nsis:
   allowToChangeInstallationDirectory: true
   deleteAppDataOnUninstall: false
 npmRebuild: false
+allowMissingDependencies: false
 publish: null

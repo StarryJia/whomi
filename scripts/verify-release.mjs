@@ -1,36 +1,27 @@
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir, tmpdir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { dirname, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { getRawHeader } from '@electron/asar'
 import { desktopBuildId } from './desktop-build.ts'
+import { elevateSha256, trustedRuntimeFiles } from './release-runtime.mjs'
 
 const require = createRequire(import.meta.url)
-const { Packager } = require('electron-builder')
-const { collectNodeModulesWithLogging } = require('app-builder-lib/out/util/appFileCopier')
+const { AppInfo, Arch, Packager, Platform } = require('electron-builder')
+const { getNodeModuleFileMatcher } = require('app-builder-lib/out/fileMatcher')
+const { computeNodeModuleFileSets, getDestinationPath } = require('app-builder-lib/out/util/appFileCopier')
 const { createTransformer } = require('app-builder-lib/out/fileTransformer')
 const testFile = /(?:^|\/)(?:__tests__|__fixtures__|fixtures|playwright-tests|tests-examples)(?:\/|$)|\.(?:test|spec)\.|\/gaxios\/build\/(?:esm|cjs)\/test\/|\/katex\/contrib\/[^/]+\/test\//i
 const privateFile = /(?:^|\/)(?:logs?|artifacts|user data|test-results|\.git|\.env(?:\..*)?|credentials\.json|auth\.json|conversations\.json)(?:\/|$)|\.(?:sqlite3?|db)(?:-wal|-shm|-journal)?$|\.(?:jsonl|log|dmp|har|pem|pfx|tlog|lastbuildstate|vcxproj(?:\.filters)?|pdb)$/i
 const buildRecord = /\/better-sqlite3\/(?:build|deps|src)\/|\/test_extension\.[^/]+$/
 const keyPattern = /(?<![\w])(?:sk-(?:proj-|svcacct-|admin-|ant-)?[A-Za-z0-9_-]{20,}|(?:gh[pousr]_|github_pat_|npm_|hf_)[A-Za-z0-9_]{28,}|(?:AKIA|ASIA)[A-Z0-9]{16}\b|AIza[A-Za-z0-9_-]{35}|xox[baprs]-[A-Za-z0-9-]{20,}|[rs]k_live_[A-Za-z0-9]{18,}|eyJ[A-Za-z0-9_-]{12,}\.eyJ[A-Za-z0-9_-]{12,}\.[A-Za-z0-9_-]{12,}|-----BEGIN (?:[A-Z0-9]+ )?PRIVATE KEY-----[\s\\n]+[A-Za-z0-9+/=]{24,})/
 const assignedKey = /\b(?:api[_-]?key|access[_-]?token|refresh[_-]?token|client[_-]?secret|password)["']?\s*[:=]\s*["'](?=[\w+/=.-]{0,255}\d)[\w+/=.-]{20,256}["']/i
-const runtimeFiles = new Set([
-  'Whomi.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'd3dcompiler_47.dll', 'dxcompiler.dll',
-  'electron_wer.dll', 'ffmpeg.dll', 'icudtl.dat', 'LICENSE.electron.txt', 'LICENSES.chromium.html', 'resources.pak',
-  'snapshot_blob.bin', 'v8_context_snapshot.bin', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll',
-  'resources/app.asar', 'resources/elevate.exe',
-])
-const localeFiles = new Set('af am ar bg bn ca cs da de el en-GB en-US es-419 es et fa fi fil fr gu he hi hr hu id it ja kn ko lt lv ml mr ms nb nl pl pt-BR pt-PT ro ru sk sl sr sv sw ta te th tr uk ur vi zh-CN zh-TW'.split(' ').map(locale => 'locales/' + locale + '.pak'))
-
-export function allowedPayloadFile(name, resources, unpacked) {
-  return runtimeFiles.has(name) || localeFiles.has(name) || resources.has(name) || unpacked.has(name)
-}
 const shippedDebugPaths = new Map([
   // These upstream binaries contain their suppliers' build paths.
-  ['resources/elevate.exe', '9b1fbf0c11c520ae714af8aa9af12cfd48503eedecd7398d8992ee94d1b4dc37'],
+  ['resources/elevate.exe', elevateSha256],
   ['resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/win32-x64.node', 'e21e5efd71fba66578e95b62554d9028064a80dafd7221bf8a8ef155de8d240a'],
 ])
 
@@ -66,9 +57,11 @@ export function inspectFile(name, bytes, machinePath) {
     if (machinePath.test(value)) issues.add('含构建机器路径')
   }
   const chunkSize = 1024 * 1024
+  const nonAsciiPath = /[^\x00-\x7f]/.test(machinePath.source)
   for (let start = 0; start < bytes.length; start += chunkSize) {
     const chunk = bytes.subarray(start, start + chunkSize + 1024)
-    checkText(chunk.toString('latin1'))
+    checkText(chunk.toString('utf8'))
+    if (nonAsciiPath && machinePath.test(chunk.toString('latin1'))) issues.add('含构建机器路径')
     if (chunk.includes(0)) {
       checkText(chunk.toString('utf16le'))
       checkText(chunk.subarray(1).toString('utf16le'))
@@ -86,50 +79,44 @@ function walkDirectory(root, visit, prefix = '') {
   }
 }
 
-export function trustedApplicationFiles(root, dependencies, config) {
-  const expected = new Set(['package.json'])
-  const modules = new Map()
+export function trustedApplicationFiles(root, dependencyFileSets, config) {
+  const expected = new Map([['package.json', join(root, 'package.json')]])
   const transform = createTransformer(root, config, config.extraMetadata)
-  walkDirectory(join(root, 'out'), file => expected.add('out/' + file))
-  function indexModules(deps, prefix) {
-    for (const dep of deps) {
-      const name = prefix + 'node_modules/' + dep.name
-      modules.set(name, dep.dir)
-      expected.add(name + '/package.json')
-      if (dep.dependencies) indexModules(dep.dependencies, name + '/')
+  walkDirectory(join(root, 'out'), file => expected.set('out/' + file, join(root, 'out', file)))
+  for (const fileSet of dependencyFileSets) {
+    for (const source of fileSet.files) {
+      // A hoisted dependency's archive location can differ from its source under node_modules.
+      const name = relative(root, getDestinationPath(source, fileSet)).split(sep).join('/')
+      expected.set(name, source)
     }
   }
-  indexModules(dependencies, '')
   return {
     async compare(name, bytes) {
-      let source
-      if (name === 'package.json' || name.startsWith('out/')) {
-        if (!expected.has(name)) return '含未声明的应用文件 · ' + name
-        source = join(root, name)
-      } else {
-        // electron-builder may hoist npm dependencies to different archive locations.
-        const parts = name.match(/^(.*\bnode_modules\/(?:@[^/]+\/)?[^/]+)\/(.+)$/)
-        const directory = parts && modules.get(parts[1])
-        if (!directory) return '含未声明的依赖文件 · ' + name
-        source = join(directory, parts[2])
-        if (!statSync(source, { throwIfNoEntry: false })?.isFile()) return '含未声明的依赖文件 · ' + name
-      }
+      const source = expected.get(name)
+      if (!source) return '含未声明的应用文件 · ' + name
       const transformed = await transform(source)
       const reference = transformed == null ? readFileSync(source) : Buffer.from(transformed)
       expected.delete(name)
       if (!bytes.equals(reference)) return '文件与干净构建来源不符 · ' + name
     },
-    missing: () => [...expected].map(name => '缺少应用文件 · ' + name),
+    missing: () => [...expected.keys()].map(name => '缺少应用文件 · ' + name),
   }
 }
 
 async function trustedBuild(root, packager) {
   const info = packager?.info ?? new Packager({ projectDir: root })
   try {
-    if (!packager) await info.validateConfig()
-    const dependencies = await collectNodeModulesWithLogging({ info })
-    if (!dependencies.length) throw Error('请先在目标提交的干净构建目录运行 npm ci 和 npm run desktop:build。')
-    return trustedApplicationFiles(root, dependencies, info.config)
+    if (!packager) {
+      await info.validateConfig()
+      // Packager.build normally initializes this metadata before collecting module files.
+      info._appInfo = new AppInfo(info, null)
+    }
+    const windows = packager ?? await info.createHelper(Platform.WINDOWS)
+    const { macroExpander } = windows.createGetFileMatchersOptions(root, Arch.x64, windows.platformSpecificBuildOptions)
+    const matcher = getNodeModuleFileMatcher(info.appDir, root, macroExpander, windows.platformSpecificBuildOptions, info)
+    const dependencyFileSets = await computeNodeModuleFileSets(windows, matcher)
+    if (!dependencyFileSets.length) throw Error('请先在目标提交的干净构建目录运行 npm ci 和 npm run desktop:build。')
+    return trustedApplicationFiles(root, dependencyFileSets, info.config)
   } finally {
     if (!packager) await info.tempDirManager.cleanup()
   }
@@ -197,14 +184,16 @@ export async function verifyInstaller(installer, root, identity, packager) {
     if (Object.keys(header.files).some(key => !['package.json', 'out', 'node_modules'].includes(key))) issues.push('应用归档含未识别的顶层目录。')
     await readEntries(header.files, '')
     issues.push(...trusted.missing())
+    const runtime = await trustedRuntimeFiles(root, output, directory, packager)
     walkDirectory(output, name => {
-      if (!allowedPayloadFile(name, resources, unpacked)) issues.push('含未声明的安装文件 · ' + name)
       if (name === asarName) return
+      if (!runtime.has(name) && !resources.has(name) && !unpacked.has(name)) issues.push('含未声明的安装文件 · ' + name)
       const bytes = readFileSync(join(output, name))
       issues.push(...inspectFile(name, bytes, machinePath))
+      if (runtime.has(name) && createHash('sha256').update(bytes).digest('hex') !== runtime.get(name)) issues.push('运行库与发布来源不符 · ' + name)
       if (resources.has(name) && !bytes.equals(readFileSync(join(root, resources.get(name))))) issues.push('附加资源与声明的源文件不符 · ' + name)
     })
-    for (const name of [...runtimeFiles, ...resources.keys()]) if (!listed.includes(name)) issues.push('缺少安装文件 · ' + name)
+    for (const name of [...runtime.keys(), ...resources.keys()]) if (!listed.includes(name)) issues.push('缺少安装文件 · ' + name)
     if (JSON.parse(contents.get('package.json') ?? '{}').version !== identity.version) issues.push('安装包版本与源码版本不符。')
     const embedded = contents.get('out/main/index.cjs')?.match(/\bbuildId:\s*"([a-f0-9]{40,64}(?:-[\w.+-]+)?)"/)?.[1]
     if (embedded !== identity.buildId) issues.push('安装包构建标识与当前提交不符。')

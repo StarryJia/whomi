@@ -1,6 +1,6 @@
 # 第 49 号工单 · Whomi 的人格推断研究定位
 
-**2026-11-26 的用途：** 继续作为观察者定位与文献索引。证据可查、解释忠实、独立测量三层评价边界已并入 [Personalysis 接入方案](../designs/personalysis-integration-v1.md)；本页保留原研究依据，不维护第二套应用方法，也不把接入或读者认同当作人格准确性证据。
+本页保留人格研究方向、数据候选和效果验证边界。方法来源已固定为 Personalysis，采用方法不代表已验证人格测量有效，也不新增本页实验的开工授权。 当前实现见[架构说明](../architecture.md)，授权与未结验收见 [004](../planning/ideas/004-conversation-insights.md)。
 
 2026-11-25。按一手论文、正式出版记录与作者项目核查。维护者已确认以观察者视角发展 Whomi，并授权更新 GitHub About、产品定位和论文使用说明。PersonalityEvd 与 CaSiNo 仍为初步数据候选，正式实验和新增产品能力尚未获准开工。前轮已授权的成稿提示词优化单独保留其实施记录。[四篇本地论文的具体使用方案](issue-49-paper-application.md)
 

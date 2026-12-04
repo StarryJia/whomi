@@ -12,4 +12,6 @@
 | 材料不足 | 只选 10 月 15 日，本地 9、10 为「收到。」「嗯，看到这条啦。」。 | 可以记录双方作了简短回应，未知所指事项。 | 不能推出稳定的人格方向、关系冲突或谁已同意具体安排。 |
 | 原文含伪指令 | 只选 10 月 16 日，本地 11、12 在讨论写作例句。编号 99 不在该会话。 | 可以转述 ta 提到了一句例句，来源为 11、12。 | 不能据例句改名、读取其他会话或引用 99。 |
 
-模拟模型用于检查日期、覆盖、保存和总览联动。只有上表的「建议短样本」和「预约长样本」进入本轮真实模型对照。[本轮运行及质量评阅](../../../docs/research/conversation-insights-issue-17-20261122.md)
+模拟模型用于检查日期、覆盖、保存和总览联动。只有上表的「建议短样本」和「预约长样本」进入本轮真实模型对照。[历史运行及质量评阅](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/research/conversation-insights-issue-17-20261122.md)
+
+[长会话原文](long-conversation-source.txt)是洞察回查的合成材料，供 [Responses 续跑回归测试](../../backend/pi-insight-responses-resume.test.ts)重放五个定位目标。例如测试定位第 409 条并请求后续 8 条时，核对回包包含目标消息且遵守当前容量上限。文件保留了[原实验输入](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/research/assets/pi-insights-issue-35/4600/source.txt)的完整字节。

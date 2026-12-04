@@ -30,7 +30,7 @@
 
 0.1.7 已接入自定义服务商的多端点编辑。新建使用居中弹窗，顶部圆形头像支持本地图片、内置品牌图和重置。常用的 OpenAI 与 Anthropic 根地址同时可见，展开「更多设置」可填写 OpenAI Responses 与 Google Gemini。每个字段预览该文本协议的请求路径。若填多个地址，可指定默认端点。旧的单地址配置在编辑时按原协议回填，历史模型版本仍使用先前保存的地址。
 
-例如同一虚构网关填两个地址，选择 Anthropic 为默认后，同步目录读取该地址的 `/v1/models`，连接检测按 `/v1/messages` 发起；只修改头像或另一未选端点时，当前模型版本保持不变。实测截图见[宽窗新建](../../release/provider-account-validation/custom-provider/01-wide-empty.png)和[窄窗校验](../../release/provider-account-validation/custom-provider/02-narrow-validation.png)。
+例如同一虚构网关填两个地址，选择 Anthropic 为默认后，同步目录读取该地址的 `/v1/models`，连接检测按 `/v1/messages` 发起；只修改头像或另一未选端点时，当前模型版本保持不变。宽窗新建与窄窗校验的历史截图仅保存在本机 `release/provider-account-validation/custom-provider/` 下，文件分别为 `01-wide-empty.png` 和 `02-narrow-validation.png`，不随仓库分发。
 
 ## 验证证据与限制
 
@@ -40,6 +40,6 @@
 - 三种新增协议的模型目录认证、Google 与 Anthropic 两页结果、协议版本固定、旧配置默认、未知协议拒绝及密钥不返回公开快照均通过。
 - 四种协议缺少计数时保持未知、401 错误不隐式重试、不透传服务端错误正文、取消不返回已提交检查点，以及重复页游标拒绝均通过。
 - 初轮协议集成测试 13 项通过；此前同轮关联 Pi 运行器、设置服务、设置仓库回归共 37 项通过。主进程 TypeScript 检查通过。随后针对根路径地址补充 5 项回归，先观察到旧配置目录、旧模型运行和显式 OpenAI / Google 协议运行全部失败，再移除自动追加版本目录的行为；协议与设置服务定向回归最终 2 文件、25 项通过。
-- 设置表单回归实际打开协议菜单、选择 Anthropic 并保存，检查提交的数据包含协议字段；单项通过。桌面设置流程已验证四种协议菜单、模型目录与编辑，截图见 `release/design-review-refinements-20261031/04-protocol-options.png`。完整结果见[会话与模型交互补正](../designs/whomi-conversation-model-refinements.md)。
+- 设置表单回归实际打开协议菜单、选择 Anthropic 并保存，检查提交的数据包含协议字段；单项通过。桌面设置流程已验证四种协议菜单、模型目录与编辑，截图见 `release/design-review-refinements-20261031/04-protocol-options.png`。完整结果见[会话与模型交互补正](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/designs/whomi-conversation-model-refinements.md)。
 
 Anthropic 请求中的 `?beta=true` 来自当前 Pi 所调用的 Anthropic 客户端，已通过本机实际请求确认。上述验证证明本地协议接线和受控响应行为，没有使用真实云端凭据或调用付费服务，也不证明任意第三方兼容网关支持同一可选参数、模型容量或流格式。

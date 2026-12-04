@@ -6,27 +6,25 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { mockReadAction, safetyReport, suggestionReport, syntheticInsightConversation, syntheticInsightScope } from './fixtures/insight-model.mjs'
 import { completeModel } from './fixtures/pi-insight-model.mjs'
 
-const designStates = {
-  'startup-current-conversation-v2': ['04-startup-dates'],
-  'startup-scope-states-v1': ['01-startup-all', '02-startup-invalid-dates', '03-startup-empty-range', '25-startup-no-model'],
-  'startup-self-required-v1': ['24-self-required'],
-  'progress-collapsed-v1': ['05-progress-collapsed'],
-  'progress-expanded-v1': ['06-progress-expanded'],
-  'progress-task-states-v1': ['07-progress-paused', '08-progress-failed', '09-progress-complete'],
-  'management-g-v2': ['20-management-running', '22-management-paused', '23-management-failed', '18-narrow-management'],
-  'management-task-details-v1': ['21-management-details'],
-  'management-list-read-states-v1': ['simulated-26-management-loading', 'simulated-27-management-read-failed'],
-  'report-reader-rename-v1': ['11-report-rename', 'simulated-rename-save-failed'],
-  'source-dialog-v2': ['12-source-first'],
-  'source-dialog-states-v1': ['13-source-browse-earlier', 'simulated-source-next-failed'],
-  'report-delete-confirm-v1': ['19-delete-confirm'],
-}
+const captureViewports = [
+  { size: [1491, 1055], states: ['04-startup-dates'] },
+  { size: [1536, 1024], states: ['01-startup-all', '02-startup-invalid-dates', '03-startup-empty-range', '25-startup-no-model'] },
+  { size: [1491, 1055], states: ['24-self-required'] },
+  { size: [1491, 1055], states: ['05-progress-collapsed'] },
+  { size: [1491, 1055], states: ['06-progress-expanded'] },
+  { size: [1663, 946], states: ['07-progress-paused', '08-progress-failed', '09-progress-complete'] },
+  { size: [1536, 1024], states: ['20-management-running', '22-management-paused', '23-management-failed', '18-narrow-management'] },
+  { size: [1491, 1055], states: ['21-management-details'] },
+  { size: [1708, 921], states: ['simulated-26-management-loading', 'simulated-27-management-read-failed'] },
+  { size: [1752, 897], states: ['11-report-rename', 'simulated-rename-save-failed'] },
+  { size: [1487, 1058], states: ['12-source-first'] },
+  { size: [1448, 1086], states: ['13-source-browse-earlier', 'simulated-source-next-failed'] },
+  { size: [1491, 1055], states: ['19-delete-confirm'] },
+]
 
 async function captureDesignState(app, page, evidence, name) {
-  const design = Object.entries(designStates).find(([, states]) => states.includes(name))?.[0]
-  if (!design) return
-  const png = await readFile(resolve('docs/designs/conversation-insights/assets', design + '.png'))
-  const size = [png.readUInt32BE(16), png.readUInt32BE(20)]
+  const size = captureViewports.find(({ states }) => states.includes(name))?.size
+  if (!size) return
   const viewport = () => page.evaluate(() => [innerWidth, innerHeight])
   const original = await viewport()
   async function resize(dimensions) {

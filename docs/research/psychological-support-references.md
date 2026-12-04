@@ -4,9 +4,9 @@
 - 产品设计同步：2026-10-28。每日三问更名为解惑，心事屋更名为 AI 对话；本轮只同步产品边界，没有重新联网核查以下研究与许可。
 - 状态：美国心理学会关于 AI 聊天工具与心理健康应用的建议已确认为 AI 对话主要规范参考；第三方技能仍为候选，心理支持及画像分析业务尚未实现。
 - 核查方式：阅读公开技能源文件、许可证及专业规范；未安装或执行外部技能，未验证真实对话效果。
-- 对应功能：[功能设计基线 v0.2](../designs/whomi-functional-baseline-v0.2.md)。
-- 加载与存储建议：[内置技能与按需加载方案 v0.1](../designs/whomi-skills-loading-v0.1.md)。
-- 最新产品关系：[个人总览与自我理解设计](../designs/whomi-self-understanding-design.md)。下文研究事实保留原核查日期，Whomi 自定行为另行标明。
+- 对应功能：[功能设计基线 v0.2](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/designs/whomi-functional-baseline-v0.2.md)。
+- 加载与存储建议：[内置技能与按需加载方案 v0.1](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/designs/whomi-skills-loading-v0.1.md)。
+- 最新产品关系：[个人总览与自我理解设计](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/designs/whomi-self-understanding-design.md)。下文研究事实保留原核查日期，Whomi 自定行为另行标明。
 
 ## 1. 使用结论
 

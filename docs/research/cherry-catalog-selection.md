@@ -25,4 +25,4 @@
 
 `npx vitest run src/components/settings/cherry-settings.test.tsx src/components/settings/settings-page.test.tsx --reporter=dot`：2 个文件、29 项通过。覆盖全选不写入、排除已有项、搜索范围、单项取消、关闭后清空、确认保存及未知容量、部分失败重试与取消、改选后重试、常驻加号重新进入，以及协议变更清除旧检测。
 
-桌面脚本 `tests/desktop/cherry-settings.spec.mjs` 已实际通过：鼠标勾选后读取隔离数据库，确认全选尚未保存；取消一项再添加、通过加号重开、窄窗口操作及取消手动添加均正常。截图保存在 `release/cherry-catalog-selection-20261031/`，已检查确认前与窄窗状态。完整验收见[会话与模型交互补正](../designs/whomi-conversation-model-refinements.md)。
+桌面脚本 `tests/desktop/cherry-settings.spec.mjs` 已实际通过：鼠标勾选后读取隔离数据库，确认全选尚未保存；取消一项再添加、通过加号重开、窄窗口操作及取消手动添加均正常。截图保存在 `release/cherry-catalog-selection-20261031/`，已检查确认前与窄窗状态。完整验收见[会话与模型交互补正](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/designs/whomi-conversation-model-refinements.md)。

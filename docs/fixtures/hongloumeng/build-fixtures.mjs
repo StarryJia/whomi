@@ -4,8 +4,8 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const root = new URL('./', import.meta.url);
-const sourcePath = 'docs/designs/whomi-hongloumeng-demo-dialogues.md';
-const sourceUrl = new URL('../../designs/whomi-hongloumeng-demo-dialogues.md', root);
+const sourcePath = 'docs/fixtures/hongloumeng/conversations.md';
+const sourceUrl = new URL('conversations.md', root);
 const revision = 'hongloumeng-v1';
 const selfId = 'whomi-fiction-hongloumeng-jiabaoyu';
 const intervalSeconds = 45;

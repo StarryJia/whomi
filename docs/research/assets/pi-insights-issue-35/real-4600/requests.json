@@ -1,8 +1,0 @@
-{
-  "started": 31,
-  "compactions": 9,
-  "returned": 30,
-  "failed": 1,
-  "reads": 25,
-  "locates": 8
-}

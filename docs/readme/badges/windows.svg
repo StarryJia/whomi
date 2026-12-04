@@ -1,8 +1,0 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="107" height="28" viewBox="0 0 107 28" role="img" aria-labelledby="title">
-  <title id="title">Windows x64</title>
-  <rect x="0.5" y="0.5" width="106" height="27" rx="7" fill="#edf4fa" stroke="#d7e4ef"/>
-  <g font-family="Segoe UI, -apple-system, Microsoft YaHei, sans-serif" font-size="12">
-    <text x="12" y="18.5" fill="#58718a">Windows</text>
-    <text x="74" y="18.5" fill="#315571" font-weight="600">x64</text>
-  </g>
-</svg>

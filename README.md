@@ -5,9 +5,9 @@
 <p align="center"><strong>从会话中发现自己</strong></p>
 
 <p align="center">
-  <a href="package.json"><img src="docs/readme/badges/version.svg" alt="源码版本 0.1.12"></a>
-  <a href="#安装包启动"><img src="docs/readme/badges/windows.svg" alt="Windows x64"></a>
-  <a href="#开源许可"><img src="docs/readme/badges/license.svg" alt="License AGPL-3.0"></a>
+  <a href="package.json"><img src="https://img.shields.io/github/package-json/v/StarryJia/whomi?label=version&amp;style=classic" alt="主分支源码版本"></a>
+  <a href="#安装包启动"><img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=classic" alt="Windows x64"></a>
+  <a href="#开源许可"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=classic" alt="License AGPL-3.0"></a>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 
 Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别为研究方向，参考[人格证据链（Chain-of-Personality-Evidence，CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架中「具体情境 → 当场表现 → 长期特质」的分析思路。
 
-开发分支的会话洞察与 AI 对话使用 [Personalysis 0.4.0](https://github.com/StarryJia/personalysis-skill/tree/448dd8c695332f9464cdd2ba66ee6b4cd19170f8)。例如长聊天按时段提取证据卡，再综合生成可回查原话的报告。这些改动尚未随 `0.1.11` 安装包发布。见[接入与验收记录](docs/designs/personalysis-integration-v1.md)。
+当前源码的会话洞察与 AI 对话使用 [Personalysis 0.4.0](https://github.com/StarryJia/personalysis-skill/tree/448dd8c695332f9464cdd2ba66ee6b4cd19170f8)。例如长聊天按时段提取证据卡，再综合生成可回查原话的报告。这些改动不属于 `0.1.11` 安装包能力。见[架构与运行约定](docs/architecture.md)及[未完成验收](docs/planning/ideas/004-conversation-insights.md)。
 
 ## 支持的会话平台
 
@@ -33,7 +33,7 @@ Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https
 </p>
 ## 功能演示
 
-演示视频待补充。
+[使用指南](docs/getting-started.md)提供可导入的虚构聊天和引用提问示例；[文档索引](docs/README.md)汇集产品、设计、开发与研究资料。
 
 ## 数据处理边界
 
@@ -92,6 +92,8 @@ npm run desktop:dev
 
 ## 路线图（Roadmap）
 
+当前源码已接入会话洞察；人工验收、后续问一问和心事屋的范围见[路线图](ROADMAP.md)与[想法索引](docs/planning/README.md)。
+
 ## 参与贡献（Contributing）
 
 欢迎反馈问题、提出功能建议，也欢迎改进代码、文档和示例。
@@ -118,4 +120,4 @@ PR（Pull Request，合并请求）用于提交待审阅的修改。新增功能
 
 [AGPL-3.0](LICENSE) · [StarryJia/whomi](https://github.com/StarryJia/whomi)
 
-感谢 ChatLab、Cherry Studio 和 Personalysis 的贡献者。[第三方模块的来源与许可](docs/designs/README.md#第三方模块的来源与许可)
+感谢 ChatLab、Cherry Studio 和 Personalysis 的贡献者。[第三方模块的来源与许可](docs/README.md#第三方模块的来源与许可)

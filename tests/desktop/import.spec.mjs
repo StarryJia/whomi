@@ -68,7 +68,7 @@ test('import guide opens the official site in the system browser and keeps the p
     await page.keyboard.press('Enter')
     await expect.poll(openedLinks).toEqual([guideUrl, guideUrl])
     await expect(picker).toBeVisible()
-    await drop(page, resolve('docs/readme/weekend.telegram.json'))
+    await drop(page, resolve('tests/fixtures/desktop/weekend.telegram.json'))
     await expect(page.getByText('已保存 8 条消息。', { exact: true })).toBeVisible()
     await expect(guide).toHaveCount(0)
   } finally { await app?.close(); await cleanup(directory) }

@@ -1,6 +1,6 @@
 # PersonalityEvd 作为 Whomi 外部参照的核查
 
-**2026-11-26 的用途：** 继续作为固定数据版本、证据编号、标注偏差和许可的详细核查记录；本轮未重跑数据核查。来源归属、参考答案隔离及大五不能换算 MBTI 的限制，已纳入 [Personalysis 接入方案](../designs/personalysis-integration-v1.md)。
+本页保留固定数据版本、证据编号、标注偏差和许可的核查依据；整理时未重跑数据核查。参考答案须与模型输入隔离，大五人格不能换算为 Whomi 的类型判断。 当前实现见[架构说明](../architecture.md)，授权与未结验收见 [004](../planning/ideas/004-conversation-insights.md)。
 
 本次于 2026-11-25 核查论文全文及附录、作者仓库，以及固定提交 `1f41e8de94ae712ff3e2d0d3c75265d97494ef3e` 的原始对话和测试标注。模型效果仍待实测。
 
