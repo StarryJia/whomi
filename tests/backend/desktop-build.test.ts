@@ -68,6 +68,20 @@ test('strips inline source and absolute metadata, preserves source indices and r
   expect(readFileSync(file, 'utf8')).toBe(once)
 })
 
+test('asset reference allocation order does not change the released source map', () => {
+  const outputs = [['image$A_1', 'imageB'], ['imageB', 'image$A_1']].map(ids => {
+    const { root, out, file } = directory()
+    const names = ['loadImage', ...ids.map(id => 'import.meta.ROLLDOWN_FILE_URL_' + id), 'import.meta.url']
+    writeFileSync(file, JSON.stringify({ version: 3, sources: ['src/image.ts'], names, mappings: 'AAAAA,CAACC,CAACC,CAACC' }))
+    stripDesktopMaps(root, out)
+    return readFileSync(file, 'utf8')
+  })
+  expect(outputs[1]).toBe(outputs[0])
+  expect(JSON.parse(outputs[0])).toMatchObject({
+    names: ['loadImage', '', '', 'import.meta.url'], mappings: 'AAAAA,CAACC,CAACC,CAACC',
+  })
+})
+
 test.each([
   ['C:/Projects/Whomi', 'c:\\PROJECTS\\Whomi\\src', 'components/App.tsx', 'src/components/App.tsx'],
   ['/var/work/repo', '/var/work/repo/electron', './main/index.ts', 'electron/main/index.ts'],

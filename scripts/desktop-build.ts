@@ -69,8 +69,11 @@ export function stripDesktopMaps(root: string, directory: string) {
     // Preserve the source array indices referenced by VLQ segments.
     const sourceRoot = 'sourceRoot' in map ? map.sourceRoot : ''
     const sources = map.sources.map((source: unknown) => sourceName(root.replaceAll('\\', '/'), dirname(path).replaceAll('\\', '/'), sourceRoot, source))
-    // Names are indexed too. Drop arbitrary plugin text while retaining useful symbol names.
-    const names = map.names.map((name: unknown) => typeof name === 'string' && /^[#$\p{ID_Start}][$\p{ID_Continue}.]*$/u.test(name) ? name : '')
+    // Keep name indices stable. Rolldown's temporary asset references vary between builds.
+    const names = map.names.map((name: unknown) => {
+      if (typeof name !== 'string' || name.startsWith('import.meta.ROLLDOWN_FILE_URL_')) return ''
+      return /^[#$\p{ID_Start}][$\p{ID_Continue}.]*$/u.test(name) ? name : ''
+    })
     writeFileSync(path, JSON.stringify({ version: 3, file: basename(path, '.map'), sources, names, mappings: map.mappings }))
   }
 }
