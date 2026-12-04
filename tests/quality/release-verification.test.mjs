@@ -1,9 +1,14 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import test from 'node:test'
 import { inspectFile, trustedApplicationFiles } from '../../scripts/verify-release.mjs'
+
+const require = createRequire(import.meta.url)
+const { Packager } = require('electron-builder')
+const { collectNodeModulesWithLogging } = require('app-builder-lib/out/util/appFileCopier')
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'whomi-release-test-'))
@@ -51,6 +56,34 @@ test('依赖重排和标准元数据转换保留可信来源，缺失应用文�
 
 test('拒绝数据库回滚日志', () => {
   assert.ok(inspectFile('node_modules/lib/sample.sqlite-journal', Buffer.from('fixture'), /no-match/).length)
+})
+
+test('打包配置拒绝整个必需依赖缺失，允许未安装可选依赖', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'whomi-dependency-test-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  copyFileSync(new URL('../../electron-builder.yml', import.meta.url), join(root, 'electron-builder.yml'))
+  const metadata = {
+    name: 'fixture', version: '1.0.0', description: 'fixture', author: 'fixture',
+    dependencies: { present: '1.0.0', required: '1.0.0' }, optionalDependencies: { optional: '1.0.0' },
+  }
+  writeFileSync(join(root, 'package.json'), JSON.stringify(metadata))
+  function install(name) {
+    const directory = join(root, 'node_modules', name)
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'package.json'), JSON.stringify({ name, version: '1.0.0' }))
+  }
+  async function collect() {
+    const info = new Packager({ projectDir: root })
+    try {
+      await info.validateConfig()
+      return await collectNodeModulesWithLogging({ info })
+    } finally { await info.tempDirManager.cleanup() }
+  }
+  install('present')
+  await assert.rejects(collect, /production dependencies could not be resolved[\s\S]*required/)
+  install('required')
+  const modules = await collect()
+  assert.deepEqual(modules.map(module => module.name).sort(), ['present', 'required'])
 })
 
 test('检出跨扫描块的 UTF-8 中文构建路径', () => {

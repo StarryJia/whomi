@@ -27,4 +27,4 @@ node docs/fixtures/hongloumeng/build-fixtures.mjs --check
 
 ## 正式版实测
 
-已在 Whomi 0.1.11 导入 560 条消息，逐条核对原文、发言者和本人标记；重复导入新增为零。三份记忆均已生成，八条原话的引用提问与跳转也已验证，详见[2026-11-05 实测记录](https://github.com/StarryJia/whomi/blob/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/fixtures/hongloumeng/results/2026-11-05/README.md)。报告同时保留摘要失真和个人总览混入吕布旧关系的限制，不将流程完成等同于分析质量全部通过。
+已在 Whomi 0.1.11 导入 560 条消息，逐条核对原文、发言者和本人标记；重复导入新增为零。三份记忆均已生成，八条原话的引用提问与跳转也已验证，详见[2026-11-05 实测记录](results/2026-11-05/README.md)。报告同时保留摘要失真和个人总览混入吕布旧关系的限制，不将流程完成等同于分析质量全部通过。

@@ -23,12 +23,11 @@ if (-not (Test-Path -LiteralPath $InstallerPath -PathType Leaf)) { throw '请通
 $installer = Get-Item -LiteralPath $InstallerPath
 $installerPath = $installer.FullName
 
-Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Drawing
 
 Add-Type @"
   using System;
   using System.Text;
-  using System.Collections.Generic;
   using System.Runtime.InteropServices;
 
   public class WinUtils {
@@ -42,8 +41,14 @@ Add-Type @"
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool EnumChildWindows(IntPtr hWndParent, EnumWindowsProc lpEnumFunc, IntPtr lParam);
 
-    [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
-    public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetParent(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern int GetDlgCtrlID(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern int GetWindowLong(IntPtr hWnd, int index);
 
     [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Auto)]
     public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
@@ -51,6 +56,9 @@ Add-Type @"
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsWindowVisible(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsWindowEnabled(IntPtr hWnd);
 
     [DllImport("user32.dll")]
     public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
@@ -65,9 +73,6 @@ Add-Type @"
     [DllImport("user32.dll")]
     public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
 
-    [DllImport("user32.dll")]
-    public static extern IntPtr SendMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
-
     [StructLayout(LayoutKind.Sequential)]
     public struct RECT {
       public int Left;
@@ -78,24 +83,88 @@ Add-Type @"
   }
 "@
 
+function Get-InstallerWindow($processId) {
+  $result = @{ Handle = [IntPtr]::Zero }
+  $visit = [WinUtils+EnumWindowsProc]{
+    param($hwnd, $extra)
+    $owner = [uint32]0
+    [WinUtils]::GetWindowThreadProcessId($hwnd, [ref]$owner) | Out-Null
+    if ($owner -eq $processId -and [WinUtils]::IsWindowVisible($hwnd)) {
+      $class = New-Object System.Text.StringBuilder 64
+      [WinUtils]::GetClassName($hwnd, $class, $class.Capacity) | Out-Null
+      if ($class.ToString() -eq '#32770') {
+        $result.Handle = $hwnd
+        return $false
+      }
+    }
+    return $true
+  }
+  [WinUtils]::EnumWindows($visit, [IntPtr]::Zero) | Out-Null
+  return $result.Handle
+}
+
+function Get-InstallerPage($window) {
+  $controls = @{ EditParent = $null; BrowseParent = $null; Next = [IntPtr]::Zero }
+  $radioParents = New-Object 'System.Collections.Generic.List[IntPtr]'
+  $visit = [WinUtils+EnumWindowsProc]{
+    param($hwnd, $extra)
+    if (-not [WinUtils]::IsWindowVisible($hwnd)) { return $true }
+    $class = New-Object System.Text.StringBuilder 64
+    [WinUtils]::GetClassName($hwnd, $class, $class.Capacity) | Out-Null
+    $parent = [WinUtils]::GetParent($hwnd)
+    $id = [WinUtils]::GetDlgCtrlID($hwnd)
+    # NSIS Directory.nsh assigns 1019 and 1001 to controls on the same page.
+    if ($class.ToString() -eq 'Edit' -and $id -eq 1019 -and [WinUtils]::IsWindowEnabled($hwnd)) {
+      $controls.EditParent = $parent
+    }
+    if ($class.ToString() -eq 'Button') {
+      if ($id -eq 1001 -and [WinUtils]::IsWindowEnabled($hwnd)) { $controls.BrowseParent = $parent }
+      if ($id -eq 1 -and $parent -eq $window -and [WinUtils]::IsWindowEnabled($hwnd)) { $controls.Next = $hwnd }
+      # The install-mode page contains two radio buttons, including the disabled all-users option.
+      $buttonStyle = [WinUtils]::GetWindowLong($hwnd, -16) -band 15
+      if ($buttonStyle -in 4, 9) { $radioParents.Add($parent) }
+    }
+    return $true
+  }
+  [WinUtils]::EnumChildWindows($window, $visit, [IntPtr]::Zero) | Out-Null
+  $directory = $null -ne $controls.EditParent -and $controls.EditParent -eq $controls.BrowseParent
+  $scope = $radioParents.Count -eq 2 -and $radioParents[0] -eq $radioParents[1] -and $radioParents[0] -ne $window
+  return @{ Directory = $directory; Scope = $scope; Next = $controls.Next }
+}
+
 function Capture-Window($hwnd, $outputPath) {
   $rect = New-Object WinUtils+RECT
-  [WinUtils]::GetWindowRect($hwnd, [ref]$rect) | Out-Null
-  $w = [Math]::Max(100, $rect.Right - $rect.Left)
-  $h = [Math]::Max(100, $rect.Bottom - $rect.Top)
-
-  $bmp = New-Object System.Drawing.Bitmap ([int]$w), ([int]$h)
-  $g = [System.Drawing.Graphics]::FromImage($bmp)
-  $hdc = $g.GetHdc()
-  $ok = [WinUtils]::PrintWindow($hwnd, $hdc, 0)
-  $g.ReleaseHdc($hdc)
-
-  if ($ok) {
-    $bmp.Save($outputPath, [System.Drawing.Imaging.ImageFormat]::Png)
-    Write-Host "Screenshot saved to: $outputPath"
+  if (-not [WinUtils]::GetWindowRect($hwnd, [ref]$rect)) { throw '无法读取向导窗口尺寸，请重新截图。' }
+  $w = $rect.Right - $rect.Left
+  $h = $rect.Bottom - $rect.Top
+  if ($w -le 0 -or $h -le 0) { throw '向导窗口尺寸无效，请重新截图。' }
+  $bmp = [System.Drawing.Bitmap]::new($w, $h, [System.Drawing.Imaging.PixelFormat]::Format24bppRgb)
+  $pending = "$outputPath.tmp"
+  try {
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+      $hdc = $g.GetHdc()
+      try { $ok = [WinUtils]::PrintWindow($hwnd, $hdc, 0) }
+      finally { $g.ReleaseHdc($hdc) }
+    } finally { $g.Dispose() }
+    if (-not $ok) { throw '向导截图失败，请重新验收。' }
+    $thumbnail = [System.Drawing.Bitmap]::new($bmp, 16, 16)
+    try {
+      $first = $thumbnail.GetPixel(0, 0).ToArgb()
+      $hasContent = $false
+      for ($y = 0; $y -lt 16 -and -not $hasContent; $y++) {
+        for ($x = 0; $x -lt 16; $x++) {
+          if ($thumbnail.GetPixel($x, $y).ToArgb() -ne $first) { $hasContent = $true; break }
+        }
+      }
+      if (-not $hasContent) { throw '向导截图为空白，请重新验收。' }
+    } finally { $thumbnail.Dispose() }
+    $bmp.Save($pending, [System.Drawing.Imaging.ImageFormat]::Png)
+    [System.IO.File]::Move($pending, $outputPath)
+  } finally {
+    $bmp.Dispose()
+    [System.IO.File]::Delete($pending)
   }
-  $g.Dispose()
-  $bmp.Dispose()
 }
 
 # 保持文件只读共享，直到启动已计算校验值的安装包。
@@ -112,103 +181,39 @@ try {
 } finally {
   $installerStream.Dispose()
 }
-Start-Sleep -Seconds 3
-
-$foundHwnd = [IntPtr]::Zero
-$foundTitle = ""
-
-$enumProc = [WinUtils+EnumWindowsProc]{
-  param([IntPtr]$hWnd, [IntPtr]$lParam)
-  $ownerId = [uint32]0
-  [WinUtils]::GetWindowThreadProcessId($hWnd, [ref]$ownerId) | Out-Null
-  if ($ownerId -ne $proc.Id) { return $true }
-  if ([WinUtils]::IsWindowVisible($hWnd)) {
-    $titleBuf = New-Object System.Text.StringBuilder 256
-    [WinUtils]::GetWindowText($hWnd, $titleBuf, 256) | Out-Null
-    $t = $titleBuf.ToString()
-
-    $classBuf = New-Object System.Text.StringBuilder 256
-    [WinUtils]::GetClassName($hWnd, $classBuf, 256) | Out-Null
-    $c = $classBuf.ToString()
-
-    if ($t -match "Whomi" -or $c -match "#32770") {
-      $rect = New-Object WinUtils+RECT
-      [WinUtils]::GetWindowRect($hWnd, [ref]$rect) | Out-Null
-      $w = $rect.Right - $rect.Left
-      $h = $rect.Bottom - $rect.Top
-      if ($w -gt 200 -and $h -gt 200) {
-        $script:foundHwnd = $hWnd
-        $script:foundTitle = $t
-        return $false
+$window = [IntPtr]::Zero
+$advanced = $false
+$directoryFound = $false
+try {
+  for ($poll = 0; $poll -lt 100; $poll++) {
+    if ($proc.HasExited) { throw '安装向导已退出，请重新验收目录选择页。' }
+    $window = Get-InstallerWindow $proc.Id
+    if ($window -ne [IntPtr]::Zero) {
+      $page = Get-InstallerPage $window
+      if ($page.Directory) {
+        $screenshot = Join-Path $evidenceDir '09-installer-directory-selection.png'
+        Capture-Window $window $screenshot
+        $directoryFound = $true
+        break
+      }
+      if ($page.Scope -and -not $advanced -and $page.Next -ne [IntPtr]::Zero) {
+        # The same button starts installation on the directory page.
+        if (-not [WinUtils]::PostMessage($page.Next, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero)) {
+          throw '无法进入目录选择页，请手动验收。'
+        }
+        $advanced = $true
       }
     }
+    Start-Sleep -Milliseconds 200
   }
-  return $true
-}
-
-[WinUtils]::EnumWindows($enumProc, [IntPtr]::Zero) | Out-Null
-
-$dirScreenshotPath = Join-Path $evidenceDir "09-installer-directory-selection.png"
-
-if ($foundHwnd -ne [IntPtr]::Zero) {
-  Write-Host "Found installer window: HWND=$foundHwnd"
-
-  $nextBtnHwnd = [IntPtr]::Zero
-  $hasVisibleEdit = $false
-  $childProc = [WinUtils+EnumWindowsProc]{
-    param([IntPtr]$hWnd, [IntPtr]$lParam)
-    $titleBuf = New-Object System.Text.StringBuilder 256
-    [WinUtils]::GetWindowText($hWnd, $titleBuf, 256) | Out-Null
-    $t = $titleBuf.ToString()
-
-    $classBuf = New-Object System.Text.StringBuilder 256
-    [WinUtils]::GetClassName($hWnd, $classBuf, 256) | Out-Null
-    $c = $classBuf.ToString()
-
-    if (-not [WinUtils]::IsWindowVisible($hWnd)) { return $true }
-    if ($c -eq 'Edit') { $script:hasVisibleEdit = $true }
-    if ($c -eq 'Button' -and ($t -replace '&', '') -match '^\s*(?:Next\b|下一步)') {
-      $script:nextBtnHwnd = $hWnd
+  if (-not $directoryFound) { throw '未找到可编辑目录和浏览按钮，请手动验收。' }
+} finally {
+  if (-not $proc.HasExited) {
+    if ($window -ne [IntPtr]::Zero) {
+      [WinUtils]::PostMessage($window, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
+      $proc.WaitForExit(800) | Out-Null
     }
-    return $true
+    if (-not $proc.HasExited) { $proc.Kill(); $proc.WaitForExit() }
   }
-  [WinUtils]::EnumChildWindows($foundHwnd, $childProc, [IntPtr]::Zero) | Out-Null
-
-  if (-not $hasVisibleEdit -and $nextBtnHwnd -ne [IntPtr]::Zero) {
-    Write-Host "Clicking Next button (HWND=$nextBtnHwnd) to advance to directory selection..."
-    # BM_CLICK = 0x00F5
-    [WinUtils]::SendMessage($nextBtnHwnd, 0x00F5, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-    Start-Sleep -Seconds 1
-  }
-
-  Write-Host "--- Controls on Directory Selection Page ---"
-  $childProc2 = [WinUtils+EnumWindowsProc]{
-    param([IntPtr]$hWnd, [IntPtr]$lParam)
-    $titleBuf = New-Object System.Text.StringBuilder 256
-    [WinUtils]::GetWindowText($hWnd, $titleBuf, 256) | Out-Null
-    $t = $titleBuf.ToString()
-
-    $classBuf = New-Object System.Text.StringBuilder 256
-    [WinUtils]::GetClassName($hWnd, $classBuf, 256) | Out-Null
-    $c = $classBuf.ToString()
-
-    if ($t.Length -gt 0 -or $c -eq "Edit") {
-      Write-Host "  Control: Class=$c, Text=$t"
-    }
-    return $true
-  }
-  [WinUtils]::EnumChildWindows($foundHwnd, $childProc2, [IntPtr]::Zero) | Out-Null
-
-  Capture-Window $foundHwnd $dirScreenshotPath
-
-  # WM_CLOSE = 0x0010
-  Write-Host "Cancelling installation via WM_CLOSE..."
-  [WinUtils]::PostMessage($foundHwnd, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null
-  Start-Sleep -Seconds 1
-} else {
-  Write-Warning "Could not find installer window"
 }
-
-if (!$proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue }
-if ($foundHwnd -eq [IntPtr]::Zero) { throw '未找到本次启动的安装向导，请手动验收。' }
-Write-Host "Installer verification completed."
+Write-Host "目录选择页截图已保存 $screenshot"
