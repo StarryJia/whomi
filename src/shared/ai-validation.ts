@@ -2,7 +2,7 @@ import { isOperationId } from './operation-diagnostics'
 import { isSubscriptionId } from './chatgpt-plan'
 import type { AiEvent, AiMethods } from './ai-contract'
 import { BoundaryError, availableSourceWindowFields, listArrangement, localId } from './desktop-validation'
-import { dimensionKeys, insightTitle, isInsightScope, isInsightTimezone, type InsightCitation, type InsightCitationWindow, type InsightJudgment, type InsightReport } from './conversation-insights'
+import { dimensionKeys, insightTitle, isInsightScope, isInsightTimezone, MAX_INSIGHT_SOURCE_REFS, type InsightCitation, type InsightCitationWindow, type InsightJudgment, type InsightReport } from './conversation-insights'
 import { isModelProtocol } from './model-protocol'
 
 type Check = (value: unknown) => boolean
@@ -31,16 +31,18 @@ const state: Check = value => ['queued', 'running', 'completed', 'stopped', 'fai
 const direction = (pair: string): Check => nullable(value => typeof value === 'string' && value.length === 1 && pair.includes(value))
 const revision: Check = value => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const sourceRef = object({ messageId: localId, revision })
-const uniqueSources = (check: Check): Check => value => array(check, 2000)(value) && new Set((value as { messageId: string }[]).map(source => source.messageId)).size === (value as unknown[]).length
+const uniqueSources = (check: Check): Check => value => array(check, MAX_INSIGHT_SOURCE_REFS)(value) && new Set((value as { messageId: string }[]).map(source => source.messageId)).size === (value as unknown[]).length
 const sourceRefs = uniqueSources(sourceRef)
 const excerpts: Check = value => array(text(240, true), 400)(value) && new Set(value as string[]).size === (value as string[]).length
 const judgmentSources = uniqueSources(object({ messageId: localId, revision, excerpts: optional(excerpts) }))
 export const isInsightCitationId = key
 const citation = object({ id: isInsightCitationId, conversationId: localId, sources: value => sourceRefs(value) && (value as unknown[]).length > 0 })
 export function isInsightCitation(value: unknown): value is InsightCitation { return citation(value) }
-const paragraphs = array(object({ heading: optional(text(200, true)), content: array(object({ text: text(20000, true), citationId: optional(isInsightCitationId), quoteMessageId: optional(localId) }), 200) }), 200)
+const inlineContent = array(object({ text: text(20000, true), citationId: optional(isInsightCitationId), quoteMessageId: optional(localId) }), 200)
+const paragraphs = array(object({ heading: optional(text(200, true)), content: inlineContent }), 200)
 const notes = array(text(4000, true), 200)
 const judgmentFields = { confidence: optional(value => value === 'clear' || value === 'mild' || value === 'insufficient'),
+  content: optional(value => Array.isArray(value) && value.length > 0 && inlineContent(value)),
   text: text(4000, true), supportingSources: judgmentSources, counterexampleSources: judgmentSources, alternativeExplanations: notes, limitations: notes }
 const judgments = array(value => {
   if (!dimensionKeys.some(dimension => object({ dimension: name => name === dimension, direction: direction(dimension), ...judgmentFields })(value))) return false

@@ -67,12 +67,13 @@ function readInsightReport(data: string, conversationId: bigint): InsightReport 
   // 未匹配的编号让正文保留无法定位提示，同时避免链接到另一处有效引用。
   let unavailableId = 'unavailable'
   for (let suffix = 1; citations.has(unavailableId); suffix++) unavailableId = `unavailable-${suffix}`
-  for (const section of [report.aboutYou, report.relationship]) {
+  for (const section of [report.aboutYou, report.relationship, report.judgments]) {
     if (!Array.isArray(section)) continue
     for (const paragraph of section) {
       if (!Array.isArray(paragraph?.content)) continue
       for (const part of paragraph.content) {
-        if (part?.citationId !== undefined && !isInsightCitationId(part.citationId)) part.citationId = unavailableId
+        if (part?.citationId !== undefined && (!isInsightCitationId(part.citationId) ||
+          (section === report.judgments && !citations.has(part.citationId)))) part.citationId = unavailableId
       }
     }
   }
@@ -198,8 +199,8 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       }
       citationIds.add(citation.id)
     }
-    for (const paragraph of [...report.aboutYou, ...report.relationship]) {
-      if (paragraph.content.some(part => part.citationId && !citationIds.has(part.citationId))) {
+    for (const paragraph of [...report.aboutYou, ...report.relationship, ...(report.judgments ?? [])]) {
+      if (paragraph.content?.some(part => part.citationId !== undefined && !citationIds.has(part.citationId))) {
         fail('INVALID_INSIGHT_CITATION', '请重新生成这份报告。')
       }
     }

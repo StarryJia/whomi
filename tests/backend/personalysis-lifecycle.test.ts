@@ -9,7 +9,7 @@ import { createAiService, type RuntimeInput, type RuntimeRunner } from '../../el
 import { INSIGHT_PROMPT_VERSION } from '../../electron/data/ai/insight-prompts'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { temporaryStore } from './helpers'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import legacySnapshots from './fixtures/personalysis-0.2.0.json'
 
 const cleanup: (() => void | Promise<void>)[] = []
@@ -43,8 +43,9 @@ async function setup(contextWindow = 8000) {
     await insight.record({ type: 'requestStart', requestId: 'read', kind: 'inference' })
     const page = await insight.read({}, 4000)
     await insight.record({ type: 'request', requestId: 'read', kind: 'inference', success: true, spans: page.spans, usage: {}, checkpoint: 'insight-checkpoint' })
-    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }], relationship: [{ content: [{ text: '你向 ta 发出散步邀请。', citationId: 'walk' }] }],
-      citations: [{ id: 'walk', messageIds: ['1'] }], judgments: sampleJudgments() }), checkpoint: 'insight-checkpoint', usage: {} }
+    const legacy = input.systemPrompt.includes(legacySnapshots.insight.hostAdapter.instructions)
+    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '你提议周末出门走走', citationId: 'walk' }] }], relationship: [{ content: [{ text: '你向 ta 发出散步邀请。', citationId: 'walk' }] }],
+      citations: [{ id: 'walk', messageIds: ['1'] }], judgments: legacy ? legacySampleJudgments() : sampleJudgments() }), checkpoint: 'insight-checkpoint', usage: {} }
   } }
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args), runtime, secrets: { encrypt: String, decrypt: String },
     log: entry => { if (entry.event === 'insight.failed' || entry.event === 'conversation.turn_failed') errors.push(entry.err) } })
@@ -77,7 +78,7 @@ test('升级后恢复已成稿的旧断点，无需再次请求模型即可打�
   expect(await ai.readInsightCitation({ taskId: first.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
 })
 
-test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修正后保存报告', async () => {
+test('维度引用未知场景时提示核对编号与本人发言，修正后保存场景分析', async () => {
   const { ai, service, runtime, requests, errors } = await setup()
   runtime.run = async (input, { insight }) => {
     requests.push(input)
@@ -87,12 +88,11 @@ test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修�
     const page = await insight.read({}, 4000)
     await insight.record({ type: 'request', requestId, kind: 'inference', success: true, spans: page.spans, usage: {}, checkpoint: requestId })
     return { text: JSON.stringify({
-      aboutYou: [{ content: [{ text: '你提出「' }, { text: '周末一起散步', citationId: 'walk' }, { text: '」，这次选择主动发出邀请。' }] }],
+      aboutYou: [{ content: [{ text: '你提议周末外出走走', citationId: 'walk' }, { text: '，这次由你发出了邀请。' }] }],
       relationship: [{ content: [{ text: '你约 ta 在周末散步。', citationId: 'walk' }] }],
       citations: [{ id: 'walk', messageIds: ['1'] }],
-      judgments: sampleJudgments({ EI: { direction: null, text: '你说「周末一起散步」，尚不足以判断相处后的精力变化。',
-        supportingIds: requests.length === 1 ? [] : ['1'], counterexampleIds: [], excerpts: [{ messageId: '1', text: '周末一起散步' }] } }),
-      limitations: [],
+      judgments: sampleJudgments({ EI: { content: [{ text: '你主动约 ta 散步', citationId: requests.length === 1 ? 'unknown' : 'walk' },
+        { text: '，还没有谈到见面后的感受。' }] } }),
     }), checkpoint: requestId, usage: {} }
   }
   const preparation = await ai.prepareAnalysis({ conversationId: '1', modelId: 'm' })
@@ -103,14 +103,11 @@ test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修�
   expect(requests).toHaveLength(2)
   expect(requests[1].checkpoint).toBe('draft')
   expect(requests[1].systemPrompt).toBe(requests[0].systemPrompt)
-  for (const rule of [
-    '每个 excerpts.messageId 必须出现在同一项 judgment 的 supportingIds 或 counterexampleIds 中',
-    'supportingIds 非空时必须至少包含一条 isSelf 为 true 的本人消息',
-    'supportingIds 与 counterexampleIds 不得重叠',
-    '每条 excerpts.text 必须是对应消息中的逐字连续原话',
-  ]) expect(requests[1].prompt).toContain(rule)
+  for (const rule of ['judgments[].content', 'citationId', 'messageIds', 'isSelf 为 true 的本人发言']) expect(requests[1].prompt).toContain(rule)
+  expect(requests[1].prompt).not.toMatch(/excerpts|supportingIds|counterexampleIds/)
   expect(ai.getReport(task.id).judgments?.find(item => item.dimension === 'EI')).toMatchObject({
-    direction: null, supportingSources: [{ messageId: '1', excerpts: ['周末一起散步'] }], counterexampleSources: [],
+    direction: null, supportingSources: [{ messageId: '1' }], counterexampleSources: [],
+    content: [{ text: '你主动约 ta 散步', citationId: 'walk' }, { text: '，还没有谈到见面后的感受。' }],
   })
   expect(await ai.readInsightCitation({ taskId: task.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
 })
@@ -207,7 +204,7 @@ test('首次断点保存前暂停的 0.2.0 长任务恢复时仍能分页通读'
     await insight!.record({ type: 'request', requestId: 'legacy', kind: 'inference', success: true, spans, usage: {}, checkpoint: 'saved' })
     return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }],
       relationship: [{ content: [{ text: '你提议周末一起散步。', citationId: 'walk' }] }], citations: [{ id: 'walk', messageIds: ['1'] }],
-      judgments: sampleJudgments() }), checkpoint: 'saved', usage: {} }
+      judgments: legacySampleJudgments() }), checkpoint: 'saved', usage: {} }
   }
   await service.continueAnalysis(first.id)
   await service.idle()
@@ -299,7 +296,7 @@ test.each([
   expect(prior).not.toHaveProperty('limitations')
   expect(prior.judgments).toHaveLength(4)
   expect(instruction).toContain('不是新核实的用户自述')
-  expect(instruction).toContain('周末一起散步')
+  expect(instruction).toContain('你提议周末出门走走')
   expect(JSON.parse(requests.at(-1)!.prompt).references).toHaveLength(referenceIds.length)
   const context = ai.turnContext(ai.getThread(thread.id).turns[0].id)
   const expectedKey = createHash('sha256').update(JSON.stringify(['thread', thread.id, context.selfFingerprint, 'm', 1, undefined, undefined, undefined, context.systemPrompt, context.methodology!.fingerprint])).digest('hex')
@@ -367,7 +364,9 @@ test('八千窗口在已有中文报告时保留两节观察、四维与限制�
   for (const judgment of report.judgments!) expect(current.systemPrompt).toContain(judgment.text)
   expect(current.outputTokenLimit).toBe(1000)
 
-  report.judgments![0].text += observation.repeat(80)
+  const firstJudgment = report.judgments![0]
+  firstJudgment.content!.push({ text: observation.repeat(80) })
+  firstJudgment.text = firstJudgment.content!.map(part => part.text).join('')
   store.writer.prepare('UPDATE ai_reports SET data=? WHERE task_id=?').run(JSON.stringify(report), task.id)
   await service.sendTurn({ threadId: thread.id, requestId: 'large-judgments', referenceIds: [], prompt: '还有呢？', modelId: 'm' })
   await service.idle()

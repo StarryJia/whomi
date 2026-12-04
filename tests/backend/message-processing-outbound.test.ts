@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
 import { openStore } from '../../electron/data/db/open'
 import { createAiRepository } from '../../electron/data/ai/repository'
+import { prepareTurnProfile } from '../../electron/data/ai/turn-profile'
 import { createSettingsRepository } from '../../electron/data/settings/repository'
 import { createAiService } from '../../electron/main/ai-service'
 import { temporaryStore } from './helpers'
@@ -162,7 +163,7 @@ describe('processed messages in actual model requests', () => {
     const processing = settings.get().processing
     await settings.saveProcessing({ ...processing, redact: false })
     store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(1,1,1,'member','本人','text',?,0,0)")
-      .run('password: TeaRoom7，周五一起去。password: OtherKey6。稍后又说了 TeaRoom7。密码是 HeaderOnly3。password: "Notice Only 9"。')
+      .run('password: TeaRoom7，周五一起去。password: OtherKey6。稍后又说了 TeaRoom7。密码是 HeaderOnly3。password: "Notice Only 9"。密码是 SceneValue7。')
     const prepared = await repository.prepareAnalysis({ conversationId: '1', modelId: 'model' })
     const task = await repository.confirmAnalysis({ token: prepared.token, requestId: 'profile-quotes' })
     const [ref] = repository.analysisContext(task.id).snapshot.sources
@@ -174,15 +175,26 @@ describe('processed messages in actual model requests', () => {
       judgments: [{ dimension: 'JP', direction: 'J', text: '你说「TeaRoom7」，又约「周五一起去」。',
         supportingSources: [{ ...ref, excerpts: ['TeaRoom7', '周五一起去'] }], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
       { dimension: 'SN', direction: 'S', text: '你也曾提到“OtherKey6”。',
+        supportingSources: [ref], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
+      { dimension: 'TF', direction: null, text: '你约在周五碰面，并确认使用 SceneValue7。',
+        content: [{ text: '你约在周五碰面，并确认使用 SceneVal', citationId: 'meeting' }, { text: 'ue7。' }],
         supportingSources: [ref], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] })
 
     await settings.saveProcessing({ ...processing, redact: true, rules: ['password'] })
+    const profile = repository.getReport(task.id)
+    const scene = profile.judgments![2]
+    scene.content![0].quoteMessageId = ref.messageId
+    prepareTurnProfile(store.reader, 1n, profile, settings.get().processing)
+    expect(scene.content).toEqual([{ text: '你约在周五碰面，并确认使用 [已遮盖]', citationId: 'meeting' }, { text: '。' }])
+    expect(scene.text).toBe('你约在周五碰面，并确认使用 [已遮盖]。')
     expect(repository.getReport(task.id).aboutYou[0].content[1]).toMatchObject({ quoteMessageId: ref.messageId })
     await send('一起做过什么？')
     const outgoing = JSON.stringify(requests[0])
     expect(outgoing).not.toContain('TeaRoom7')
     expect(outgoing).not.toContain('OtherKey6')
     expect(outgoing).not.toMatch(/HeaderOnly3|Notice Only 9/)
+    expect(outgoing).not.toMatch(/SceneVal|ue7/)
+    expect(outgoing).toContain('你约在周五碰面，并确认使用 [已遮盖]')
     expect(outgoing).not.toContain('excerpts')
     expect(outgoing).not.toMatch(/quoteMessageId/)
     expect(outgoing).toContain('周五一起去')
@@ -191,6 +203,7 @@ describe('processed messages in actual model requests', () => {
     expect(repository.getReport(task.id).aboutYou[0].heading).toBe('收到 TeaRoom7 和 HeaderOnly3')
     expect(repository.getReport(task.id).safetyNotice).toContain('Notice Only 9')
     expect(repository.getReport(task.id).judgments![0].text).toContain('TeaRoom7')
+    expect(repository.getReport(task.id).judgments![2].content![0].text).toContain('SceneVal')
   }, 20000)
 
   test('current questions and current and historical references use all corrected transforms on the wire', async () => {
@@ -255,7 +268,7 @@ describe('processed messages in actual model requests', () => {
         }
         return JSON.stringify({ period: '会面', events, selfSignals: [] })
       }
-      const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
+      const section = [{ content: [{ text: '你提出第二天碰面', citationId: 'c' }] }]
       return JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['1'] }],
         judgments: sampleJudgments() })
     }

@@ -8,7 +8,7 @@ import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import type { InsightSegmentPlan } from '../../electron/main/insight-segmentation'
 import { analyzeInsightTimeCoverage } from '../../electron/main/insight-time-coverage'
 import { generatePiInsight } from '../../electron/main/pi-insight-generation'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 
 const source = (index: number) => ({ messageId: String(2000 + index), revision: 'r' })
 const snapshot = (length: number): InsightSnapshot => ({ taskId: '5', scope: { kind: 'all' }, timezone: 'UTC',
@@ -70,9 +70,9 @@ test.each([
   const paragraph = { content: [{ text: '商定时间。' }] }
   const aboutYou = [{ content: [{ text: '确认', citationId: 'c' }] }, paragraph]
   const citations = [legacy ? { id: 'c', fragments: [{ messageIds: [last] }] } : { id: 'c', messageIds: [last] }]
-  const judgments = sampleJudgments()
+  const judgments = legacy ? legacySampleJudgments().map(({ confidence, ...row }) => row) : sampleJudgments()
   const text = JSON.stringify({ aboutYou, relationship: [paragraph], citations,
-    judgments: legacy ? judgments.map(({ confidence, ...row }) => row) : judgments })
+    judgments })
   const methodology = legacy ? parseMethodologySnapshot(JSON.stringify({ schemaVersion: legacySnapshots.schemaVersion,
     methodology: legacySnapshots.methodology, ...legacySnapshots.insight }), 'insight') : createMethodologySnapshot('insight')
   const prompts: string[] = []
@@ -90,8 +90,9 @@ test.each([
   expect(prompts).toHaveLength(legacy && !lateOnly ? 1 : 2)
   const correction = prompts[1] ?? ''
   expect(correction.includes('前 60%')).toBe(lateOnly)
-  for (const term of ['aboutYou 第 2 段', 'relationship 第 1 段', '连续原话或具体事件短语', '通过 citations 中的 messageIds']) {
+  for (const term of ['aboutYou 第 2 段', 'relationship 第 1 段', '具体场景', 'messageIds']) {
     expect(correction.includes(term)).toBe(!legacy)
   }
+  if (!legacy) expect(correction).not.toContain('连续原话')
   expect(result).toMatchObject({ aboutYou, relationship: [paragraph] })
 })

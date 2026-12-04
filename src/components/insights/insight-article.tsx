@@ -1,4 +1,4 @@
-import { Fragment } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { dimensionKeys, judgmentCitation, type InsightCitation, type InsightInline, type InsightJudgment, type InsightReport } from '../../shared/conversation-insights'
 import { personalityDimensions } from '../personality-dimensions'
 
@@ -107,9 +107,13 @@ function placeQuote(passages: (string | Quote)[][], quote: Quote, delimited: boo
   return false
 }
 
-function Observation({ report, item, index, conversationId, allowSourceExcerpts, onOpenCitation, showDirection }: ArticleProps & {
-  item: InsightJudgment; index: number; showDirection: boolean
+function Observation({ report, item, index, conversationId, allowSourceExcerpts, onOpenCitation, showDirection, renderInline }: ArticleProps & {
+  item: InsightJudgment; index: number; showDirection: boolean; renderInline: (content: InsightInline[]) => ReactNode
 }) {
+  const direction = showDirection && <strong>{directionLabel(item.dimension, item.direction, item.confidence)}。 </strong>
+  if (item.content?.length) {
+    return <div className="insight-observation"><p>{direction}{renderInline(item.content)}</p></div>
+  }
   const remaining = new Set<Evidence>()
   const occurrences = new Map<string, number>()
   if (conversationId && allowSourceExcerpts) {
@@ -156,8 +160,7 @@ function Observation({ report, item, index, conversationId, allowSourceExcerpts,
       {sources.map((source, i) => <Fragment key={source.key}>{i > 0 && '、'}{sourceLink(source, source.text ? '「' + source.text + '」' : undefined)}</Fragment>)}。</>
   }
   return <div className="insight-observation">
-    <p>{showDirection && <strong>{directionLabel(item.dimension, item.direction, item.confidence)}。 </strong>}
-      {body}{additionalSources('supporting')}{additionalSources('counterexample')}</p>
+    <p>{direction}{body}{additionalSources('supporting')}{additionalSources('counterexample')}</p>
     {!!qualifications.length && <details className="insight-observation-details"><summary>补充说明</summary>
       <p className="insight-observation-context">{qualifications.map((parts, i) =>
         <Fragment key={i}>{i > 0 && ' '}{parts}</Fragment>)}</p>
@@ -171,19 +174,22 @@ export function InsightArticle({ report, conversationId, allowSourceExcerpts = t
   const citations = new Map(report.citations
     .filter(item => item.conversationId === conversationId && item.sources.length)
     .map(item => [item.id, item]))
+  function renderInline(content: InsightInline[]) {
+    return inlineParts(content).map(({ text, display, citationId, quoteMessageId }, part) => {
+      if (!citationId || !onOpenCitation) return <Fragment key={part}>{display}</Fragment>
+      const citation = citations.get(citationId)
+      return <CitationLink key={part} disabled={citationsLoading} label={text} display={display} hasDialog={!!citation}
+        open={trigger => {
+          if (allowSourceExcerpts && quoteMessageId && citation?.sources.some(source => source.messageId === quoteMessageId)) {
+            onOpenCitation(citation, trigger, text, quoteMessageId)
+          } else onOpenCitation(citation, trigger)
+        }} />
+    })
+  }
   function paragraphs(values: InsightReport['aboutYou'], Heading: 'h3' | 'h4' = 'h3') {
     return values.map((paragraph, index) => <Fragment key={index}>
       {paragraph.heading && <Heading className="insight-paragraph-heading">{paragraph.heading}</Heading>}
-      <p>{inlineParts(paragraph.content).map(({ text, display, citationId, quoteMessageId }, part) => {
-        if (!citationId || !onOpenCitation) return <Fragment key={part}>{display}</Fragment>
-        const citation = citations.get(citationId)
-        return <CitationLink key={part} disabled={citationsLoading} label={text} display={display} hasDialog={!!citation}
-          open={trigger => {
-            if (allowSourceExcerpts && quoteMessageId && citation?.sources.some(source => source.messageId === quoteMessageId)) {
-              onOpenCitation(citation, trigger, text, quoteMessageId)
-            } else onOpenCitation(citation, trigger)
-          }} />
-      })}</p>
+      <p>{renderInline(paragraph.content)}</p>
     </Fragment>)
   }
   const notice = report.safetyNotice && <aside className="insight-safety-notice" role="note" aria-label="风险提示"><p>{report.safetyNotice}</p></aside>
@@ -204,7 +210,7 @@ export function InsightArticle({ report, conversationId, allowSourceExcerpts = t
             {direction + ' · ' + traitName(axis, direction)}{' '}
             <span className={'insight-confidence-tag insight-confidence-' + confidence}>{confidence === 'clear' ? '明确倾向' : '温和倾向'}</span>
           </> : directionLabel(axis, direction, confidence)}</h4>
-          {entries.map(({ item, index }) => <Observation key={index} report={report} item={item} index={index}
+          {entries.map(({ item, index }) => <Observation key={index} report={report} item={item} index={index} renderInline={renderInline}
             showDirection={item.direction !== direction} conversationId={conversationId} allowSourceExcerpts={allowSourceExcerpts} onOpenCitation={onOpenCitation} />)}
         </div>)}
       </section>}

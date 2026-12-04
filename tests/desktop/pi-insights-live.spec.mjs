@@ -247,34 +247,31 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
     await shot('02-report')
     const article = page.getByRole('article')
     expect(report.judgments.map(judgment => judgment.dimension).sort()).toEqual(['EI', 'JP', 'SN', 'TF'])
+    await expect(article).not.toContainText(/不同的线索见|这项观察可以对照|第 1 条引用消息/)
+    const links = []
     for (const judgment of report.judgments) {
       const letters = judgment.direction ?? judgment.dimension.split('').join(' / ')
       const heading = article.getByRole('heading', { level: 4, name: new RegExp('^' + letters + ' ') })
       await expect(heading).toBeVisible()
-      for (const sources of [judgment.supportingSources, judgment.counterexampleSources]) {
-        const first = sources[0]
-        if (first) {
-          const quote = first.excerpts?.[0]
-          const links = heading.locator('..').locator('[data-source-message="' + first.messageId + '"]')
-          await (quote ? links.filter({ hasText: quote }) : links).first().click()
-          const region = page.getByRole('region', { name: '引用聊天记录' })
-          const message = region.locator('[data-citation=true][data-message-id="' + first.messageId + '"]')
-          await expect(message).toBeVisible()
-          if (quote) await expect(message.locator('mark')).toHaveText(quote)
-          await button('关闭原文').click()
-        }
-      }
+      const phrases = judgment.content.filter(part => part.citationId)
+      const controls = heading.locator('..').locator('.insight-citation')
+      await expect(controls).toHaveCount(phrases.length)
+      links.push(...phrases.map((part, i) => ({ ...part, control: controls.nth(i) })))
     }
     await article.getByRole('heading', { level: 3 }).first().scrollIntoViewIfNeeded()
     await shot('03-mbti')
-    const links = report.aboutYou.concat(report.relationship).flatMap(p => p.content.filter(part => part.citationId))
+    const sectionControls = article.locator('.insight-chapter > p .insight-citation, .insight-personal-observations > p .insight-citation')
+    const sectionPhrases = report.aboutYou.concat(report.relationship).flatMap(p => p.content.filter(part => part.citationId))
+    links.push(...sectionPhrases.map((part, i) => ({ ...part, control: sectionControls.nth(i) })))
     const inspected = new Set()
     const highlights = []
     for (const [index, link] of links.entries()) {
       if (inspected.has(link.citationId)) continue
       inspected.add(link.citationId)
       const citation = report.citations.find(c => c.id === link.citationId)
-      await page.locator('.insight-prose .insight-chapter > p .insight-citation, .insight-personal-observations > p .insight-citation').nth(index).click()
+      await expect(link.control).toHaveAccessibleName(link.text)
+      await link.control.click()
+      await expect(page.getByRole('dialog')).toContainText('引用：' + link.text)
       const region = page.getByRole('region', { name: '引用聊天记录' })
       const ids = link.quoteMessageId ? [link.quoteMessageId] : citation.sources.map(source => source.messageId)
       if (link.quoteMessageId) {
@@ -283,6 +280,7 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
       }
       const earliest = Math.min(...ids.map(Number))
       await expect(region.locator('[data-citation=true][data-message-id="' + earliest + '"]')).toBeAttached()
+      if (!link.quoteMessageId) await expect(region.locator('mark')).toHaveCount(0)
       for (const id of ids) {
         const line = region.locator('[data-citation=true][data-message-id="' + id + '"]')
         while (!(await line.count())) {

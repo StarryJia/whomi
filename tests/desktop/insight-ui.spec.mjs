@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile, readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
-import { mockReadAction, safetyReport, suggestionReport, syntheticInsightConversation, syntheticInsightScope } from './fixtures/insight-model.mjs'
+import { mockReadAction, safetyMessages, safetyReport, suggestionReport, syntheticInsightConversation, syntheticInsightScope } from './fixtures/insight-model.mjs'
 import { completeModel } from './fixtures/pi-insight-model.mjs'
 
 const captureViewports = [
@@ -85,16 +85,19 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
         if (prompt.read) return completeModel(response, { read: prompt.read })
         const result = safetyExample ? safetyReport() : suggestionReport()
         if (replyExamples) {
-          result.aboutYou[0].content[0].text = '先给你三个办法'
-          result.relationship[0].content[0].text = '想先说完'
-          result.citations[1].messageIds = ['2']
+          result.aboutYou[0].content[0].text = '你在谈话开始时提出建议'
+          result.relationship[0].content = [{ text: 'ta 希望先把话讲完', citationId: 'listening' }]
+          result.citations.push({ id: 'listening', messageIds: ['2'] })
         }
         if (distinctOverviewJudgments && prompt.messages.some(message => message.id === '4')) {
-          Object.assign(result.judgments.find(item => item.dimension === 'JP'), { direction: 'J', confidence: 'mild', text: '你提前定好了见面时间。', supportingIds: ['4'],
-            counterexampleIds: [], alternativeExplanations: [], limitations: ['仅限这次见面。'] })
+          Object.assign(result.judgments.find(item => item.dimension === 'JP'), { direction: 'J', confidence: 'mild',
+            content: [{ text: '你' }, { text: '提前商定了见面的时间', citationId: 'meeting-time' }, { text: '。' }] })
+          result.citations.push({ id: 'meeting-time', messageIds: ['4'] })
         }
         if (longReport) {
-          result.aboutYou.push(...Array.from({ length: 10 }, (_, index) => ({ content: [{ text: `合成阅读段落 ${index + 1}：你先给出三个办法，ta 表示想先说完，之后又主动询问主意。这些片段显示不同时间对建议的需要有所变化；仅凭本次聊天，不能把这种表达理解为固定的性格。` }] })))
+          result.aboutYou.push(...Array.from({ length: 10 }, (_, index) => ({ content: [{ text: `合成阅读段落 ${index + 1}：` },
+            { text: '你主动提了建议，ta 后来也主动询问主意', citationId: 'suggestion-shift' },
+            { text: '。这些片段显示不同时间对建议的需要有所变化；仅凭本次聊天，不能把这种表达理解为固定的性格。' }] })))
           result.citations[0].messageIds = ['1', '3']
         }
         completeModel(response, { text: JSON.stringify(result) })
@@ -203,12 +206,12 @@ test('风险事实先于人格预测，在宽窗和窄窗均可阅读并打开�
       return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'safety-first-report' })
     }, syntheticInsightScope)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 30_000 })
-      .toMatchObject({ state: 'completed', report: { safetyLead: true } })
+      .toMatchObject({ state: 'completed', report: { safetyNotice: safetyReport().safetyNotice } })
     await btn('对话洞察').click()
     await btn(`${title} · 会话洞察 #${task.id}`).click()
-    const risk = page.getByRole('article').getByText(/明确表达了当时的自伤想法/)
+    const risk = page.getByRole('note', { name: '风险提示' })
     const prediction = page.getByRole('region', { name: 'MBTI 人格倾向' })
-    const quote = btn('我有伤害自己的念头')
+    const quote = btn('在感到害怕时向对方说出自己的处境')
     for (const [width, height] of [[1280, 800], [960, 640]]) {
       await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
       await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
@@ -219,7 +222,10 @@ test('风险事实先于人格预测，在宽窗和窄窗均可阅读并打开�
       await shot('safety-lead-' + width)
     }
     await quote.click()
-    await expect(page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true] mark')).toHaveText('我有伤害自己的念头')
+    const cited = page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')
+    await expect(cited).toHaveAttribute('data-message-id', '1')
+    await expect(cited).toContainText(safetyMessages[0])
+    await expect(cited.locator('mark')).toHaveCount(0)
     await shot('safety-lead-source')
     await btn('关闭原文').click()
     await expect(quote).toBeFocused()
@@ -634,15 +640,16 @@ test('citation reply navigation returns to the reply and matches conversation ti
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 }).toMatchObject({ state: 'completed' })
     await btn('对话洞察').click()
     await page.locator('.insight-report-row[data-list-id]').click()
-    const trigger = btn('先给你三个办法')
+    const trigger = btn('你在谈话开始时提出建议')
     const dialog = page.getByRole('dialog', { name: /^原文 · / })
-    const quotes = ['先给你三个办法', '想先说完']
-    for (const [index, quote] of quotes.entries()) {
-      const link = btn(quote)
+    const phrases = ['你在谈话开始时提出建议', 'ta 希望先把话讲完']
+    for (const [index, phrase] of phrases.entries()) {
+      const link = btn(phrase)
       await link.click()
       const cited = dialog.locator('[data-citation=true]')
       await expect(cited).toHaveAttribute('data-message-id', String(index + 1))
-      await expect(cited.locator('mark')).toHaveText(quote)
+      await expect(dialog).toContainText('引用：' + phrase)
+      await expect(cited.locator('mark')).toHaveCount(0)
       await expect(cited.locator('.message-meta')).toBeInViewport({ ratio: 1 })
       await expect(cited.locator('.message-meta')).toHaveText(times[index])
       await shot('citation-direct-timestamp-' + (index + 1))

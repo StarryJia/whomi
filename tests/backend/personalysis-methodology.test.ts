@@ -150,6 +150,8 @@ test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版�
   const { segmentEvidenceSystemPrompt } = await import('../../electron/main/segmented-insight-generation')
   const snapshot = createMethodologySnapshot('insight')
   const adapter = snapshot.hostAdapter
+  expect(adapter.segmentInstructions).toContain('messageIds 填能核对该事件的本段消息编号')
+  expect(adapter.segmentInstructions).not.toContain('excerpts')
   const frozen = { ...snapshot, hostAdapter: { ...adapter, segmentInstructions: '示例旧提取要求' } }
   frozen.fingerprint = methodologyFingerprint(frozen)
   const restored = parseMethodologySnapshot(JSON.stringify(frozen), 'insight')
@@ -194,19 +196,21 @@ test('风险提示限定对象、时效和严重性，只陈述记录中的风�
   expect(instructions).not.toContain('safetyLead')
 })
 
-test('成稿约定依材料展开叙事，每段绑定原话或具体事件，并按三档把握度写四维倾向', async () => {
+test('成稿约定每段绑定场景，四维分析引用本人发言，并区分三档把握度', async () => {
   const { createMethodologySnapshot } = await import('../../electron/data/ai/methodology')
   const host = createMethodologySnapshot('insight').hostAdapter.instructions
   for (const rule of [
     '早期、中期和晚期', '关键阶段、转折点与具体故事', '段落可写一级小标题 heading', '短对话可省略',
-    'aboutYou 和 relationship 每段至少绑定一个 citationId', '可以绑定逐字短引，也可以绑定具体事件短语',
-    'events[].excerpts', '该事件的 messageIds', '避开脱敏标记', '静默核对反例与情境解释', '具体角度或实际想法',
+    'aboutYou 和 relationship 每段至少绑定一个 citationId', '概括具体场景的短语上，不加引号',
+    '不直接照抄聊天原话', 'citations[].messageIds 只填该场景对应的授权消息编号', '静默核对反例与情境解释', '具体角度或实际想法',
     '在这段关系里你呈现出的 MBTI 倾向', 'EI 精力来源、SN 理解信息、TF 做决定、JP 安排方式各写一项',
     'clear 表示多个场景反复出现一致线索', 'mild 表示较温和、混合或局限于特定情境的方向线索，仍给出字母',
-    'insufficient 仅用于几乎没有相关线索的维度，此时 direction 为 null', 'alternativeExplanations 和 limitations 可省略或填 []',
-    'supportingIds 非空或 direction 非 null 时，supportingIds 至少含一条 isSelf 为 true 的本人消息',
-    'supportingIds 与 counterexampleIds 不得重叠', '与本项 text 中的原话完全一致', '两组编号均为空时 excerpts 为 []',
+    'insufficient 仅用于几乎没有相关线索的维度，此时 direction 为 null',
+    'judgments:[{dimension,direction,confidence,content:[{text,citationId?}]}]', 'content 用第二人称',
+    '仅当另一面或情境差异能补充理解时', '每处引用都要有分析内容',
+    'direction 非 null 或 content 含引用时，该项所引消息中至少有一条 isSelf 为 true 的本人发言',
   ]) expect(host).toContain(rule)
+  expect(host).not.toMatch(/supportingIds|counterexampleIds|excerpts|alternativeExplanations|limitations/)
 })
 
 test('默认洞察偏好留空', () => {

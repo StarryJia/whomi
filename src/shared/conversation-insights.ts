@@ -4,6 +4,7 @@ export type InsightDimensions = { EI: 'E' | 'I' | null; SN: 'S' | 'N' | null; TF
 export const dimensionKeys = ['EI', 'SN', 'TF', 'JP'] as const
 
 export const MAX_INSIGHT_MESSAGES = 50_000
+export const MAX_INSIGHT_SOURCE_REFS = 2_000
 export const insightScopeTooLargeMessage = '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。'
 
 export type InsightScope =
@@ -31,6 +32,7 @@ export type InsightJudgment = {
   [Dimension in keyof InsightDimensions]: { dimension: Dimension; direction: InsightDimensions[Dimension] }
 }[keyof InsightDimensions] & {
   confidence?: InsightJudgmentConfidence
+  content?: InsightInline[]
   text: string
   supportingSources: InsightJudgmentSource[]
   counterexampleSources: InsightJudgmentSource[]

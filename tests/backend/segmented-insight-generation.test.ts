@@ -22,7 +22,7 @@ import { createAiService } from '../../electron/main/ai-service'
 import { createLogJournal } from '../../electron/main/logging/journal'
 import { createJournalOperations, operationContext } from '../../electron/main/logging/operations'
 import type { InsightRuntimeCallbacks } from '../../electron/agent/protocol'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { temporaryStore } from './helpers'
 import legacySnapshots from './fixtures/personalysis-0.2.0.json'
 
@@ -47,7 +47,7 @@ function evidence(index: number): InsightEvidenceCard {
 
 function draft(early: boolean) {
   const ids = early ? ['1', '5'] : ['5']
-  const cited = ids.map(id => ({ text: originals[Number(id) - 1], citationId: 'c' + id }))
+  const cited = ids.map(id => ({ text: id === '1' ? '你先接下邀约的分工。' : '后来你请 ta 联系。', citationId: 'c' + id }))
   return { aboutYou: [{ content: cited }], relationship: [{ content: [{ text: '这次你把联系的事交给了 ta。', citationId: 'c5' }] }],
     citations: ids.map(id => ({ id: 'c' + id, messageIds: [id] })), judgments: sampleJudgments() }
 }
@@ -144,7 +144,8 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
     expect(input.systemPrompt).toBe(assembleMethodologyPrompt(options.methodology, preference))
     if (drafts === 1) {
       expect(input.prompt).toContain('按 messageId 局部回查')
-      expect(input.prompt).toContain('events[].excerpts')
+      expect(input.prompt).toContain('用 citations[].messageIds 关联对应事件的消息编号')
+      expect(input.prompt).not.toContain('events[].excerpts')
       expect(input.prompt).toContain(JSON.stringify(f.commits.map(({ card }) => card)))
       expect(input.prompt).toContain('会话跨度与事件密度')
       expect((await io.read({}, 4000)).page.status).toBe('invalid_request')
@@ -183,17 +184,17 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
       final: { segmentCitationCounts: [1, 0, 1] } } })
 })
 
-test.each(['0.2.0', '4', '5', '6', '7'])('分段断点 %s 首段提交后重开资料库并换模型，复用旧卡、提取指令和授权阅读工具', async version => {
+test.each(['0.2.0', '4', '5', '6', '7', '8'])('分段断点 %s 首段提交后重开资料库并换模型，复用旧卡、提取指令和授权阅读工具', async version => {
   const f = await setup()
   if (version === '0.2.0') {
     const { schemaVersion, methodology, insight } = legacySnapshots
     f.store().writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?')
       .run(JSON.stringify({ schemaVersion, methodology, ...insight }), f.taskId)
-  } else if (version !== '7') {
+  } else if (version !== '8') {
     const frozen = f.options().methodology
     const { mode, instructions } = frozen.hostAdapter
     frozen.hostAdapter = { mode, instructions, version,
-      ...(version === '6' && { segmentInstructions: legacySegmentInstructions['6'] }) }
+      ...(['6', '7'].includes(version) && { segmentInstructions: legacySegmentInstructions['6'] }) }
     frozen.fingerprint = methodologyFingerprint(frozen)
     f.store().writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(JSON.stringify(frozen), f.taskId)
   }
@@ -225,7 +226,8 @@ test.each(['0.2.0', '4', '5', '6', '7'])('分段断点 %s 首段提交后重开�
       expect(input.insightSession?.mode).toBe(paged ? 'legacy-synthesis' : 'synthesis')
       expect((await io.read({}, 4000)).page.status).toBe(paged ? 'ok' : 'invalid_request')
       expect((await io.read({ messageId: '999' }, 4000)).page.status).toBe('out_of_scope')
-      return reply(io, 'resumed-report', draft(true))
+      const report = draft(true)
+      return reply(io, 'resumed-report', version === '8' ? report : { ...report, judgments: legacySampleJudgments() })
     }
     expect(input.systemPrompt).toBe(extractionPrompt)
     const index = Number(input.prompt.match(/segmentIndex: (\d+)/)![1])
@@ -346,7 +348,7 @@ test('续跑时保留旧卡和分片进度，只移除在原文中找不到的�
     if (!input.checkpoint) {
       for (const id of ['1', '2']) expect(input.prompt).toContain(JSON.stringify([{ messageId: id, text: '明天见。' }]))
     }
-    const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
+    const section = [{ content: [{ text: '双方约定次日见面', citationId: 'c' }] }]
     return reply(io, 'synthesis-' + ++calls, { aboutYou: section, relationship: section,
       citations: [{ id: 'c', messageIds: ['1', '2'] }], judgments: sampleJudgments() })
   }

@@ -69,22 +69,36 @@ export function readTurns(input) {
 
 export const early = '聚会总是我在张罗，这次我有点累。'
 export const correction = '上个月那次是我联系场地、约的人。这个月你来约，别把两次混在一起。'
-export const detailQuote = '我发过时间了'
-export const mapQuote = '看着这张活动室平面图'
+const detailQuote = '我发过时间了'
+const mapQuote = '看着这张活动室平面图'
 export const imaginedQuote = '像把大家的客厅搬到了一起'
 const energyQuote = '跟大家聊了一会儿，又精神了'
 const maskExample = 'sample.reservation@example.invalid'
 const modelNoteEmail = 'synthetic.note@example.invalid'
 const outside = '仅在范围之外：灰色纸票'
-export const excerptCaption = ['你说这次张罗聚会让你累了', '上个月那次是我联系场地、约的人']
+export const meetingScenes = {
+  early: '你谈到操办这次聚会的疲惫',
+  later: 'ta 澄清上次是自己约人并联络场地',
+  energy: '跟大家交谈后恢复精神',
+  details: '用已经通知的时间说明筹备进展',
+  imagined: '从一张活动室的平面图联想到大家见面后的情景，设想原本只用来办活动的房间也能像家里的客厅一样，让每个人都能自在地和朋友相聚',
+}
+
+const missingEvidence = {
+  EI: '聊天没有提到独处和与人相处后各自的精力变化。',
+  SN: '聊天没有呈现你怎样理解陌生的信息。',
+  TF: '聊天没有呈现你在两项选择之间依据什么作决定。',
+  JP: '聊天没有说明计划变化时你怎样调整安排。',
+}
 
 export function sampleJudgments(observations = {}) {
-  const missingEvidence = {
-    EI: '聊天没有提到独处和与人相处后各自的精力变化。',
-    SN: '聊天没有呈现你怎样理解陌生的信息。',
-    TF: '聊天没有呈现你在两项选择之间依据什么作决定。',
-    JP: '聊天没有说明计划变化时你怎样调整安排。',
-  }
+  return Object.entries(missingEvidence).map(([dimension, text]) => ({
+    dimension, direction: null, confidence: observations[dimension]?.direction ? 'mild' : 'insufficient',
+    content: [{ text }], ...observations[dimension],
+  }))
+}
+
+export function legacySampleJudgments(observations = {}) {
   return Object.entries(missingEvidence).map(([dimension, text]) => ({
     dimension, text, direction: null, supportingIds: [], counterexampleIds: [],
     confidence: observations[dimension]?.direction ? 'mild' : 'insufficient',
@@ -111,21 +125,19 @@ export function meetingChat(count, scene = imaginedQuote) {
   return { chatlab: { version: '0.0.2' }, meta: { name: '合成会话 · 聚会分工', platform: 'discord', type: 'direct', groupId: 'issue35-' + count, ownerId: 'self' }, members, messages }
 }
 
-function reportDraft(firstId, lateId, detailId, imaginedId, scene) {
+function reportDraft(firstId, lateId, detailId, imaginedId) {
   return {
-    aboutYou: [{ content: [{ text: excerptCaption[0], citationId: 'early' }, { text: '。这句话能说明你当时的感受。' }] }],
-    relationship: [{ content: [{ text: '你说起这次聚会时，ta 提醒你「' }, { text: excerptCaption[1], citationId: 'later' },
-      { text: '」。你们说的是两次聚会。把时间说清，再商量下一次谁来联系，分工就容易谈了。' }] }],
-    citations: [{ id: 'early', messageIds: [firstId] }, { id: 'later', messageIds: [lateId] }],
-    limitations: ['两次聚会不足以判断更长时间里的分工。'],
-    judgments: sampleJudgments({ EI: {
-      direction: 'E', supportingIds: [imaginedId], counterexampleIds: [firstId],
-      text: '聚会还没开始，你提到「' + energyQuote + '」。聊起来有了精神，张罗起来却会觉得「这次我有点累」。在这次聚会里，和谁聊天、要操多少心，都影响了你的感受。',
-      excerpts: [{ messageId: imaginedId, text: energyQuote }, { messageId: firstId, text: '这次我有点累' }],
-    }, SN: { direction: 'S', supportingIds: [detailId], counterexampleIds: [imaginedId],
-      text: '约场地时，你用「' + detailQuote + '」交代进展。你也能从场地想到相聚的样子。你写下「' + mapQuote + '」后，接着说「' + scene + '」。',
-      excerpts: [{ messageId: detailId, text: detailQuote }, { messageId: imaginedId, text: mapQuote }, { messageId: imaginedId, text: scene }],
-      limitations: ['这里只看得到你张罗这次聚会时的表达。'] } }),
+    aboutYou: [{ content: [{ text: meetingScenes.early, citationId: 'early' }, { text: '，筹备分工已经影响了你参加聚会的感受。' }] }],
+    relationship: [{ content: [{ text: '你说起这次聚会时，' }, { text: meetingScenes.later, citationId: 'later' },
+      { text: '。你们说的是两次聚会，先把时间说清，才有了商量下次分工的基础。' }] }],
+    citations: [{ id: 'early', messageIds: [firstId] }, { id: 'later', messageIds: [lateId] },
+      { id: 'details', messageIds: [detailId] }, { id: 'gathering', messageIds: [imaginedId] }],
+    judgments: sampleJudgments({
+      EI: { direction: 'E', content: [{ text: '你' }, { text: meetingScenes.energy, citationId: 'gathering' },
+        { text: '，但' }, { text: '承担筹备工作时感到疲惫', citationId: 'early' }, { text: '。你享受交流，操办活动却会消耗精力。' }] },
+      SN: { direction: 'S', content: [{ text: '你' }, { text: meetingScenes.details, citationId: 'details' },
+        { text: '。提到场地时，你也会' }, { text: meetingScenes.imagined, citationId: 'gathering' }, { text: '。' }] },
+    }),
   }
 }
 
@@ -229,7 +241,7 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       if (args?.messageId === state.earlyId && !records.some(item => item.text.includes(early))) throw Error('Could not recover early evidence')
       if (state.next) return read({ cursor: state.next }, args?.messageId ? 'resume-cursor' : 'next')
       if (state.confirmed.size !== count || !state.earlyId || !state.lateId || !state.detailId || !state.imaginedId || !state.reread) throw Error('Report attempted without required evidence (' + state.confirmed.size + '/' + count + ')')
-      const report = reportDraft(state.earlyId, state.lateId, state.detailId, state.imaginedId, scene)
+      const report = reportDraft(state.earlyId, state.lateId, state.detailId, state.imaginedId)
       state.report ??= report
       observe({ ...trace, action: 'report', usage, confirmed: state.confirmed.size })
       completeModel(response, { text: JSON.stringify(report), usage })

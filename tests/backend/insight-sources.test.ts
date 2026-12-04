@@ -667,6 +667,37 @@ test('普通正文的原话定位到唯一匹配的来源消息，概述和重�
   expect(repository.getReport(task.id).relationship[0].content[0]).not.toHaveProperty('quoteMessageId')
 })
 
+test('维度场景只定位绑定的消息，读取存档时清除无效定位并保留场景文字', async () => {
+  const { repository, store } = await setup()
+  const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
+  const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'judgment-scene' })
+  const sources = repository.analysisContext(task.id).snapshot.sources
+  const content = [{ text: '你先询问了这次活动的开始时间', citationId: 'schedule' }]
+  const report: InsightReport = { format: 'conversation-insights-v1',
+    aboutYou: [{ content }], relationship: [], citations: [{ id: 'schedule', conversationId: '1', sources }],
+    judgments: [{ dimension: 'JP', direction: 'J', confidence: 'mild', text: content[0].text, content,
+      supportingSources: sources, counterexampleSources: [], alternativeExplanations: [], limitations: [] }] }
+  await repository.saveInsightCheckpoint(task.id, 'done', sources.map(source => source.messageId))
+  const [judgment] = report.judgments!
+  await expect(repository.completeAnalysis(task.id, { ...report, judgments: [{ ...judgment,
+    content: [{ ...content[0], citationId: 'missing' }] }] })).rejects.toMatchObject({ code: 'INVALID_INSIGHT_CITATION' })
+  await repository.completeAnalysis(task.id, report)
+  expect(repository.getReport(task.id)).toEqual(report)
+  expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'schedule' }))
+    .toMatchObject({ status: 'available', highlightIds: sources.map(source => source.messageId) })
+
+  const data = JSON.stringify({ ...report, judgments: [{ ...judgment, content: [
+    { ...content[0], quoteFragmentIndex: 0, quoteMessageId: sources[0].messageId },
+    { text: '另一次安排', citationId: 'mbti.0.supporting.0' },
+  ] }] })
+  const revision = createHash('sha256').update(data).digest('hex')
+  store.writer.prepare('UPDATE ai_reports SET data=?,content_revision=? WHERE task_id=?').run(data, revision, task.id)
+  const loaded = repository.getReport(task.id)
+  expect(loaded.judgments![0].content).toEqual([...content, { text: '另一次安排', citationId: 'unavailable' }])
+  expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'unavailable' })).toEqual({ status: 'unavailable' })
+  expect(store.reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(task.id)).toEqual({ data, content_revision: revision })
+})
+
 test('旧判断优先匹配分析里的引语，完整展示短消息，过长的原文只保留入口', async () => {
   const { repository, store } = await setup()
   const selfText = '收到。聊完我反而有精神了。'

@@ -7,7 +7,7 @@ import { BoundaryError } from '../../src/shared/desktop-validation'
 import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
 import { parsePrivateJson } from '../../src/shared/log-sanitization'
 import { InsightValidationError, logInsightFailure, valueShape } from './insight-diagnostics'
-import { dimensionKeys } from '../../src/shared/conversation-insights'
+import { dimensionKeys, MAX_INSIGHT_SOURCE_REFS } from '../../src/shared/conversation-insights'
 import { buildInsightPrompt, INSIGHT_PROMPT_VERSION, type InsightPrompts } from '../data/ai/insight-prompts'
 import type { RuntimeInput, RuntimeResult, RuntimeRunner } from './ai-service'
 import {
@@ -343,22 +343,26 @@ export function parseReport(
     }
     return { id: string(citation.id, 128, 'citations[].id'), conversationId, sources: messageIds.map(id => refs.get(id)!) }
   }, 'citations')
-  const citationIds = new Set(citations.map(citation => citation.id))
+  const citationsById = new Map(citations.map(citation => [citation.id, citation]))
   const usedCitations = new Set<string>()
-  if (citationIds.size !== citations.length) return invalidOutput('duplicateCitation', 'citations[].id', citations.length, citationIds.size)
-  const parseSection = (value: unknown, path: string): InsightParagraph[] => array(value, 100, item => {
-    const paragraph = object(item, path + '[]')
-    const inlinePath = path + '[].content[]'
-    const content = array(paragraph.content, 100, (inline): InsightInline => {
+  if (citationsById.size !== citations.length) return invalidOutput('duplicateCitation', 'citations[].id', citations.length, citationsById.size)
+  const parseContent = (value: unknown, path: string): InsightInline[] => {
+    const inlinePath = path + '[]'
+    const content = array(value, 100, (inline): InsightInline => {
       const part = object(inline, inlinePath)
       const text = string(part.text, 12000, inlinePath + '.text')
       if (part.citationId === undefined) return { text }
       const citationId = string(part.citationId, 128, inlinePath + '.citationId')
-      if (!citationIds.has(citationId)) return invalidEvidence('unknownCitation', inlinePath + '.citationId')
+      if (!citationsById.has(citationId)) return invalidEvidence('unknownCitation', inlinePath + '.citationId')
       usedCitations.add(citationId)
       return { text, citationId }
-    }, path + '[].content')
-    if (!content.length) return invalidOutput('emptyParagraph', path + '[].content', 'nonempty', 0)
+    }, path)
+    if (!content.length) return invalidOutput('emptyParagraph', path, 'nonempty', 0)
+    return content
+  }
+  const parseSection = (value: unknown, path: string): InsightParagraph[] => array(value, 100, item => {
+    const paragraph = object(item, path + '[]')
+    const content = parseContent(paragraph.content, path + '[].content')
     return { ...(paragraph.heading !== undefined && { heading: string(paragraph.heading, 200, path + '[].heading') }), content }
   }, path)
   const aboutYou = parseSection(body.aboutYou, 'aboutYou')
@@ -366,14 +370,15 @@ export function parseReport(
   if (body.safetyLead !== undefined && typeof body.safetyLead !== 'boolean') return invalidOutput('booleanRequired', 'safetyLead', 'boolean', valueShape(body.safetyLead))
   if (body.safetyLead && (!aboutYou.length || body.safetyNotice !== undefined)) return invalidOutput('invalidSafetyLead', 'safetyLead')
   const safetyNotice = body.safetyNotice === undefined ? undefined : string(body.safetyNotice, 1000, 'safetyNotice')
-  if (usedCitations.size !== citationIds.size) return invalidOutput('unusedCitation', 'citations', citationIds.size, usedCitations.size)
-  if (checks === null && (!aboutYou.length || !relationship.length || !usedCitations.size)) {
+  const sectionUsedCitations = usedCitations.size
+  if (allowLegacyFragments && sectionUsedCitations !== citations.length) return invalidOutput('unusedCitation', 'citations', citations.length, sectionUsedCitations)
+  if (checks === null && (!aboutYou.length || !relationship.length || !sectionUsedCitations)) {
     return invalidOutput('missingReportSection', !aboutYou.length ? 'aboutYou' : !relationship.length ? 'relationship' : 'citations', 'nonempty', 0)
   }
   const findings = (checks ?? []).flatMap(check => check.finding ? [check.finding] : [])
   const supports = checks === null ? writtenEvidence : new Set(findings.flatMap(finding => finding.supportingIds))
   const counterexamples = checks === null ? writtenEvidence : new Set(findings.flatMap(finding => finding.counterexampleIds))
-  const emptyLists = checks === null ? { supportingIds: [], counterexampleIds: [], alternativeExplanations: [], limitations: [] } : {}
+  const emptyLists = allowLegacyFragments && checks === null ? { supportingIds: [], counterexampleIds: [], alternativeExplanations: [], limitations: [] } : {}
   const judgments = array(body.judgments ?? [], 100, (value): InsightJudgment => {
     const judgment: Record<string, unknown> = { ...emptyLists, ...object(value, 'judgments[]') }
     const dimension = dimensionKeys.find(key => key === judgment.dimension)
@@ -383,6 +388,25 @@ export function parseReport(
     const confidence = judgment.confidence
     if (confidence !== undefined && (confidence !== 'clear' && confidence !== 'mild' && confidence !== 'insufficient' ||
         (confidence === 'insufficient') !== (direction === null))) return invalidOutput('invalidConfidence', 'judgments[].confidence')
+    if (!allowLegacyFragments) {
+      if (!Array.isArray(judgment.content) || Object.keys(judgment).some(key => !['dimension', 'direction', 'confidence', 'content'].includes(key))) {
+        throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '请用 judgments[].content 分段写出场景分析，在对应短语上填写 citationId。',
+          { site: 'report', rule: 'inlineJudgmentRequired', fieldPath: 'judgments[].content', expected: 'inline content', observed: 'invalid shape' })
+      }
+      const content = parseContent(judgment.content, 'judgments[].content')
+      const supportingIds = unique(content.flatMap(part => part.citationId
+        ? citationsById.get(part.citationId)!.sources.map(source => source.messageId) : []))
+      if (supportingIds.length > MAX_INSIGHT_SOURCE_REFS) {
+        throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', `请将每个维度引用的消息控制在 ${MAX_INSIGHT_SOURCE_REFS} 条以内。`,
+          { site: 'report', rule: 'arrayLimit', fieldPath: 'judgments[].content', expected: MAX_INSIGHT_SOURCE_REFS, observed: supportingIds.length })
+      }
+      if (direction !== null && !supportingIds.length) return invalidEvidence('sourceRequired', 'judgments[].content')
+      if (supportingIds.length && !supportingIds.some(id => selfIds.has(id))) return invalidEvidence('selfSourceRequired', 'judgments[].content')
+      return {
+        dimension, direction, confidence, content, text: string(content.map(part => part.text).join(''), 3000, 'judgments[].content'),
+        supportingSources: supportingIds.map(id => refs.get(id)!), counterexampleSources: [], alternativeExplanations: [], limitations: [],
+      } as InsightJudgment
+    }
     const supportingIds = sourceIds(judgment.supportingIds, supports, checks !== null || direction !== null, 'judgments[].supportingIds')
     const counterexampleIds = sourceIds(judgment.counterexampleIds, counterexamples, false, 'judgments[].counterexampleIds')
     if (supportingIds.length > 0 && !supportingIds.some(id => selfIds.has(id))) return invalidEvidence('selfSourceRequired', 'judgments[].supportingIds')
@@ -412,10 +436,15 @@ export function parseReport(
       alternativeExplanations: explanations(judgment.alternativeExplanations, 'judgments[].alternativeExplanations'), limitations: explanations(judgment.limitations, 'judgments[].limitations'),
     } as InsightJudgment
   }, 'judgments')
+  if (!allowLegacyFragments && usedCitations.size !== citations.length) return invalidOutput('unusedCitation', 'citations', citations.length, usedCitations.size)
   if (checks === null && (judgments.length !== dimensionKeys.length ||
       new Set(judgments.map(item => item.dimension)).size !== dimensionKeys.length)) {
     throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '请补齐精力来源、理解信息、做决定和安排方式四项分析。',
       { site: 'report', rule: 'missingDimensions', fieldPath: 'judgments[].dimension', expected: dimensionKeys.length, observed: new Set(judgments.map(item => item.dimension)).size })
+  }
+  if (!allowLegacyFragments && judgments.some(item => item.confidence === undefined)) {
+    throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '人格判断缺少倾向强度，请继续生成。',
+      { site: 'report', rule: 'missingConfidence', fieldPath: 'judgments[].confidence', expected: judgments.length, observed: judgments.filter(item => item.confidence !== undefined).length })
   }
   const limitations = body.limitations === undefined ? [] : explanations(body.limitations, 'limitations')
   if (checks?.some(check => check.state === 'inconclusive')) limitations.push('部分观察缺少新增依据，仍无法确认。')

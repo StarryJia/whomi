@@ -25,7 +25,7 @@ export function restoreStoredInsightReport(report: InsightReport): InsightReport
   if (Array.isArray(report.citations)) {
     report.citations = report.citations.map(entry => legacyCitation(entry) ?? entry)
   }
-  for (const section of [report.aboutYou, report.relationship]) {
+  for (const section of [report.aboutYou, report.relationship, report.judgments]) {
     if (!Array.isArray(section)) continue
     for (const paragraph of section) {
       if (!Array.isArray(paragraph?.content)) continue

@@ -132,7 +132,7 @@ export function quotedInsightPhrases(prose: string): Set<string> {
 }
 
 export function populateReportExcerpts(db: Store['reader'], conversationId: bigint, snapshot: StoredInsightSnapshot | undefined, report: InsightReport, processing?: ProcessingSettings) {
-  const judgments = report.judgments ?? []
+  const judgments = (report.judgments ?? []).filter(judgment => judgment.content === undefined)
   const citations = new Map(report.citations.map(citation => [citation.id, citation]))
   const refs = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources])
   const ids = new Set(refs.map(ref => ref.messageId))

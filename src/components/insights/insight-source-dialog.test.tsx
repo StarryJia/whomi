@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
 import { expect, test, vi } from 'vitest'
 import { InsightSourceDialog } from './insight-source-dialog'
-import type { InsightCitationWindow } from '../../shared/conversation-insights'
+import { InsightsLibrary, type RenderInsightSource } from './insights-library'
+import { dimensionKeys, type InsightCitationWindow, type InsightReport } from '../../shared/conversation-insights'
 import type { MessagePage, MessageView } from '../../shared/desktop-api'
 
 function message(id: string): MessageView {
@@ -32,6 +33,43 @@ function props(readCitation = vi.fn(async () => source())) {
       return { items: [message('9')], beforeCursor: null, afterCursor: 'before', snapshotMaxId: '40' }
     }) } }
 }
+test('新报告四维的场景短语打开对应原文，仅高亮引用消息并在关闭后恢复焦点', async () => {
+  const phrases = ['与朋友交谈后恢复了精力', '核对场地开放时间', '先询问对方能否提早出门', '提议把集合点定下来']
+  const citations = dimensionKeys.map((axis, i) => ({ id: axis, conversationId: '9',
+    sources: [{ messageId: String(10 + i), revision: 'r1' }, { messageId: '20', revision: 'r2' }] }))
+  const report: InsightReport = { format: 'conversation-insights-v1', citations, limitations: [],
+    aboutYou: [{ content: [{ text: '你逐项确认见面安排', citationId: 'JP' }] }],
+    relationship: [{ content: [{ text: '你们商量何时出门', citationId: 'TF' }] }],
+    judgments: dimensionKeys.map((dimension, i) => ({ dimension, direction: null, confidence: 'insufficient',
+      content: [{ text: '你' }, { text: phrases[i], citationId: dimension }, { text: '。' }], text: '你' + phrases[i] + '。',
+      supportingSources: citations[i].sources, counterexampleSources: [], alternativeExplanations: [], limitations: [] })) }
+  const readCitation = vi.fn(async ({ citationId }: { citationId: string }) => {
+    const ids = citations.find(ref => ref.id === citationId)!.sources.map(ref => ref.messageId)
+    return source([ids[0], '19', ids[1]], ids)
+  })
+  const renderSource = vi.fn<RenderInsightSource>(target => <InsightSourceDialog {...target} readCitation={readCitation} client={props().client} />)
+  render(<InsightsLibrary selectedId="7" tasks={[{ id: '7', conversationId: '9', conversationTitle: '小林', modelId: 'm',
+    state: 'completed', analyzedMessages: 20, totalMessages: 20, skippedMessages: 0, usage: {}, valid: true, eventSequence: 1, report }]}
+    conversations={[]} loading={false} error="" retry={vi.fn()} onSelect={vi.fn()} onReturn={vi.fn()} onTask={vi.fn()}
+    onConversations={vi.fn()} onRenameBusy={vi.fn()} getReport={async () => report} renderSource={renderSource} />)
+  for (const [i, phrase] of phrases.entries()) {
+    const link = screen.getByRole('button', { name: phrase })
+    await waitFor(() => expect(link).not.toHaveAttribute('aria-disabled'))
+    fireEvent.click(link)
+    const dialog = screen.getByRole('dialog')
+    const citation = citations[i]
+    expect(renderSource).toHaveBeenLastCalledWith(expect.objectContaining({ citationId: citation.id, phrase, quote: undefined }))
+    expect(readCitation).toHaveBeenLastCalledWith({ taskId: '7', citationId: citation.id })
+    expect(dialog).toHaveTextContent('引用：' + phrase)
+    await screen.findByText('原文' + citation.sources[0].messageId)
+    expect([...dialog.querySelectorAll('.message-source')].map(row => row.getAttribute('data-message-id')))
+      .toEqual(citation.sources.map(ref => ref.messageId))
+    expect(dialog.querySelector('mark')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '关闭原文' }))
+    expect(link).toHaveFocus()
+  }
+  expect(screen.getByRole('article')).not.toHaveTextContent(/不同的线索见|这项观察可以对照|第 1 条引用消息|这条消息|另一条消息/)
+})
 test('署名旁显示完整日期，并保留无法解析的原始时间', async () => {
   const data = source(['1', '2', '3'])
   if (data.status !== 'available') throw Error('缺少测试原文')

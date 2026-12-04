@@ -243,7 +243,7 @@ it('标记的风险事实与原文入口先于人格预测，未标记的首段�
   expect(screen.getByRole('heading', { name: '个人观察' })).toBeVisible()
 })
 
-it('分析中长短摘录重叠时保留各自的引语位置，无法摘出短句的有效来源仍可打开', async () => {
+it('旧报告保留长短摘录的引语位置，缺少摘录的反例沿用编号入口', async () => {
   const onOpenCitation = vi.fn()
   const text = '一起约是话题。你先说「周三一起约」，对方又说「一起约」。'
   const saved: InsightReport = { ...report, judgments: [{ dimension: 'EI', direction: null, text,
@@ -255,6 +255,7 @@ it('分析中长短摘录重叠时保留各自的引语位置，无法摘出短�
   expect(short.previousSibling?.textContent).toBe('，对方又说')
   expect(short.textContent).toBe('「一起约」')
   const source = screen.getByRole('button', { name: '第 2 条引用消息' })
+  expect(source.closest('p')).toHaveTextContent('不同的线索见第 2 条引用消息。')
   await userEvent.click(source)
   expect(onOpenCitation).toHaveBeenLastCalledWith(judgmentCitation(saved, '1', 0, 'counterexample', 1), source, undefined)
 })
