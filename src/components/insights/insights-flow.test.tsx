@@ -17,7 +17,7 @@ const report = {
   format: 'conversation-insights-v1' as const,
   aboutYou: [{ content: [{ text: '那次改期', citationId: 'citation-1' }] }],
   relationship: [{ content: [{ text: '你和 ta 一起核对了时间。' }] }],
-  citations: [{ id: 'citation-1', conversationId: '1', fragments: [{ sources: [{ messageId: '10', revision: 'source-10' }] }] }],
+  citations: [{ id: 'citation-1', conversationId: '1', sources: [{ messageId: '10', revision: 'source-10' }] }],
   limitations: [],
 }
 const completed: AnalysisTask = {
@@ -146,7 +146,11 @@ it('独立风险提示只展示事实，主题标题跟随章节层级，四维�
   expect(letters.children[1]).toHaveClass('insight-prediction-unknown')
   expect(letters.children[2]).toHaveClass('insight-prediction-mild')
   expect(letters.children[3]).not.toHaveAttribute('class')
-  for (const label of ['E · 明显外向', 'F · 温和情感', 'J · 偏向判断']) expect(region.getByText(label)).toBeVisible()
+  const meanings = ['E · 明显外向', 'F · 温和情感', 'J · 偏向判断']
+  const summary = region.getByText(meanings[0]).parentElement!
+  expect([...summary.children].map(item => item.textContent)).toEqual(meanings)
+  expect(summary.textContent).toBe(meanings.join(' '))
+  for (const label of meanings) expect(region.getByText(label)).toBeVisible()
   for (const name of ['E · 外向 明确倾向', 'S / N · 线索不足', 'F · 情感 温和倾向', 'J · 偏向判断']) {
     expect(screen.getByRole('heading', { level: 4, name })).toBeVisible()
   }
@@ -191,7 +195,7 @@ it('先读本次四维预测，再从判断正文里的原话打开对应依据�
   await user.click(article.getByText('补充说明'))
   expect(article.getByText('你这次负责订票。', { exact: false })).toBeVisible()
   expect(article.getByText('只涉及这次见面。', { exact: false })).toBeVisible()
-  for (const [kind, fragmentIndex, quote] of [
+  for (const [kind, sourceIndex, quote] of [
     ['supporting', 1, '在哪一站集合'], ['counterexample', 0, '到时再定'], ['supporting', 0, '先看早场'], ['supporting', 0, '我来订票'],
   ] as const) {
     const button = await article.findByRole('button', { name: new RegExp(quote) })
@@ -199,7 +203,7 @@ it('先读本次四维预测，再从判断正文里的原话打开对应依据�
     expect(button.textContent).toBe('「' + quote + '」')
     expect(button.closest('p')).not.toBeNull()
     await user.click(button)
-    expect(readInsightCitation).toHaveBeenLastCalledWith({ taskId: '24', fragmentIndex, citationId: judgmentCitation(saved, '1', 0, kind)!.id })
+    expect(readInsightCitation).toHaveBeenLastCalledWith({ taskId: '24', citationId: 'mbti.0.' + kind + '.' + sourceIndex })
     expect(screen.getByRole('dialog')).toHaveTextContent(quote)
     await user.click(screen.getByRole('button', { name: '关闭原文' }))
     expect(button).toHaveFocus()
@@ -221,7 +225,7 @@ it('标记的风险事实与原文入口先于人格预测，未标记的首段�
   const onOpenCitation = vi.fn()
   const quote = '我有伤害自己的念头'
   const saved: InsightReport = { ...report, safetyLead: true,
-    aboutYou: [{ content: [{ text: '你说「' }, { text: quote, citationId: 'citation-1', quoteFragmentIndex: 0, quoteMessageId: '10' },
+    aboutYou: [{ content: [{ text: '你说「' }, { text: quote, citationId: 'citation-1', quoteMessageId: '10' },
       { text: '」，明确表达了当时的自伤想法。' }] }],
     judgments: [{ dimension: 'EI', direction: null, text: '现有情况无法判断。',
       supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] }
@@ -232,14 +236,14 @@ it('标记的风险事实与原文入口先于人格预测，未标记的首段�
   expect(screen.queryByRole('heading', { name: '个人观察' })).toBeNull()
   const link = screen.getByRole('button', { name: quote })
   await userEvent.click(link)
-  expect(onOpenCitation).toHaveBeenCalledWith(report.citations[0], link, 0, quote, '10')
+  expect(onOpenCitation).toHaveBeenCalledWith(report.citations[0], link, quote, '10')
 
   rerender(<InsightArticle report={{ ...saved, safetyLead: undefined }} conversationId="1" />)
   expect(prediction.compareDocumentPosition(screen.getByText(/明确表达了当时的自伤想法/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
   expect(screen.getByRole('heading', { name: '个人观察' })).toBeVisible()
 })
 
-it('分析中长短摘录重叠时保留各自的引语位置，无法摘出短句的有效来源仍可打开', async () => {
+it('旧报告保留长短摘录的引语位置，缺少摘录的反例沿用编号入口', async () => {
   const onOpenCitation = vi.fn()
   const text = '一起约是话题。你先说「周三一起约」，对方又说「一起约」。'
   const saved: InsightReport = { ...report, judgments: [{ dimension: 'EI', direction: null, text,
@@ -250,20 +254,21 @@ it('分析中长短摘录重叠时保留各自的引语位置，无法摘出短�
   const short = screen.getByRole('button', { name: '一起约' })
   expect(short.previousSibling?.textContent).toBe('，对方又说')
   expect(short.textContent).toBe('「一起约」')
-  const source = screen.getByRole('button', { name: /消息/ })
+  const source = screen.getByRole('button', { name: '第 2 条引用消息' })
+  expect(source.closest('p')).toHaveTextContent('不同的线索见第 2 条引用消息。')
   await userEvent.click(source)
-  expect(onOpenCitation).toHaveBeenLastCalledWith(judgmentCitation(saved, '1', 0, 'counterexample'), source, 1)
+  expect(onOpenCitation).toHaveBeenLastCalledWith(judgmentCitation(saved, '1', 0, 'counterexample', 1), source, undefined)
 })
 
-it('正文逐字引文直接定位已核对的片段，历史摘要仍按原有片段顺序打开', async () => {
+it('正文逐字引文直接定位已核对的消息，未匹配到唯一原句时打开引用', async () => {
   const onOpenCitation = vi.fn()
-  const reference = { ...report.citations[0], fragments: [...report.citations[0].fragments,
-    { sources: [{ messageId: '13', revision: 'r13' }, { messageId: '14', revision: 'r14' }] }] }
+  const reference = { ...report.citations[0], sources: [...report.citations[0].sources,
+    { messageId: '13', revision: 'r13' }, { messageId: '14', revision: 'r14' }] }
   const saved = { ...report, citations: [reference], relationship: [{ content: [
     { text: '你先提议“' },
-    { text: '周三见', citationId: reference.id, quoteFragmentIndex: 1, quoteMessageId: '14' },
+    { text: '周三见', citationId: reference.id, quoteMessageId: '14' },
     { text: '”，接着说' },
-    { text: '我再查查', citationId: reference.id, quoteFragmentIndex: 1 },
+    { text: '我再查查', citationId: reference.id },
   ] }] }
   const { rerender } = render(<InsightArticle report={saved} citationsLoading conversationId="1" onOpenCitation={onOpenCitation} />)
   const quote = screen.getByRole('button', { name: '周三见' })
@@ -276,11 +281,11 @@ it('正文逐字引文直接定位已核对的片段，历史摘要仍按原有�
   rerender(<InsightArticle report={saved} conversationId="1" onOpenCitation={onOpenCitation} />)
   quote.focus()
   await userEvent.keyboard('{Enter}')
-  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, quote, 1, '周三见', '14')
+  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, quote, '周三见', '14')
   const oldQuote = screen.getByRole('button', { name: '我再查查' })
   oldQuote.focus()
   await userEvent.keyboard(' ')
-  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, oldQuote, 1, '我再查查', undefined)
+  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, oldQuote)
   const summary = screen.getByRole('button', { name: '那次改期' })
   await userEvent.click(summary)
   expect(onOpenCitation).toHaveBeenLastCalledWith(reference, summary)
@@ -288,7 +293,7 @@ it('正文逐字引文直接定位已核对的片段，历史摘要仍按原有�
 
 it.each([
   ['找不到来源', []],
-  ['片段为空', [{ ...report.citations[0], fragments: [] }]],
+  ['来源为空', [{ ...report.citations[0], sources: [] }]],
   ['来源属于其他会话', [{ ...report.citations[0], conversationId: '2' }]],
 ] as const)('报告中的引用%s时提示无法定位，保留报告且不读取聊天', async (_reason, citations) => {
   const user = userEvent.setup()

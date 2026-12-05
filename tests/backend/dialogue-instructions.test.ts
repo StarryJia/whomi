@@ -10,7 +10,7 @@ test('侧窗精简报告时保留风险提示，保留判断时也保留置信�
     safetyNotice: '记录中多次出现了威胁。',
     aboutYou: [{ content: [{ text: '你提议换个地方。', citationId: 'a' }] }],
     relationship: [],
-    citations: [{ id: 'a', conversationId: '1', fragments: [{ sources: [{ messageId: '42', revision: 'a'.repeat(64) }] }] }],
+    citations: [{ id: 'a', conversationId: '1', sources: [{ messageId: '42', revision: 'a'.repeat(64) }] }],
     judgments: [{ dimension: 'JP', direction: 'P', confidence: 'mild', text: '你愿意调整计划。',
       supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }],
   }

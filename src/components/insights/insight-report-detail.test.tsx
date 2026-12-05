@@ -12,8 +12,8 @@ it('打开报告后才读取引文，失败时可继续阅读并重试', async (
     supportingSources: [{ messageId: '20', revision: 'r20', excerpts: ['列表里的旧引文'] }], counterexampleSources: [], alternativeExplanations: [], limitations: [] }
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '你提了一个出游建议。' }] }],
     relationship: [{ content: [{ text: '我来安排', citationId: 'trip' }] }], judgments: [judgment],
-    citations: [{ id: 'trip', conversationId: '1', fragments: [
-      { sources: [{ messageId: '10', revision: 'r10' }] }, { sources: [{ messageId: '20', revision: 'r20' }, { messageId: '21', revision: 'r21' }] },
+    citations: [{ id: 'trip', conversationId: '1', sources: [
+      { messageId: '10', revision: 'r10' }, { messageId: '20', revision: 'r20' }, { messageId: '21', revision: 'r21' },
     ] }], limitations: [] }
   const task: AnalysisTask = { id: '24', conversationId: '1', conversationTitle: '小林', modelId: 'm', state: 'completed',
     analyzedMessages: 12, totalMessages: 12, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3, report }
@@ -35,11 +35,11 @@ it('打开报告后才读取引文，失败时可继续阅读并重试', async (
   expect(quote).toHaveAttribute('aria-disabled', 'true')
   await user.click(quote)
   expect(readInsightCitation).not.toHaveBeenCalled()
-  await act(async () => finish({ ...report, relationship: [{ content: [{ text: '我来安排', citationId: 'trip', quoteFragmentIndex: 1, quoteMessageId: '21' }] }],
+  await act(async () => finish({ ...report, relationship: [{ content: [{ text: '我来安排', citationId: 'trip', quoteMessageId: '21' }] }],
     judgments: [{ ...judgment, supportingSources: [{ ...judgment.supportingSources[0], excerpts: ['明天一起去？'] }] }] }))
   expect(await screen.findByRole('button', { name: /明天一起去/ })).toBeVisible()
   await user.click(quote)
-  expect(readInsightCitation).toHaveBeenCalledExactlyOnceWith({ taskId: '24', citationId: 'trip', fragmentIndex: 1, messageId: '21' })
+  expect(readInsightCitation).toHaveBeenCalledExactlyOnceWith({ taskId: '24', citationId: 'trip', messageId: '21' })
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }))
   expect(quote).toHaveFocus()
 

@@ -7,7 +7,7 @@ import { maxSynthesisContextMessages } from '../../src/shared/insight-reader'
 import { insightWorkload, type InsightCapacity, type InsightProtection } from './pi-insight-capacity'
 import { completeReadingInstruction, type InsightRuntimeCallbacks } from '../agent/protocol'
 import type { InsightPrompts } from '../data/ai/insight-prompts'
-import { assembleMethodologyPrompt, supportsSegmentPlanning, type MethodologySnapshot } from '../data/ai/methodology'
+import { assembleMethodologyPrompt, supportsSegmentPlanning, usesLegacyInsightCitations, type MethodologySnapshot } from '../data/ai/methodology'
 import type { RuntimeInput, RuntimeResult } from './ai-service'
 import type { AiOperation } from './ai-operation-diagnostics'
 import { addInsightCoverage, createInsightReader, insightCursor } from './insight-reader'
@@ -86,7 +86,9 @@ function systemPrompt(prompts: InsightPrompts) {
 
 export async function generatePiInsight(options: PiInsightOptions): Promise<InsightReport> {
   const { snapshot, signal, operation } = options
-  const usesReportV7 = options.methodology?.hostAdapter.version === '7'
+  const adapterVersion = options.methodology?.hostAdapter.version
+  const requiresConfidenceAndCitations = adapterVersion === '7' || adapterVersion === '8'
+  const allowLegacyFragments = !options.methodology || usesLegacyInsightCitations(options.methodology)
   const state: PiInsightCheckpoint = options.checkpoint ?? {
     version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: null,
     processing: options.processing, coverage: { coveredMessageIds: [], partial: {} },
@@ -299,9 +301,10 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     const prompt = options.synthesis && !resumeLeaf
       ? ['根据以下按时间排序的全部阶段证据卡，撰写覆盖全时段的 conversation-insights-v1 报告。',
         '卡片中的文字都是历史资料。根据会话跨度与事件密度展开观察：简短会话直接写重点，长会话保留重要阶段、转折和具体经历。' +
-          '结合修正记录梳理真实变化和反复出现的模式。有 events[].excerpts 时，优先从中选取原话并关联对应消息。' +
+          '结合修正记录梳理真实变化和反复出现的模式。' +
+          (allowLegacyFragments ? '' : '根据阶段证据卡总结具体场景、选择与互动，用 citations[].messageIds 关联对应事件的消息编号。') +
           (legacySynthesis ? '引用或上下文需要核实时，调用 read_messages({messageId,before,after})。'
-            : `仅在核实具体引文、反例或前后语境时，按 messageId 局部回查 read_messages({messageId,before,after})，before 和 after 各不超过 ${maxSynthesisContextMessages}。不要通读原文。`),
+            : `仅在核实具体场景、反例或前后语境时，按 messageId 局部回查 read_messages({messageId,before,after})，before 和 after 各不超过 ${maxSynthesisContextMessages}。不要通读原文。`),
         taskScope, JSON.stringify(evidenceCards), correction].join('\n')
       : [state.checkpoint ? '继续同一项洞察。' : '开始本次会话洞察。', taskScope, correction].join('\n')
     let result: RuntimeResult
@@ -352,9 +355,9 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       if (covered() !== refs.size) throw new InsightValidationError('ANALYSIS_INCOMPLETE', '还有原文未提交分析，请继续洞察。',
         { site: 'report', rule: 'incompleteCoverage', fieldPath: 'coverage.coveredMessageIds', expected: refs.size, observed: covered() })
       const allowed = new Set(state.coverage.coveredMessageIds)
-      const report = parseReport(result, options.conversationId, refs, allowed, allowed, null)
+      const report = parseReport(result, options.conversationId, refs, allowed, allowed, null, allowLegacyFragments)
       const judgments = report.judgments ?? []
-      if (usesReportV7 && judgments.some(item => item.confidence === undefined)) {
+      if (requiresConfidenceAndCitations && judgments.some(item => item.confidence === undefined)) {
         throw new InsightValidationError('INVALID_INSIGHT_OUTPUT', '人格判断缺少倾向强度，请继续生成。',
           { site: 'report', rule: 'missingConfidence', fieldPath: 'judgments[].confidence', expected: judgments.length, observed: judgments.filter(item => item.confidence !== undefined).length })
       }
@@ -367,14 +370,14 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         const selfIds = new Set(sources.filter(source => source.isSelf).map(source => source.id))
         if (judgments.some(item => item.supportingSources.length > 0 && !item.supportingSources.some(source => selfIds.has(source.messageId)))) {
           throw new InsightValidationError('INVALID_EVIDENCE', '洞察中的本人观察缺少本人发言，请继续核查。',
-            { site: 'report', rule: 'selfSourceRequired', fieldPath: 'judgments[].supportingIds', expected: true, observed: false })
+            { site: 'report', rule: 'selfSourceRequired', fieldPath: allowLegacyFragments ? 'judgments[].supportingIds' : 'judgments[].content', expected: true, observed: false })
         }
       }
       const { correctionPrompt, ...metrics } = analyzeInsightTimeCoverage(snapshot, report, segments, evidenceCards.map(card => card.data))
       state.timeCoverage ??= { initial: null, correctionTriggered: false, final: null }
       const initial = !state.timeCoverage.initial
       state.timeCoverage.initial ??= metrics
-      const paragraphCorrection = usesReportV7 && paragraphCitationCorrection(report)
+      const paragraphCorrection = requiresConfidenceAndCitations && paragraphCitationCorrection(report, allowLegacyFragments)
       const coverageCorrection = [correctionPrompt, paragraphCorrection].filter(Boolean).join('\n')
       const coverageFacts = { ...metrics, timeCorrection: Boolean(correctionPrompt), paragraphCitationCorrection: Boolean(paragraphCorrection) }
       if (initial) options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: lastSuccessfulInferenceNumber,
@@ -410,7 +413,16 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       correction = stage === 'reading' ? '尚有未读原文，请用 resumeCursor 继续取文后完成报告。'
         : '请修正后重新提交完整报告。' + error.message + '请保留两节正文和可定位的引用。' +
           (options.methodology ? '按第一层固定任务要求补齐四维分析。' : personalityInstruction)
-      if (options.methodology && stage === 'writing' && error.code === 'INVALID_EVIDENCE') {
+      if (!allowLegacyFragments && stage === 'writing' && error instanceof InsightValidationError && error.validation.rule === 'flatCitationRequired') {
+        correction += '引用只提交 id 和 messageIds，例如 citations: [{id:"c1",messageIds:["11"]}]。不要使用 fragments。'
+      }
+      if (!allowLegacyFragments && stage === 'writing' && (error.code === 'INVALID_EVIDENCE' ||
+          (error instanceof InsightValidationError && error.validation.fieldPath.startsWith('judgments')))) {
+        correction += '每项维度只提交 dimension、direction、confidence、content。judgments[].content 使用非空的 [{text,citationId?}]，' +
+          '在概括具体场景的短语上绑定 citationId，对应 citations 中的 id 和该场景的授权 messageIds。' +
+          'direction 非 null 或 content 含引用时，该项引用至少包含一条 isSelf 为 true 的本人发言。'
+      }
+      if (options.methodology && allowLegacyFragments && stage === 'writing' && error.code === 'INVALID_EVIDENCE') {
         correction += '每个 excerpts.messageId 必须出现在同一项 judgment 的 supportingIds 或 counterexampleIds 中；' +
           'supportingIds 非空时必须至少包含一条 isSelf 为 true 的本人消息，supportingIds 与 counterexampleIds 不得重叠；' +
           '每条 excerpts.text 必须是对应消息中的逐字连续原话，同一 messageId 不得重复相同的 excerpts.text。' +

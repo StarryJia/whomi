@@ -42,6 +42,8 @@ test('证据卡保留逐字引文和有来源的跨期修正，空的可选列�
   expect(parse({ ...card, revisions: [{ ...card.revisions[0], kind: 'added_context', messageIds: ['11'] }] }).revisions[0].kind).toBe('added_context')
   const unknown = { ...card.selfSignals[0], directionHint: null, supportingIds: [], counterexampleIds: [], excerpts: [] }
   expect(parse({ ...card, selfSignals: [unknown] }).selfSignals).toEqual([unknown])
+  const { excerpts, ...scene } = card.selfSignals[0]
+  expect(parse({ ...card, selfSignals: [scene] }).selfSignals).toEqual([{ ...scene, excerpts: [] }])
 })
 
 test('无信号时段可交空卡，旧卡的占位说明、摘录和未决问题仍原样保留', () => {
@@ -76,6 +78,7 @@ test.each([
   { advice: '建议' }, { events: null }, { selfSignals: [{ ...card.selfSignals[0], directionHint: 'I' }] },
   { events: [{ ...card.events[0], excerpts: [{ ...eventQuote, text: ' ' }] }] },
   { selfSignals: [{ ...card.selfSignals[0], confidenceHint: 'other' }] },
+  { selfSignals: [{ ...card.selfSignals[0], excerpts: null }] },
   { selfSignals: [{ ...card.selfSignals[0], directionHint: null, confidenceHint: 'mild' }] },
   { revisions: [{ ...card.revisions[0], kind: 'guess' }] }, { riskSignals: null }, { openThreads: [{}] },
 ])('退回含无效字段或格式错误的证据卡 %#', changes => {

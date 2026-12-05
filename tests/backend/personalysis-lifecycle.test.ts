@@ -7,8 +7,9 @@ import { createSettingsRepository } from '../../electron/data/settings/repositor
 import * as methodology from '../../electron/data/ai/methodology'
 import { createAiService, type RuntimeInput, type RuntimeRunner } from '../../electron/main/ai-service'
 import { INSIGHT_PROMPT_VERSION } from '../../electron/data/ai/insight-prompts'
+import { defaultProcessing } from '../../src/shared/settings-contract'
 import { temporaryStore } from './helpers'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import legacySnapshots from './fixtures/personalysis-0.2.0.json'
 
 const cleanup: (() => void | Promise<void>)[] = []
@@ -42,8 +43,9 @@ async function setup(contextWindow = 8000) {
     await insight.record({ type: 'requestStart', requestId: 'read', kind: 'inference' })
     const page = await insight.read({}, 4000)
     await insight.record({ type: 'request', requestId: 'read', kind: 'inference', success: true, spans: page.spans, usage: {}, checkpoint: 'insight-checkpoint' })
-    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }], relationship: [{ content: [{ text: '你向 ta 发出散步邀请。', citationId: 'walk' }] }],
-      citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }], judgments: sampleJudgments() }), checkpoint: 'insight-checkpoint', usage: {} }
+    const legacy = input.systemPrompt.includes(legacySnapshots.insight.hostAdapter.instructions)
+    return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '你提议周末出门走走', citationId: 'walk' }] }], relationship: [{ content: [{ text: '你向 ta 发出散步邀请。', citationId: 'walk' }] }],
+      citations: [{ id: 'walk', messageIds: ['1'] }], judgments: legacy ? legacySampleJudgments() : sampleJudgments() }), checkpoint: 'insight-checkpoint', usage: {} }
   } }
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args), runtime, secrets: { encrypt: String, decrypt: String },
     log: entry => { if (entry.event === 'insight.failed' || entry.event === 'conversation.turn_failed') errors.push(entry.err) } })
@@ -57,7 +59,30 @@ function legacySnapshot(mode: 'insight' | 'dialogue') {
   return JSON.stringify({ schemaVersion, methodology, ...legacySnapshots[mode] })
 }
 
-test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修正后保存报告', async () => {
+test('升级后恢复含 2001 条引用来源的旧成稿断点，无需再次请求模型即可打开引用原文', async () => {
+  const { ai, task, service, store, requests } = await setup()
+  const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal) VALUES(?,1,1,'member','本人','text','合成记录',?)")
+  store.writer.transaction(() => { for (let i = 2; i <= 2001; i++) insert.run(i, i - 1) })()
+  const first = await task('old-completed-draft')
+  const { snapshot } = ai.analysisContext(first.id)
+  store.writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(legacySnapshot('insight'), first.id)
+  const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
+  const ids = snapshot.sources.map(ref => ref.messageId)
+  const fragments = Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) => ({ sources: snapshot.sources.slice(i * 200, (i + 1) * 200) }))
+  const report = { format: INSIGHT_PROMPT_VERSION, aboutYou: section, relationship: section,
+    citations: [{ id: 'walk', conversationId: '1', fragments }] }
+  await ai.saveInsightCheckpoint(first.id, JSON.stringify({ version: 'pi-insight-v1', taskId: first.id, checkpoint: 'done',
+    processing: defaultProcessing, coverage: { coveredMessageIds: ids, partial: {} }, requests: 1, stalled: 0, input: 0, output: 0, report }), ids)
+  await ai.saveAnalysis(first.id, { state: 'stopped' })
+  await service.continueAnalysis(first.id)
+  await service.idle()
+  expect(requests).toHaveLength(0)
+  expect(ai.getAnalysis(first.id).state).toBe('completed')
+  expect(ai.getReport(first.id).citations).toEqual([{ id: 'walk', conversationId: '1', sources: snapshot.sources }])
+  expect(await ai.readInsightCitation({ taskId: first.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ids })
+})
+
+test('维度引用未知场景时提示核对编号与本人发言，修正后保存场景分析', async () => {
   const { ai, service, runtime, requests, errors } = await setup()
   runtime.run = async (input, { insight }) => {
     requests.push(input)
@@ -67,12 +92,11 @@ test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修�
     const page = await insight.read({}, 4000)
     await insight.record({ type: 'request', requestId, kind: 'inference', success: true, spans: page.spans, usage: {}, checkpoint: requestId })
     return { text: JSON.stringify({
-      aboutYou: [{ content: [{ text: '你提出「' }, { text: '周末一起散步', citationId: 'walk' }, { text: '」，这次选择主动发出邀请。' }] }],
+      aboutYou: [{ content: [{ text: '你提议周末外出走走', citationId: 'walk' }, { text: '，这次由你发出了邀请。' }] }],
       relationship: [{ content: [{ text: '你约 ta 在周末散步。', citationId: 'walk' }] }],
-      citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }],
-      judgments: sampleJudgments({ EI: { direction: null, text: '你说「周末一起散步」，尚不足以判断相处后的精力变化。',
-        supportingIds: requests.length === 1 ? [] : ['1'], counterexampleIds: [], excerpts: [{ messageId: '1', text: '周末一起散步' }] } }),
-      limitations: [],
+      citations: [{ id: 'walk', messageIds: ['1'] }],
+      judgments: sampleJudgments({ EI: { content: [{ text: '你主动约 ta 散步', citationId: requests.length === 1 ? 'unknown' : 'walk' },
+        { text: '，还没有谈到见面后的感受。' }] } }),
     }), checkpoint: requestId, usage: {} }
   }
   const preparation = await ai.prepareAnalysis({ conversationId: '1', modelId: 'm' })
@@ -83,16 +107,13 @@ test('未知倾向的孤立摘录触发明确的证据纠错提醒，单次修�
   expect(requests).toHaveLength(2)
   expect(requests[1].checkpoint).toBe('draft')
   expect(requests[1].systemPrompt).toBe(requests[0].systemPrompt)
-  for (const rule of [
-    '每个 excerpts.messageId 必须出现在同一项 judgment 的 supportingIds 或 counterexampleIds 中',
-    'supportingIds 非空时必须至少包含一条 isSelf 为 true 的本人消息',
-    'supportingIds 与 counterexampleIds 不得重叠',
-    '每条 excerpts.text 必须是对应消息中的逐字连续原话',
-  ]) expect(requests[1].prompt).toContain(rule)
+  for (const rule of ['judgments[].content', 'citationId', 'messageIds', 'isSelf 为 true 的本人发言']) expect(requests[1].prompt).toContain(rule)
+  expect(requests[1].prompt).not.toMatch(/excerpts|supportingIds|counterexampleIds/)
   expect(ai.getReport(task.id).judgments?.find(item => item.dimension === 'EI')).toMatchObject({
-    direction: null, supportingSources: [{ messageId: '1', excerpts: ['周末一起散步'] }], counterexampleSources: [],
+    direction: null, supportingSources: [{ messageId: '1' }], counterexampleSources: [],
+    content: [{ text: '你主动约 ta 散步', citationId: 'walk' }, { text: '，还没有谈到见面后的感受。' }],
   })
-  expect(await ai.readInsightCitation({ taskId: task.id, citationId: 'walk', fragmentIndex: 0 })).toMatchObject({ status: 'available', highlightIds: ['1'] })
+  expect(await ai.readInsightCitation({ taskId: task.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
 })
 
 test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任务按入口使用 0.4.0 切片', async () => {
@@ -106,7 +127,7 @@ test('升级后暂停洞察及失败回答仍使用 0.2.0 完整快照，新任�
   await ai.saveAnalysis(first.id, { state: 'stopped' })
   await ai.saveTurn(answer.id, { state: 'failed' })
   const next = await task('new-analysis')
-  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.4.0' }, hostAdapter: { version: '7' } })
+  expect(ai.analysisContext(next.id).methodology).toMatchObject({ methodology: { version: '0.4.0' }, hostAdapter: { version: '8' } })
   await ai.saveAnalysis(next.id, { state: 'stopped' })
   await service.continueAnalysis(first.id)
   await service.idle()
@@ -186,8 +207,8 @@ test('首次断点保存前暂停的 0.2.0 长任务恢复时仍能分页通读'
     } while (cursor)
     await insight!.record({ type: 'request', requestId: 'legacy', kind: 'inference', success: true, spans, usage: {}, checkpoint: 'saved' })
     return { text: JSON.stringify({ aboutYou: [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }],
-      relationship: [{ content: [{ text: '你提议周末一起散步。', citationId: 'walk' }] }], citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }],
-      judgments: sampleJudgments() }), checkpoint: 'saved', usage: {} }
+      relationship: [{ content: [{ text: '你提议周末一起散步。', citationId: 'walk' }] }], citations: [{ id: 'walk', messageIds: ['1'] }],
+      judgments: legacySampleJudgments() }), checkpoint: 'saved', usage: {} }
   }
   await service.continueAnalysis(first.id)
   await service.idle()
@@ -279,7 +300,7 @@ test.each([
   expect(prior).not.toHaveProperty('limitations')
   expect(prior.judgments).toHaveLength(4)
   expect(instruction).toContain('不是新核实的用户自述')
-  expect(instruction).toContain('周末一起散步')
+  expect(instruction).toContain('你提议周末出门走走')
   expect(JSON.parse(requests.at(-1)!.prompt).references).toHaveLength(referenceIds.length)
   const context = ai.turnContext(ai.getThread(thread.id).turns[0].id)
   const expectedKey = createHash('sha256').update(JSON.stringify(['thread', thread.id, context.selfFingerprint, 'm', 1, undefined, undefined, undefined, context.systemPrompt, context.methodology!.fingerprint])).digest('hex')
@@ -347,7 +368,9 @@ test('八千窗口在已有中文报告时保留两节观察、四维与限制�
   for (const judgment of report.judgments!) expect(current.systemPrompt).toContain(judgment.text)
   expect(current.outputTokenLimit).toBe(1000)
 
-  report.judgments![0].text += observation.repeat(80)
+  const firstJudgment = report.judgments![0]
+  firstJudgment.content!.push({ text: observation.repeat(80) })
+  firstJudgment.text = firstJudgment.content!.map(part => part.text).join('')
   store.writer.prepare('UPDATE ai_reports SET data=? WHERE task_id=?').run(JSON.stringify(report), task.id)
   await service.sendTurn({ threadId: thread.id, requestId: 'large-judgments', referenceIds: [], prompt: '还有呢？', modelId: 'm' })
   await service.idle()
@@ -389,6 +412,8 @@ test('十五版资料库迁移保留旧报告引文和无方法的未完成任�
   await service.idle()
   const report = ai.getReport(completed.id)
   const unfinished = await task('unfinished'), answer = await turn('unfinished-turn')
+  await ai.saveInsightCheckpoint(unfinished.id, JSON.stringify({ version: 'pi-insight-v1', taskId: unfinished.id, checkpoint: 'v15-read',
+    processing: defaultProcessing, coverage: { coveredMessageIds: ['1'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 }), ['1'])
   await ai.saveAnalysis(unfinished.id, { state: 'stopped' })
   await ai.saveTurn(answer.id, { state: 'failed' })
   store.writer.exec('DROP TABLE ai_insight_evidence_cards; ALTER TABLE ai_analysis_tasks DROP COLUMN methodology_snapshot; ALTER TABLE ai_turns DROP COLUMN methodology_snapshot; ALTER TABLE ai_request_usage DROP COLUMN model_id; ALTER TABLE ai_request_usage DROP COLUMN model_version; ALTER TABLE ai_analysis_tasks DROP COLUMN model_history; PRAGMA user_version=15;')
@@ -402,15 +427,27 @@ test('十五版资料库迁移保留旧报告引文和无方法的未完成任�
   expect(reopened.writer.pragma('user_version', { simple: true })).toBe(BigInt(schemaVersion))
   expect(INSIGHT_PROMPT_VERSION).toBe('conversation-insights-v1')
   expect(restored.getReport(completed.id)).toEqual(report)
-  expect(await restored.readInsightCitation({ taskId: completed.id, citationId: 'walk', fragmentIndex: 0 })).toMatchObject({ status: 'available', highlightIds: ['1'] })
+  expect(await restored.readInsightCitation({ taskId: completed.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
   expect(restored.analysisContext(unfinished.id)).not.toHaveProperty('methodology')
   expect(restored.turnContext(answer.id)).not.toHaveProperty('methodology')
   const requests: RuntimeInput[] = []
   const legacy = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(restored, method), restored, args), secrets: { encrypt: String, decrypt: String },
-    runtime: { run: async input => { requests.push(input); throw new Error('synthetic stop after inspecting request') } } })
+    runtime: { run: async (input, { insight }) => {
+      requests.push(input)
+      if (!insight) return { text: '合成回答', checkpoint: 'turn-done', usage: {} }
+      expect(input.checkpoint).toBe('v15-read')
+      const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
+      const judgments = legacySampleJudgments().map(({ confidence, ...row }) => row)
+      return { text: JSON.stringify({ aboutYou: section, relationship: section, judgments,
+        citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }] }), checkpoint: 'v15-done', usage: {} }
+    } } })
   cleanup.push(() => legacy.close())
   await legacy.continueAnalysis(unfinished.id)
   await legacy.idle()
+  expect(restored.getAnalysis(unfinished.id).state).toBe('completed')
+  const resumed = restored.getReport(unfinished.id)
+  expect(resumed.citations).toEqual([{ id: 'walk', conversationId: '1', sources: restored.analysisContext(unfinished.id).snapshot.sources }])
+  expect(resumed.judgments?.map(row => row.confidence)).toEqual(Array(4).fill(undefined))
   await legacy.retryTurn(answer.id)
   await legacy.idle()
   expect(requests).toHaveLength(2)

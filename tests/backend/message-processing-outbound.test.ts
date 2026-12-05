@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
 import { openStore } from '../../electron/data/db/open'
 import { createAiRepository } from '../../electron/data/ai/repository'
+import { prepareTurnProfile } from '../../electron/data/ai/turn-profile'
 import { createSettingsRepository } from '../../electron/data/settings/repository'
 import { createAiService } from '../../electron/main/ai-service'
 import { temporaryStore } from './helpers'
@@ -158,18 +159,19 @@ describe('processed messages in actual model requests', () => {
     expect(repository.getThread(threadId).turns[0]).toMatchObject({ id: first.id, text: answer, prompt: '联系示例甲 example@example.com' })
   }, 20000)
 
-  test('画像引文遵从本轮密码遮盖，保留同条消息里的普通原话', async () => {
+  test('旧报告详情定位普通原话，外发画像遵从本轮密码遮盖', async () => {
     const processing = settings.get().processing
     await settings.saveProcessing({ ...processing, redact: false })
     store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(1,1,1,'member','本人','text',?,0,0)")
       .run('password: TeaRoom7，周五一起去。password: OtherKey6。稍后又说了 TeaRoom7。密码是 HeaderOnly3。password: "Notice Only 9"。')
     const prepared = await repository.prepareAnalysis({ conversationId: '1', modelId: 'model' })
     const task = await repository.confirmAnalysis({ token: prepared.token, requestId: 'profile-quotes' })
+    store.writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=NULL WHERE id=?').run(task.id)
     const [ref] = repository.analysisContext(task.id).snapshot.sources
     await repository.saveInsightCheckpoint(task.id, 'done', [ref.messageId])
     await repository.completeAnalysis(task.id, { format: 'conversation-insights-v1', limitations: [], relationship: [],
       safetyNotice: '对方要求交出 OtherKey6 和 Notice Only 9。',
-      citations: [{ id: 'meeting', conversationId: '1', fragments: [{ sources: [ref] }] }],
+      citations: [{ id: 'meeting', conversationId: '1', sources: [ref] }],
       aboutYou: [{ heading: '收到 TeaRoom7 和 HeaderOnly3', content: [{ text: 'TeaRoom7', citationId: 'meeting' }, { text: '周五一起去', citationId: 'meeting' }] }],
       judgments: [{ dimension: 'JP', direction: 'J', text: '你说「TeaRoom7」，又约「周五一起去」。',
         supportingSources: [{ ...ref, excerpts: ['TeaRoom7', '周五一起去'] }], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
@@ -177,20 +179,115 @@ describe('processed messages in actual model requests', () => {
         supportingSources: [ref], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] })
 
     await settings.saveProcessing({ ...processing, redact: true, rules: ['password'] })
-    expect(repository.getReport(task.id).aboutYou[0].content[1]).toMatchObject({ quoteFragmentIndex: 0, quoteMessageId: ref.messageId })
+    expect(repository.getReport(task.id).aboutYou[0].content[1]).toMatchObject({ quoteMessageId: ref.messageId })
     await send('一起做过什么？')
     const outgoing = JSON.stringify(requests[0])
     expect(outgoing).not.toContain('TeaRoom7')
     expect(outgoing).not.toContain('OtherKey6')
     expect(outgoing).not.toMatch(/HeaderOnly3|Notice Only 9/)
     expect(outgoing).not.toContain('excerpts')
-    expect(outgoing).not.toMatch(/quoteMessageId|quoteFragmentIndex/)
+    expect(outgoing).not.toMatch(/quoteMessageId/)
     expect(outgoing).toContain('周五一起去')
     expect(outgoing).toContain('收到 [已遮盖] 和 [已遮盖]')
     expect(outgoing).toContain('对方要求交出 [已遮盖] 和 [已遮盖]。')
     expect(repository.getReport(task.id).aboutYou[0].heading).toBe('收到 TeaRoom7 和 HeaderOnly3')
     expect(repository.getReport(task.id).safetyNotice).toContain('Notice Only 9')
     expect(repository.getReport(task.id).judgments![0].text).toContain('TeaRoom7')
+  }, 20000)
+
+  test('第 8 版场景保留整处原文入口，外发时保护跨片段密码', async () => {
+    store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(1,1,1,'member','本人','text',?,0,0)")
+      .run('周五一起去。密码是 SceneValue7。')
+    const prepared = await repository.prepareAnalysis({ conversationId: '1', modelId: 'model' })
+    const task = await repository.confirmAnalysis({ token: prepared.token, requestId: 'profile-scene' })
+    const [ref] = repository.analysisContext(task.id).snapshot.sources
+    const section = [{ content: [{ text: '周五一起去', citationId: 'meeting' }] }]
+    const content = [{ text: '你约在周五碰面，并确认使用 SceneVal', citationId: 'meeting' }, { text: 'ue7。' }]
+    await repository.saveInsightCheckpoint(task.id, 'done', [ref.messageId])
+    await repository.completeAnalysis(task.id, { format: 'conversation-insights-v1', aboutYou: section, relationship: section,
+      citations: [{ id: 'meeting', conversationId: '1', sources: [ref] }],
+      judgments: [{ dimension: 'TF', direction: null, confidence: 'insufficient', text: content.map(part => part.text).join(''), content,
+        supportingSources: [ref], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] })
+    const profile = repository.getReport(task.id)
+    expect(profile.aboutYou).toEqual(section)
+    const scene = profile.judgments![0]
+    scene.content![0].quoteMessageId = ref.messageId
+    prepareTurnProfile(store.reader, 1n, profile, settings.get().processing)
+    expect(scene.content).toEqual([{ text: '你约在周五碰面，并确认使用 [已遮盖]', citationId: 'meeting' }, { text: '。' }])
+    expect(scene.text).toBe('你约在周五碰面，并确认使用 [已遮盖]。')
+    await send('一起做过什么？')
+    const outgoing = JSON.stringify(requests[0])
+    expect(outgoing).not.toMatch(/SceneVal|ue7|quoteMessageId|excerpts/)
+    expect(outgoing).toContain('你约在周五碰面，并确认使用 [已遮盖]')
+    expect(repository.getReport(task.id).judgments![0].content).toEqual(content)
+  }, 20000)
+
+  test.each(['full', 'compact', 'partial'])('%s 画像外发时按段落脱敏并保留引用边界', async shape => {
+    const keys = ['CedarGate7', 'BeechPass9', 'PineKey6', 'OldKey4', 'AltKey5', 'LimitKey8', 'ReportKey3']
+    const source = [...keys, 'guest'].map(key => '密码：' + key).join('；')
+    const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(?,1,1,'member','本人','text',?,?,0)")
+    // 来源修订仅占完整画像的预算；四维说明同时占完整与精简画像的预算。
+    const count = shape === 'full' ? 1 : 200
+    store.writer.transaction(() => {
+      for (let i = 1; i <= count; i++) insert.run(i, i === 1 ? source : '合成来源', i)
+      insert.run(count + 1, '密码：普通会面。', count + 1)
+    })()
+    const prepared = await repository.prepareAnalysis({ conversationId: '1', modelId: 'model' })
+    const task = await repository.confirmAnalysis({ token: prepared.token, requestId: 'scene-profile' })
+    const sources = repository.analysisContext(task.id).snapshot.sources
+    await repository.saveInsightCheckpoint(task.id, 'done', sources.map(ref => ref.messageId))
+    const refs = sources.filter(ref => ref.messageId !== String(count + 1))
+    const about = [{ text: '约定电话 13800', citationId: 'a' }, { text: '138000  ', citationId: 'b' },
+      { text: '；门口用 Cedar', citationId: 'a' }, { text: 'Gate7。' }, { text: ' 单片 13900139000' }, { text: '8，保留空格  ' }]
+    const relationship = [{ text: '联络用 guest@', citationId: 'b' }, { text: 'northmail.invalid', citationId: 'a' },
+      { text: '；另一次用 Beech' }, { text: 'Pass9。' }]
+    const scene = [{ text: '电话 13800', citationId: 'a' }, { text: '138000；邮箱 guest@' }, { text: 'northmail.invalid；密码：Moon' },
+      { text: 'Stone', citationId: 'b' }, { text: '。随后用 Pine' }, { text: 'Key6。' }]
+    const notes = ['也可能是 AltKey5。']
+    if (shape === 'partial') notes.push(...Array<string>(12).fill('context '.repeat(400)))
+    const { report: original } = await repository.completeAnalysis(task.id, {
+      format: 'conversation-insights-v1', aboutYou: [{ content: about }], relationship: [{ content: relationship }],
+      citations: ['a', 'b'].map(id => ({ id, conversationId: '1', sources: refs })),
+      limitations: ['普通会面只记录 ReportKey3。'],
+      judgments: [{ dimension: 'TF', direction: null, content: scene, text: scene.map(part => part.text).join(''),
+        supportingSources: [refs[0]], counterexampleSources: [], alternativeExplanations: [], limitations: [] },
+      { dimension: 'JP', direction: null, text: '过去用 OldKey4。', supportingSources: [refs[0]], counterexampleSources: [],
+        alternativeExplanations: notes, limitations: ['仅一次 LimitKey8。'] }],
+    })
+    await send('这些观察有哪些局限？')
+    const instruction = requests[0].messages.find(message => message.role === 'system')!.content
+    const profile = JSON.parse(String(instruction).split('<prior_insight_observations>\n')[1].split('\n</prior_insight_observations>')[0])
+    const aboutText = ['约定电话 [手机号]', '[已遮盖]', '；门口用 [已遮盖]', '。', ' 单片 [手机号]', '8，保留空格  ']
+    const relationshipText = ['联络用 [邮箱]', '[已遮盖]', '；另一次用 [已遮盖]', '。']
+    const sceneText = ['电话 [手机号]', '；邮箱 [邮箱]', '；密码：[密码]', '[已遮盖]', '。随后用 [已遮盖]', '。']
+    const withText = (parts: { text: string; citationId?: string }[], values: string[]) =>
+      parts.map((part, i) => ({ ...part, text: values[i] }))
+    if (shape === 'full') {
+      expect(profile.citations.map(({ id }: { id: string }) => id)).toEqual(['a', 'b'])
+      expect(profile.aboutYou[0].content).toEqual(withText(about, aboutText))
+      expect(profile.relationship[0].content).toEqual(withText(relationship, relationshipText))
+      expect(profile.judgments[0].content).toEqual(withText(scene, sceneText))
+    } else {
+      expect(profile.citations).toBeUndefined()
+      expect(profile.aboutYou).toEqual([aboutText.join('')])
+      expect(profile.relationship).toEqual([relationshipText.join('')])
+    }
+    if (shape === 'partial') {
+      expect(profile.partial).toBe(true)
+      expect(profile.judgments).toBeUndefined()
+    } else {
+      expect(profile.judgments[0].text).toBe(sceneText.join(''))
+      expect(profile.judgments[1]).toMatchObject({ text: '过去用 [已遮盖]。', alternativeExplanations: ['也可能是 [已遮盖]。'], limitations: ['仅一次 [已遮盖]。'] })
+    }
+    expect(profile.limitations).toEqual(['普通会面只记录 [已遮盖]。'])
+    const outgoing = JSON.stringify(requests[0])
+    for (const value of [...keys, '13800138000', '13900139000', 'guest@northmail.invalid', 'MoonStone', 'quoteMessageId', 'excerpts']) {
+      expect(outgoing).not.toContain(value)
+    }
+    expect(repository.getAnalysis(task.id).report).toEqual(original)
+    expect(original?.aboutYou[0].content).toEqual(about)
+    expect(original?.relationship[0].content).toEqual(relationship)
+    expect(original?.judgments?.[0].content).toEqual(scene)
   }, 20000)
 
   test('current questions and current and historical references use all corrected transforms on the wire', async () => {
@@ -214,7 +311,7 @@ describe('processed messages in actual model requests', () => {
       return JSON.stringify({
         aboutYou: [{ content: [{ text: '你发了一条号码记录。', citationId: 'a' }] }],
         relationship: [{ content: [{ text: '对方在聊天里约了见面。', citationId: 'b' }] }],
-        citations: [{ id: 'a', fragments: [{ messageIds: ['6'] }] }, { id: 'b', fragments: [{ messageIds: ['3'] }] }],
+        citations: [{ id: 'a', messageIds: ['6'] }, { id: 'b', messageIds: ['3'] }],
         judgments: sampleJudgments(), limitations: [],
       })
     }
@@ -255,8 +352,8 @@ describe('processed messages in actual model requests', () => {
         }
         return JSON.stringify({ period: '会面', events, selfSignals: [] })
       }
-      const section = [{ content: [{ text: '明天见。', citationId: 'c' }] }]
-      return JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['1'] }] }],
+      const section = [{ content: [{ text: '你提出第二天碰面', citationId: 'c' }] }]
+      return JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['1'] }],
         judgments: sampleJudgments() })
     }
     const prepared = await service.prepareAnalysis({ conversationId: '1', modelId: 'model' })

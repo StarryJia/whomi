@@ -40,6 +40,19 @@ test('selected redactions protect question, history and profile text while prese
   expect(processor.text('https://example.com 192.0.2.1')).toBe('https://example.com 192.0.2.1')
 })
 
+test('原文区间保留密码与卡号的重叠优先级以及相邻匹配的独立标签', () => {
+  const processor = createMessageProcessor({ ...defaultProcessing, rules: [...defaultProcessing.rules, 'url'] }, [])
+  const input = '密码：4111111111111111；密码：Bearer demo-token；另约 13800138000https://example.invalid'
+  const ranges = processor.redactionRanges(input)
+  expect(ranges.map(({ start, end, label }) => [input.slice(start, end), label])).toEqual([
+    ['4111111111111111', '[银行卡号]'], ['Bearer demo-token', '[授权令牌]'], ['13800138000', '[手机号]'], ['https://example.invalid', '[网址]'],
+  ])
+  let rendered = input
+  for (const { start, end, label } of ranges.toReversed()) rendered = rendered.slice(0, start) + label + rendered.slice(end)
+  expect(rendered).toBe(processor.text(input))
+  expect(createMessageProcessor({ ...defaultProcessing, redact: false }, []).redactionRanges(input)).toEqual([])
+})
+
 test('cleaning only recognizes card structure; denoise preserves speech and unknown timestamps never merge', () => {
   const processor = createMessageProcessor({ ...defaultProcessing, denoise: true }, [])
   const messages = [

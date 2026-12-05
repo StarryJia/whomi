@@ -127,7 +127,7 @@ async function setupModel() {
     if (!turns.length) return completeModel(response, { read: {} })
     const section = [{ content: [{ text: '约周末散步', citationId: 'walk' }] }]
     const report = { aboutYou: section, relationship: section, limitations: [], judgments: sampleJudgments(),
-      citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }] }
+      citations: [{ id: 'walk', messageIds: ['1'] }] }
     completeModel(response, { text: JSON.stringify(report) })
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))

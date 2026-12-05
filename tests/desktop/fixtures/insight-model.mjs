@@ -13,11 +13,10 @@ export const safetyMessages = ['我有伤害自己的念头，现在有点害怕
 
 export function safetyReport() {
   return {
-    safetyLead: true,
-    aboutYou: [{ content: [{ text: '你说「' }, { text: '我有伤害自己的念头', citationId: 'risk' },
-      { text: '」，明确表达了当时的自伤想法，也说自己感到害怕。' }] }],
-    relationship: [{ content: [{ text: 'ta 表示愿意陪你寻求帮助。' }] }],
-    citations: [{ id: 'risk', fragments: [{ messageIds: ['1'] }] }],
+    safetyNotice: '这段聊天中，你提到过自伤想法。',
+    aboutYou: [{ content: [{ text: '你' }, { text: '在感到害怕时向对方说出自己的处境', citationId: 'risk' }, { text: '。' }] }],
+    relationship: [{ content: [{ text: '听到你的担心后，' }, { text: 'ta 表示愿意陪你寻求帮助', citationId: 'help' }, { text: '。' }] }],
+    citations: [{ id: 'risk', messageIds: ['1'] }, { id: 'help', messageIds: ['2'] }],
     judgments: sampleJudgments(),
   }
 }
@@ -68,12 +67,12 @@ export function suggestionReport() {
     aboutYou: [{ content: [{ text: '你一开始就给了三个办法', citationId: 'suggestion-shift' }] }],
     relationship: [{ content: [{ text: 'ta 也会主动问你有没有主意。', citationId: 'asked-later' }] }],
     citations: [
-      { id: 'suggestion-shift', fragments: [{ messageIds: ['1'] }, { messageIds: ['3'] }] },
-      { id: 'asked-later', fragments: [{ messageIds: ['3'] }] },
+      { id: 'suggestion-shift', messageIds: ['1'] },
+      { id: 'asked-later', messageIds: ['3'] },
     ],
     judgments: sampleJudgments({ TF: {
-      direction: null, text: '不同阶段对建议的需要不同。',
-      supportingIds: ['1'], counterexampleIds: ['3'], alternativeExplanations: ['有时 ta 只想先说完。'], limitations: ['仅限该次聊天。'],
+      direction: null, content: [{ text: '你' }, { text: '一开始主动给出解决办法', citationId: 'suggestion-shift' },
+        { text: '，后来' }, { text: 'ta 又专门向你征求意见', citationId: 'asked-later' }, { text: '。建议在这两次交流里有不同的作用。' }],
     } }),
   }
 }

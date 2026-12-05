@@ -4,7 +4,7 @@ import { cp, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { basename, dirname, join, resolve } from 'node:path'
-import { correction, detailQuote, early, excerptCaption, imaginedQuote, mapQuote, meetingChat, meetingModel } from './fixtures/pi-insight-model.mjs'
+import { correction, early, imaginedQuote, meetingChat, meetingModel, meetingScenes } from './fixtures/pi-insight-model.mjs'
 
 function quoteLines(link) {
   const lines = []
@@ -198,7 +198,22 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         for (const [width, height] of [[1280, 800], [960, 640]]) {
           await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
           await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
-          const link = article.getByRole('button', { name: scene.trim(), exact: true })
+          const meaning = article.locator('.insight-prediction-meaning')
+          await expect(meaning.locator('span')).toHaveText(['E · 温和外向', 'S · 温和实感'])
+          const summary = await meaning.evaluate(row => {
+            const [first, second] = Array.from(row.children, item => item.getBoundingClientRect())
+            const range = document.createRange()
+            range.selectNodeContents(row)
+            const text = range.toString()
+            const bounds = row.getBoundingClientRect()
+            return { text, gap: second.left - first.right, lineOffset: second.top - first.top,
+              leftMargin: first.left - bounds.left, rightMargin: bounds.right - second.right }
+          })
+          expect(summary.text).toBe('E · 温和外向 S · 温和实感')
+          expect(summary.gap).toBeGreaterThanOrEqual(16)
+          expect(Math.abs(summary.lineOffset)).toBeLessThan(1)
+          expect(Math.abs(summary.leftMargin - summary.rightMargin)).toBeLessThan(2)
+          const link = article.getByRole('button', { name: meetingScenes.imagined, exact: true })
           await link.evaluate(el => el.scrollIntoView({ block: 'center' }))
           const lines = await link.evaluate(quoteLines)
           await evidence('quote-lines-' + width, lines)
@@ -215,23 +230,25 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
           document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
         await shot('03-personality-narrow')
       }
-      const quoteTargets = [[detailQuote, model.state.detailId], [mapQuote, model.state.imaginedId], [scene, model.state.imaginedId]]
-      for (const [index, [quote, messageId]] of quoteTargets.entries()) {
-        const sourceButton = article.getByRole('button', { name: quote.trim(), exact: true })
+      await expect(article).not.toContainText(/不同的线索见|这项观察可以对照|第 1 条引用消息/)
+      const sceneTargets = [[meetingScenes.details, model.state.detailId], [meetingScenes.energy, model.state.imaginedId], [meetingScenes.imagined, model.state.imaginedId]]
+      for (const [index, [phrase, messageId]] of sceneTargets.entries()) {
+        const sourceButton = article.getByRole('button', { name: phrase, exact: true })
         await sourceButton.click()
         const detail = page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')
         await expect(detail).toHaveAttribute('data-message-id', messageId)
-        await expect(detail.locator('mark')).toHaveText(quote)
-        if (quote.endsWith('\n')) expect(await detail.locator('mark').textContent()).toBe(quote)
+        await expect(page.getByRole('dialog')).toContainText('引用：' + phrase)
+        await expect(detail.locator('.message-text')).toHaveText(chat.messages[Number(messageId) - 1].content)
+        await expect(detail.locator('mark')).toHaveCount(0)
         await shot('04-personality-source-' + (index + 1))
         await page.keyboard.press('Escape')
         await expect(sourceButton).toBeFocused()
       }
-      for (const [index, original] of [early, correction].entries()) {
-        await btn(excerptCaption[index]).click()
+      for (const [index, [phrase, original]] of [[meetingScenes.early, early], [meetingScenes.later, correction]].entries()) {
+        await btn(phrase).click()
         const source = page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')
         await expect(source.locator('.message-text')).toHaveText(original)
-        if (index === 1) await expect(source.locator('mark')).toHaveText(excerptCaption[1])
+        await expect(source.locator('mark')).toHaveCount(0)
         await shot('04-source-' + (index + 1))
         await btn('关闭原文').click()
       }

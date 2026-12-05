@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
-import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import type { InsightRuntimeCallbacks } from '../../electron/agent/protocol'
@@ -12,13 +12,13 @@ const sources = Array.from({ length: 4 }, (_, index) => ({ id: String(11 + index
   text: '周三一起约。', senderName: '本人', isSelf: true, sentAtMs: index, replyToMessageId: null }))
 const snapshot = { taskId: '7', scope: { kind: 'all' as const }, timezone: 'UTC', sourceStartTimeMs: null, sourceEndTimeMs: null,
   createdAtMs: 0, sources: sources.map(({ id, revision }) => ({ messageId: id, revision })) }
-const options = { snapshot, conversationId: '2', thinkingLevel: undefined, prompts: defaultInsightPrompts, processing: defaultProcessing,
+const options = { snapshot, conversationId: '2', thinkingLevel: undefined, methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing,
   checkpoint: null, signal: new AbortController().signal, operation: aiOperation(undefined, 'insight', 'generate'),
   model: { id: 'm', model: 'local', label: '本机模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false,
     version: 1, contextWindow: 16000, maxTokens: 800 },
   read: async (ids: readonly string[]) => sources.filter(source => ids.includes(source.id)) }
 const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }],
+const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['11'] }],
   limitations: [], judgments: sampleJudgments() }
 const cursorFrom = (prompt: string) => /"resumeCursor":"([^"]+)"/.exec(prompt)![1]
 

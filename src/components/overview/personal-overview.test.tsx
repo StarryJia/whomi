@@ -9,8 +9,8 @@ import type { FeedbackSaver, OverviewData, SourceReference } from './types'
 const data: OverviewData = {
   materialStatus: 'partial',
   preferences: {
-    energy: { status: 'known', leaning: 'left', strength: 'slight' },
-    decisions: { status: 'known', leaning: 'right', strength: 'slight' },
+    energy: { status: 'known', leaning: 'left' },
+    decisions: { status: 'known', leaning: 'right' },
   },
   discoveries: [{
     id: 'care', title: '你可能会用记得，来表达关心。',
@@ -60,7 +60,7 @@ describe('个人总览', () => {
     render(<Harness />)
     expect(screen.getByRole('heading', { name: '你的人格倾向' })).toBeVisible()
     expect(screen.getByLabelText('当前推测类型')).toHaveTextContent('E?F?')
-    expect(screen.getByText('略偏外向 E')).toBeVisible()
+    expect(screen.getByText('偏向外向 E')).toBeVisible()
     expect(screen.queryByRole('img')).not.toBeInTheDocument()
     expect(screen.queryByText(/保留问号/)).not.toBeInTheDocument()
     const unknown = screen.getByRole('group', { name: '实感 S / 直觉 N' })
@@ -72,11 +72,13 @@ describe('个人总览', () => {
     expect(screen.getByRole('heading', {name:'安排方式'})).toBeInTheDocument()
   })
 
-  it('均衡偏好在本维显示文字，汇总对应位仍为问号', () => {
-    render(<Harness overview={{ ...data, preferences: { ...data.preferences, energy: { status: 'known', leaning: 'balanced' } } }} />)
+  it('两段关系方向相反且平票时显示较均衡和两段情境，汇总对应位仍为问号', () => {
+    const contexts = ['与朋友相处时，你常主动发起交流。', '与同事相处时，你习惯先独自思考。']
+    render(<Harness overview={{ ...data, preferences: { ...data.preferences, energy: { status: 'split', contexts } } }} />)
     expect(screen.getByLabelText('当前推测类型')).toHaveTextContent('??F?')
     const balanced = screen.getByRole('group', { name: '外向 E / 内向 I' })
     expect(within(balanced).getByText('较均衡')).toBeVisible()
+    for (const context of contexts) expect(within(balanced).getByText(context)).toBeVisible()
     expect(within(balanced).queryByRole('img')).not.toBeInTheDocument()
     expect(screen.queryByText(/保留问号/)).not.toBeInTheDocument()
   })

@@ -41,7 +41,7 @@ const protocol = {
     '需要解释或推断的判断以 checks 中的核查为准。保留支持、反例、其他可能原因与适用范围，未确认的解释保持不确定。只对实际提供的逐字片段加引号，其余用转述。任务已读取原文，报告中不要称任务没有读过原文。',
     '只写关于你和你们的相处，把共同经历融入分析。生成叙述称对方为 ta，不修改逐字引用，不生成标题、人格诊断或 ta 的独立人格画像。',
     '报告正文和限制只写原文能支持的事实、材料的不确定性和可尝试的行动。不要在报告文字中提到程序字段、摘要、核查阶段或生成过程。',
-    '返回 {aboutYou:[{content:[{text,citationId?}]}],relationship:[{content:[{text,citationId?}]}],citations:[{id,fragments:[{messageIds:[]}]}],limitations:[],judgments:[]}。将经历文字和对应 citationId 放进同一个片段。引用用输入中的确切原文编号，允许材料有限和没有结论。',
+    '返回 {aboutYou:[{content:[{text,citationId?}]}],relationship:[{content:[{text,citationId?}]}],citations:[{id,messageIds:[]}],limitations:[],judgments:[]}。将经历文字和对应 citationId 放进同一个片段。引用用输入中的确切原文编号，允许材料有限和没有结论。',
     '可复用的本人观察用 judgments 保存 {dimension,direction,text,supportingIds:[],counterexampleIds:[],alternativeExplanations:[],limitations:[]}。dimension 为 EI（交流中充电的方式）、SN（接收信息）、TF（如何决定）或 JP（如何安排）；direction 为该维度中的单个字母或 null。',
     '仅用核查依据，每条至少有一条本人主动行为的支持。保留相反依据和冲突，材料不足时省略判断或给 null。转述、外部要求、含糊话语和仅 ta 的表现不能归为本人倾向。不按次数计票。',
   ].join('\n'),

@@ -2,7 +2,7 @@ import { presentStoredFailure } from '../../../src/shared/failure-presentation'
 import { parsePrivateJson } from '../../../src/shared/log-sanitization'
 import { isOperationId } from '../../../src/shared/operation-diagnostics'
 import { readPromptValues } from './system-prompts'
-import { createMethodologySnapshot, parseMethodologySnapshot, type MethodologySnapshot } from './methodology'
+import { createMethodologySnapshot, parseMethodologySnapshot, usesLegacyInsightCitations, type MethodologySnapshot } from './methodology'
 import { legacyPrompts } from './legacy-prompts'
 import { defaultProcessing, type ProcessingSettings } from '../../../src/shared/settings-contract'
 import { validateProcessing } from '../settings/validation'
@@ -25,6 +25,7 @@ import { BoundaryError, localId } from '../../../src/shared/desktop-validation'
 import type { AiModel, AiSkill, AiState, AiThread, AiThreadSummary, AiTurn, AiUsage, AnalysisPreparation, AnalysisTask, AnalysisUsage, PrepareAnalysisInput, ResumeAnalysisModel } from '../../../src/shared/ai-contract'
 import { threadTitle } from './thread-title'
 import { prepareTurnProfile } from './turn-profile'
+import { restoreStoredInsightReport } from './stored-insight-report'
 import type { InsightEvidenceCardRecord } from './insight-evidence-card'
 import { captureInsightSources, populateReportExcerpts, previewInsightScope, readCurrentInsightSources, readInsightCitationIds, readInsightSources, type StoredInsightSnapshot, type StoredInsightSourceRef } from './insight-sources'
 
@@ -50,6 +51,7 @@ type ReportRow = { data: string; content_revision: string | null }
 function readInsightReport(data: string, conversationId: bigint): InsightReport {
   const report = parse<InsightReport>(data)
   if (!isInsightReport(report)) fail('INVALID_REPORT', '请重新生成这份报告。')
+  restoreStoredInsightReport(report)
   const citations = new Map<string, InsightCitation>()
   const seen = new Set<string>()
   for (const entry of Array.isArray(report.citations) ? report.citations : []) {
@@ -65,14 +67,13 @@ function readInsightReport(data: string, conversationId: bigint): InsightReport 
   // 未匹配的编号让正文保留无法定位提示，同时避免链接到另一处有效引用。
   let unavailableId = 'unavailable'
   for (let suffix = 1; citations.has(unavailableId); suffix++) unavailableId = `unavailable-${suffix}`
-  for (const section of [report.aboutYou, report.relationship]) {
+  for (const section of [report.aboutYou, report.relationship, report.judgments]) {
     if (!Array.isArray(section)) continue
     for (const paragraph of section) {
       if (!Array.isArray(paragraph?.content)) continue
       for (const part of paragraph.content) {
-        delete part?.quoteFragmentIndex
-        delete part?.quoteMessageId
-        if (part?.citationId !== undefined && !isInsightCitationId(part.citationId)) part.citationId = unavailableId
+        if (part?.citationId !== undefined && (!isInsightCitationId(part.citationId) ||
+          (section === report.judgments && !citations.has(part.citationId)))) part.citationId = unavailableId
       }
     }
   }
@@ -97,6 +98,13 @@ function key(value: unknown): value is string { return text(value, 256) }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
 function fields(value: unknown, allowed: string[]): asserts value is Record<string, unknown> { if (!object(value) || Object.keys(value).some(field => !allowed.includes(field))) fail('INVALID_ARGUMENT') }
 function parse<T>(value: string): T { return parsePrivateJson(value) as T }
+function usesLegacyReportExcerpts(raw: string | null, report: InsightReport): boolean {
+  if (raw === null) return !report.judgments?.some(item => item.content !== undefined)
+  try { return usesLegacyInsightCitations(parseMethodologySnapshot(raw, 'insight')) } catch (error) {
+    if (error instanceof BoundaryError && error.code === 'METHODOLOGY_SNAPSHOT_INVALID') return false
+    throw error
+  }
+}
 function checkpointMethodology(raw: string | null): string | null | undefined {
   if (raw === null) return null
   try { return parseMethodologySnapshot(raw, 'dialogue').fingerprint } catch (error) {
@@ -193,13 +201,13 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     const citationIds = new Set<string>()
     for (const citation of report.citations) {
       if (citationIds.has(citation.id) || citation.conversationId !== String(row.conversation_id) ||
-        citation.fragments.some(fragment => fragment.sources.some(source => !validRef(source)))) {
+        citation.sources.some(source => !validRef(source))) {
         fail('INVALID_INSIGHT_CITATION', '请重新生成这份报告。')
       }
       citationIds.add(citation.id)
     }
-    for (const paragraph of [...report.aboutYou, ...report.relationship]) {
-      if (paragraph.content.some(part => part.citationId && !citationIds.has(part.citationId))) {
+    for (const paragraph of [...report.aboutYou, ...report.relationship, ...(report.judgments ?? [])]) {
+      if (paragraph.content?.some(part => part.citationId !== undefined && !citationIds.has(part.citationId))) {
         fail('INVALID_INSIGHT_CITATION', '请重新生成这份报告。')
       }
     }
@@ -482,14 +490,14 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       if (row.state !== 'completed' || !saved) fail('REPORT_UNAVAILABLE', '生成完成后再查看文稿。')
       const report = readInsightReport(saved.data, row.conversation_id)
       let snapshot: StoredInsightSnapshot | undefined
-      if (createHash('sha256').update(saved.data).digest('hex') === saved.content_revision) {
+      if (usesLegacyReportExcerpts(row.methodology_snapshot, report) && createHash('sha256').update(saved.data).digest('hex') === saved.content_revision) {
         try {
           snapshot = insightSnapshot(row)
         } catch (error) {
           if (!(error instanceof BoundaryError && error.code === 'INSIGHT_SNAPSHOT_UNAVAILABLE')) throw error
         }
       }
-      populateReportExcerpts(reader, row.conversation_id, snapshot, report, row.processing_snapshot ? parse<ProcessingSettings>(row.processing_snapshot) : undefined)
+      populateReportExcerpts(reader, row.conversation_id, snapshot, report, snapshot && row.processing_snapshot ? parse<ProcessingSettings>(row.processing_snapshot) : undefined)
       return report
     },
     readInsightSources(input: { taskId: string; messageIds: readonly string[] }) {
@@ -508,11 +516,10 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       if (saved.content_revision !== createHash('sha256').update(saved.data).digest('hex')) return { status: 'expired' }
       const report = readInsightReport(saved.data, row.conversation_id)
       const citation = resolveReportCitation(report, String(row.conversation_id), input.citationId)
-      const fragment = citation?.fragments[input.fragmentIndex]
-      if (!citation || !fragment || !isInsightCitation({ ...citation, fragments: [fragment] })) return { status: 'unavailable' }
+      if (!isInsightCitation(citation)) return { status: 'unavailable' }
       let highlightIds: string[] | null
       try {
-        highlightIds = readInsightCitationIds(reader, row.conversation_id, insightSnapshot(row), fragment.sources)
+        highlightIds = readInsightCitationIds(reader, row.conversation_id, insightSnapshot(row), citation.sources)
       } catch (error) {
         if (error instanceof BoundaryError && error.code === 'INSIGHT_SNAPSHOT_UNAVAILABLE') return { status: 'expired' }
         throw error

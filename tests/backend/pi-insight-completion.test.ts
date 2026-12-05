@@ -2,10 +2,10 @@ import { expect, onTestFinished, test } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
 import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
-import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
+import { createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { journalFixture } from './journal-fixture'
@@ -16,24 +16,114 @@ import type { LogEvent } from '../../src/shared/log-emitter'
 
 const snapshot = { taskId: '7', scope: { kind: 'all' as const }, timezone: 'UTC', sourceStartTimeMs: null, sourceEndTimeMs: null,
   createdAtMs: 0, sources: [{ messageId: '11', revision: 'a'.repeat(64) }] }
-const options = { snapshot, conversationId: '2', thinkingLevel: undefined, prompts: defaultInsightPrompts, processing: defaultProcessing,
+const options = { snapshot, conversationId: '2', thinkingLevel: undefined, methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing,
   checkpoint: null, signal: new AbortController().signal, operation: aiOperation(undefined, 'insight', 'generate'),
   model: { id: 'm', model: 'local', label: '本机模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false, version: 1, contextWindow: 16000, maxTokens: 800 },
   read: async () => [{ id: '11', revision: 'a'.repeat(64), text: '周三一起约。', senderName: '我', isSelf: true, sentAtMs: 0, replyToMessageId: null }] }
-const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }], limitations: [], judgments: sampleJudgments() }
+const section = [{ content: [{ text: '商量周中的见面安排', citationId: 'c' }] }]
+const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['11'] }], judgments: sampleJudgments() }
 
-test('新版任务要求四维均给出置信度，缺一项时先补齐再保存', async () => {
+function frozenVersionSeven() {
+  const methodology = createMethodologySnapshot('insight')
+  methodology.hostAdapter = { ...methodology.hostAdapter, version: '7', instructions: '使用 citations:[{id,fragments:[{messageIds:[]}]}]。' }
+  methodology.fingerprint = methodologyFingerprint(methodology)
+  return methodology
+}
+
+test.each(['7', '8'])('第 %s 版任务按冻结格式处理旧引用，保存扁平来源', async version => {
+  const methodology = version === '7' ? frozenVersionSeven() : createMethodologySnapshot('insight')
+  const legacy = { ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }], judgments: legacySampleJudgments() }
+  const prompts: string[] = [], reports = []
+  const saved = await generatePiInsight({ ...options, methodology, editablePrompt: '',
+    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
+    save: async state => { if (state.report) reports.push(state.report) }, run: async input => {
+      prompts.push(input.prompt)
+      return { text: JSON.stringify(prompts.length === 1 ? legacy : draft), checkpoint: 'done', usage: {} }
+    } })
+  expect(prompts).toHaveLength(version === '7' ? 1 : 2)
+  if (version === '8') expect(prompts[1]).toContain('citations: [{id:"c1",messageIds:["11"]}]')
+  expect(reports).toEqual([saved])
+  expect(saved.citations).toEqual([{ id: 'c', conversationId: '2', sources: snapshot.sources }])
+})
+
+test.each([false, true])('无快照旧断点按原协议完成四维并保存（首次摘录错误=%s）', async badExcerpt => {
+  const prompts: string[] = [], reports = []
+  const saved = await generatePiInsight({ ...options, methodology: undefined, prompts: defaultInsightPrompts,
+    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
+    save: async state => { if (state.report) reports.push(state.report) }, run: async input => {
+      expect(input.checkpoint).toBe(prompts.length ? 'draft' : 'read')
+      expect(input.systemPrompt).toContain('从一条消息逐字摘取的短句')
+      expect(input.systemPrompt).toContain('[{"id":"c1","fragments":[{"messageIds":["原消息编号"]}]}]')
+      const instruction = input.systemPrompt.match(/在 judgments 中逐项分析[^\n]+?每个意思只写一次。/)![0]
+      if (prompts.length) {
+        expect(input.prompt).toContain(instruction)
+        expect(input.prompt).not.toMatch(/每个 excerpts.messageId 必须|judgments\[\].content/)
+      }
+      const quote = badExcerpt && !prompts.length ? '周一' : '周三一起约'
+      prompts.push(input.prompt)
+      const judgments = legacySampleJudgments({ JP: { direction: 'J', text: '你说「周三一起约」。', supportingIds: ['11'],
+        excerpts: [{ messageId: '11', text: quote }] } }).map(({ confidence, ...row }) => row)
+      return { text: JSON.stringify({ ...draft, judgments, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] }), checkpoint: 'draft', usage: {} }
+    } })
+  expect(prompts).toHaveLength(badExcerpt ? 2 : 1)
+  expect(reports).toEqual([saved])
+  expect(saved.judgments?.every(row => row.confidence === undefined)).toBe(true)
+  expect(saved.judgments?.at(-1)?.supportingSources).toEqual([{ ...snapshot.sources[0], excerpts: ['周三一起约'] }])
+})
+
+test('第 8 版连续两次提交旧分组时保留可读失败说明', async () => {
+  const prompts: string[] = []
+  const checkpoint: PiInsightCheckpoint = { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+    coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 }
+  await expect(generatePiInsight({ ...options, checkpoint, save: async state => { expect(state.report).toBeUndefined() },
+    run: async input => {
+      prompts.push(input.prompt)
+      return { text: JSON.stringify({ ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] }), checkpoint: 'draft', usage: {} }
+    } })).rejects.toMatchObject({ code: 'INVALID_INSIGHT_OUTPUT', businessDetail: '洞察结果有一处引用的消息清单格式有误。修正一次后仍未通过。' })
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('citations: [{id:"c1",messageIds:["11"]}]')
+})
+
+test.each(['混用旧字段', '缺少 content', '只引用对方发言'])('第 8 版维度%s时按内联场景格式纠正后保存', async problem => {
+  const other = { id: '12', revision: 'b'.repeat(64), isSelf: false, text: '好的。', senderName: '对方', sentAtMs: 1, replyToMessageId: null }
+  const sources = [...snapshot.sources, { messageId: other.id, revision: other.revision }]
+  const messages = [...await options.read(), other]
+  const prompts: string[] = []
+  const content = [{ text: '你提议在周中见面', citationId: 'meeting' }]
+  const saved = await generatePiInsight({ ...options, snapshot: { ...snapshot, sources }, methodology: createMethodologySnapshot('insight'), editablePrompt: '',
+    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+      coverage: { coveredMessageIds: ['11', '12'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
+    read: async ids => messages.filter(message => ids.includes(message.id)), save: async () => {}, run: async input => {
+      prompts.push(input.prompt)
+      const first = prompts.length === 1
+      const judgments = sampleJudgments({ JP: { direction: 'J', content, ...(first && problem === '混用旧字段' && { supportingIds: ['11'] }),
+        ...(first && problem === '缺少 content' && { content: undefined }) } })
+      const citations = [...draft.citations, { id: 'meeting', messageIds: [first && problem === '只引用对方发言' ? '12' : '11'] }]
+      return { text: JSON.stringify({ ...draft, citations, judgments }), checkpoint: 'draft', usage: {} }
+    } })
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('judgments[].content')
+  expect(prompts[1]).toContain('isSelf 为 true 的本人发言')
+  expect(prompts[1]).not.toMatch(/excerpts|supportingIds|counterexampleIds/)
+  expect(saved.judgments?.at(-1)).toMatchObject({ content, supportingSources: [sources[0]] })
+})
+
+test.each(['7', '8'])('第 %s 版任务要求四维均给出置信度，缺一项时先补齐再保存', async version => {
   const events: LogEvent[] = []
   const prompts: string[] = [], reports = []
-  const judgments = sampleJudgments({ SN: { confidence: undefined } })
-  const saved = await generatePiInsight({ ...options, log: row => events.push(row), methodology: createMethodologySnapshot('insight'), editablePrompt: '',
+  const methodology = version === '7' ? frozenVersionSeven() : options.methodology
+  const judgments = version === '7' ? legacySampleJudgments() : sampleJudgments()
+  const citations = version === '7' ? [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] : draft.citations
+  const saved = await generatePiInsight({ ...options, log: row => events.push(row), methodology,
     checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
       coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
     save: async state => { if (state.report) reports.push(state.report) },
     run: async input => {
       prompts.push(input.prompt)
-      return { text: JSON.stringify(prompts.length === 1 ? { ...draft, judgments } : draft), checkpoint: 'done', usage: {} }
+      const rows = prompts.length === 1 ? judgments.map(row => row.dimension === 'SN' ? { ...row, confidence: undefined } : row) : judgments
+      return { text: JSON.stringify({ ...draft, judgments: rows, citations }), checkpoint: 'done', usage: {} }
     } })
   expect(prompts).toHaveLength(2)
   expect(events.find(row => row.event === 'insight.validation.failed')).toMatchObject({ lvl: 'ERROR',
@@ -233,7 +323,7 @@ test('提前交稿和坏引用可在同一会话修正，重试保存沿用已�
   let saved: PiInsightCheckpoint | null = null
   const save = async (state: PiInsightCheckpoint) => { saved = structuredClone(state) }
   const requests: (string | null | undefined)[] = []
-  const badDraft = { ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['12'] }] }] }
+  const badDraft = { ...draft, citations: [{ id: 'c', messageIds: ['12'] }] }
   await expect(generatePiInsight({ ...options, save, run: async (input, io) => {
     requests.push(input.checkpoint)
     if (requests.length === 1) return { text: JSON.stringify(draft), checkpoint: 'first', usage: {} }
@@ -339,18 +429,22 @@ test('超长原文恢复从已确认的连续前缀之后取文', async () => {
   } })).rejects.toThrow('模拟服务离线')
 })
 
-test('依据与反例逐条匹配送阅原话，交叉引用的摘录须重新提交', async () => {
+test('第 7 版恢复时逐条匹配送阅原话，按旧纠错提示修正交叉引用的摘录', async () => {
   const other = { messageId: '12', revision: 'b'.repeat(64) }
   const scoped = { ...snapshot, sources: [...snapshot.sources, other] }
   const messages = [...await options.read(), { id: other.messageId, revision: other.revision, text: '到了再决定。', senderName: '对方', isSelf: false, sentAtMs: 1, replyToMessageId: null }]
   const checkpoint: PiInsightCheckpoint = { version: 'pi-insight-v1', taskId: '7', checkpoint: 'read', processing: defaultProcessing,
     requests: 1, stalled: 0, input: 60, output: 3, coverage: { coveredMessageIds: ['11', '12'], partial: {} } }
   let attempts = 0
-  const report = await generatePiInsight({ ...options, snapshot: scoped, checkpoint, save: async () => {},
-    read: async ids => messages.filter(message => ids.includes(message.id)), run: async () => {
+  const report = await generatePiInsight({ ...options, methodology: frozenVersionSeven(), editablePrompt: '', snapshot: scoped, checkpoint, save: async () => {},
+    read: async ids => messages.filter(message => ids.includes(message.id)), run: async input => {
       attempts++
+      if (attempts === 2) {
+        expect(input.prompt).toContain('每个 excerpts.messageId 必须出现在同一项 judgment 的 supportingIds 或 counterexampleIds 中')
+        expect(input.prompt).not.toContain('judgments[].content')
+      }
       const text = attempts === 1 ? '到了再决定' : '周三一起约'
-      const judgments = sampleJudgments({ JP: { direction: 'J', text: '你说「' + text + '」，其中「一起约」给了对方选择。对方说「到了再决定」。',
+      const judgments = legacySampleJudgments({ JP: { direction: 'J', text: '你说「' + text + '」，其中「一起约」给了对方选择。对方说「到了再决定」。',
         supportingIds: ['11'], counterexampleIds: ['12'], excerpts: [{ messageId: '11', text }, { messageId: '11', text: '一起约' }, { messageId: '12', text: '到了再决定' }] } })
       return { text: JSON.stringify({ ...draft, judgments }), checkpoint: 'draft', usage: {} }
     } })

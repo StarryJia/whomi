@@ -14,8 +14,8 @@ import type { ModelOption } from '../conversation-ai/model-selector'
 import './insights.css'
 
 type CitationTarget = {
-  taskId: string; citationId: string; phrase: string; conversationTitle: string; fragmentCount: number
-  initialFragmentIndex?: number; quote?: string; quoteMessageId?: string
+  taskId: string; citationId: string; phrase: string; conversationTitle: string
+  quote?: string; quoteMessageId?: string
 }
 export type RenderInsightSource = (target: CitationTarget & { onClose: () => void; returnFocus: RefObject<HTMLElement | null> }) => ReactNode
 
@@ -55,7 +55,7 @@ function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, 
     setEditing(false)
     requestAnimationFrame(() => edit.current?.focus({ preventScroll: true }))
   }
-  function openCitation(reference: InsightCitation | undefined, trigger: HTMLElement, initialFragmentIndex?: number, quote?: string, quoteMessageId?: string) {
+  function openCitation(reference: InsightCitation | undefined, trigger: HTMLElement, quote?: string, quoteMessageId?: string) {
     if (!reference) {
       setCitationErrorAttempt(attempt => attempt + 1)
       return
@@ -63,9 +63,9 @@ function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, 
     setCitationErrorAttempt(0)
     sourceTrigger.current = trigger
     setCitation({
-      taskId: task.id, citationId: reference.id, initialFragmentIndex, quote, quoteMessageId,
+      taskId: task.id, citationId: reference.id, quote, quoteMessageId,
       phrase: quote ?? trigger.getAttribute('aria-label') ?? trigger.textContent ?? '',
-      conversationTitle: task.conversationTitle ?? '会话', fragmentCount: reference.fragments.length,
+      conversationTitle: task.conversationTitle ?? '会话',
     })
   }
   return <section className="insight-reader">

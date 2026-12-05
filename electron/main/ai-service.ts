@@ -12,7 +12,8 @@ import { defaultPrompts } from '../../src/shared/system-prompts'
 import type { AnalysisContext, TurnContext } from '../data/ai/repository'
 import { fitDialogueInstructions } from './dialogue-instructions'
 import { legacyPrompts } from '../data/ai/legacy-prompts'
-import { supportsSegmentPlanning } from '../data/ai/methodology'
+import { supportsSegmentPlanning, usesLegacyInsightCitations } from '../data/ai/methodology'
+import { restoreStoredInsightReport } from '../data/ai/stored-insight-report'
 import { acceptedThinking, insightModelProtocol, reasoningCapabilities } from '../agent/reasoning-capabilities'
 import { createHash, randomUUID } from 'node:crypto'
 import type { AiEvent, AiMethods, AiModel, AiThread, AiTurn, AiUsage, AnalysisTask } from '../../src/shared/ai-contract'
@@ -369,6 +370,9 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       if (checkpoint && ![1, 'pi-insight-v1', 'segmented-insight-v1'].includes(checkpoint.version)) {
         throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
       }
+      if (checkpoint?.report && (checkpoint.version === 1 || !initial.methodology || usesLegacyInsightCitations(initial.methodology))) {
+        checkpoint.report = restoreStoredInsightReport(checkpoint.report)
+      }
       const processor = resumeProcessor ?? await analysisProcessor(id, initial.task.conversationId,
         checkpoint && checkpoint.version !== 1 ? checkpoint.processing : initial.processing)
       if (signal.aborted) return
@@ -562,6 +566,11 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         const processor = processing && createMessageProcessor(processing.settings, processing.members)
         const signature = processing ? hash(processing.settings) : undefined
         const profile = processor ? processor.data(context.profile) : context.profile
+        if (processor && profile?.judgments) {
+          for (const item of profile.judgments) {
+            if (item.content) item.text = item.content.map(part => part.text).join('')
+          }
+        }
         const dialogueDefault = context.methodology ? dialogueSystem : legacyPrompts.dialogue
         const prompt = JSON.stringify({ question: processor ? processor.text(context.turn.prompt) : context.turn.prompt, references: processor ? processor.messages(context.references, context.referenceBreaks) : context.references })
         // 默认提示词继续使用升级前的断点目录，自定义提示词单独隔离。

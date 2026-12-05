@@ -4,6 +4,9 @@ export type InsightDimensions = { EI: 'E' | 'I' | null; SN: 'S' | 'N' | null; TF
 export const dimensionKeys = ['EI', 'SN', 'TF', 'JP'] as const
 
 export const MAX_INSIGHT_MESSAGES = 50_000
+export const MAX_INSIGHT_SOURCE_REFS = 2_000
+// 历史存档的一处引用最多含 200 组来源。
+export const MAX_INSIGHT_CITATION_SOURCES = 200 * MAX_INSIGHT_SOURCE_REFS
 export const insightScopeTooLargeMessage = '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。'
 
 export type InsightScope =
@@ -22,9 +25,8 @@ export type InsightScopePreview = {
 
 export type InsightSourceRef = { messageId: string; revision: string }
 export type InsightJudgmentSource = InsightSourceRef & { excerpts?: string[] }
-export type InsightFragment = { sources: InsightSourceRef[] }
-export type InsightCitation = { id: string; conversationId: string; fragments: InsightFragment[] }
-export type InsightInline = { text: string; citationId?: string; quoteFragmentIndex?: number; quoteMessageId?: string }
+export type InsightCitation = { id: string; conversationId: string; sources: InsightSourceRef[] }
+export type InsightInline = { text: string; citationId?: string; quoteMessageId?: string }
 export type InsightParagraph = { heading?: string; content: InsightInline[] }
 export type InsightJudgmentConfidence = 'clear' | 'mild' | 'insufficient'
 
@@ -32,6 +34,7 @@ export type InsightJudgment = {
   [Dimension in keyof InsightDimensions]: { dimension: Dimension; direction: InsightDimensions[Dimension] }
 }[keyof InsightDimensions] & {
   confidence?: InsightJudgmentConfidence
+  content?: InsightInline[]
   text: string
   supportingSources: InsightJudgmentSource[]
   counterexampleSources: InsightJudgmentSource[]
@@ -51,27 +54,33 @@ export type InsightReport = {
   judgments?: InsightJudgment[]
 }
 
-export function judgmentCitation(report: InsightReport, conversationId: string, judgmentIndex: number, kind: 'supporting' | 'counterexample'): InsightCitation | undefined {
-  const judgment = report.judgments?.[judgmentIndex]
-  const sources = kind === 'supporting' ? judgment?.supportingSources : judgment?.counterexampleSources
-  if (!Array.isArray(sources) || !sources.length) return undefined
+function availableCitationId(report: InsightReport, base: string): string {
   // 旧报告的正文可使用任意引用名，包括没有对应原文的引用。
   const occupied = new Set(report.citations.map(citation => citation.id))
   for (const paragraph of [...report.aboutYou, ...report.relationship]) {
     for (const part of paragraph.content) if (part.citationId) occupied.add(part.citationId)
   }
-  const base = 'mbti.' + judgmentIndex + '.' + kind
   let id = base
   for (let suffix = 1; occupied.has(id); suffix++) id = base + '.' + suffix
-  return { id, conversationId, fragments: sources.map(({ messageId, revision }) => ({ sources: [{ messageId, revision }] })) }
+  return id
+}
+
+export function judgmentCitation(report: InsightReport, conversationId: string, judgmentIndex: number, kind: 'supporting' | 'counterexample', sourceIndex: number): InsightCitation | undefined {
+  const judgment = report.judgments?.[judgmentIndex]
+  const sources = kind === 'supporting' ? judgment?.supportingSources : judgment?.counterexampleSources
+  const source = sources?.[sourceIndex]
+  if (!source) return undefined
+  const id = availableCitationId(report, 'mbti.' + judgmentIndex + '.' + kind + '.' + sourceIndex)
+  return { id, conversationId, sources: [{ messageId: source.messageId, revision: source.revision }] }
 }
 
 export function resolveReportCitation(report: InsightReport, conversationId: string, id: string): InsightCitation | undefined {
   const citation = report.citations.find(item => item.id === id)
   if (citation) return citation
-  const match = /^mbti\.(\d+)\.(supporting|counterexample)(?:\.\d+)?$/.exec(id)
+  const match = /^mbti\.(0|[1-9]\d*)\.(supporting|counterexample)(?:\.(\d+)(?:\.\d+)?)?$/.exec(id)
   if (!match) return undefined
-  const derived = judgmentCitation(report, conversationId, Number(match[1]), match[2] === 'supporting' ? 'supporting' : 'counterexample')
+  const derived = judgmentCitation(report, conversationId, Number(match[1]), match[2] === 'supporting' ? 'supporting' : 'counterexample', Number(match[3] ?? 0))
+  if (match[3] === undefined && derived && availableCitationId(report, id) === id) return { ...derived, id }
   return derived?.id === id ? derived : undefined
 }
 
@@ -97,7 +106,7 @@ export type InsightSnapshot = {
   createdAtMs: number
 }
 
-export type InsightCitationInput = { taskId: string; citationId: string; fragmentIndex: number; messageId?: string }
+export type InsightCitationInput = { taskId: string; citationId: string; messageId?: string }
 export type InsightCitationWindow =
   | (Extract<SourceWindow, { status: 'available' }> & { highlightIds: string[] })
   | { status: 'expired' }

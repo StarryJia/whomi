@@ -69,7 +69,7 @@ export function parseInsightEvidenceCard(
       }
       if (supportingIds.some(id => counterexampleIds.includes(id))) invalidEvidence('disjointSources', path + '.counterexampleIds')
       const allowed = new Set([...supportingIds, ...counterexampleIds])
-      const excerpts = list(signal.excerpts, path + '.excerpts', excerpt)
+      const excerpts = signal.excerpts === undefined ? [] : list(signal.excerpts, path + '.excerpts', excerpt)
       if (excerpts.some(quote => !allowed.has(quote.messageId))) invalidEvidence('excerptSource', path + '.excerpts')
       return { dimension, observation: string(signal.observation, path + '.observation'),
         directionHint: directionHint as InsightEvidenceCard['selfSignals'][number]['directionHint'],
