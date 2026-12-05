@@ -17,17 +17,27 @@ async function installedDatabase(profile) {
 function selectedModel(databasePath) {
   const database = new Database(databasePath, { readonly: true, fileMustExist: true })
   try {
+    const validRow = row => {
+      const model = row && JSON.parse(row.model)
+      if (!model?.enabled || model.planAccount || !row.encryptedKey || model.baseUrl !== row.baseUrl ||
+          (model.protocol ?? 'openai-completions') !== (row.protocol ?? 'openai-completions')) {
+        return null
+      }
+      return { model, providerName: row.providerName, encryptedKey: row.encryptedKey }
+    }
     const row = database.prepare(`SELECT a.data model, json_extract(p.data,'$.name') providerName,
       json_extract(p.data,'$.baseUrl') baseUrl, json_extract(p.data,'$.protocol') protocol, a.encrypted_key encryptedKey
       FROM app_settings s JOIN ai_models a ON a.id=json_extract(s.data,'$.analysis')
       JOIN settings_models m ON m.model_id=a.id JOIN settings_providers p ON p.id=m.provider_id
       WHERE s.key='selectedModels' AND m.enabled=1 AND json_extract(p.data,'$.enabled')=1`).get()
-    const model = row && JSON.parse(row.model)
-    if (!model?.enabled || model.planAccount || !row.encryptedKey || model.baseUrl !== row.baseUrl ||
-        (model.protocol ?? 'openai-completions') !== (row.protocol ?? 'openai-completions')) {
-      return null
-    }
-    return { model, providerName: row.providerName, encryptedKey: row.encryptedKey }
+    const explicit = validRow(row)
+    if (explicit) return explicit
+    // 干净环境只配置了唯一一个已启用带密钥模型时，免去重复点击默认下拉。
+    const candidates = database.prepare(`SELECT a.data model, json_extract(p.data,'$.name') providerName,
+      json_extract(p.data,'$.baseUrl') baseUrl, json_extract(p.data,'$.protocol') protocol, a.encrypted_key encryptedKey
+      FROM ai_models a JOIN settings_models m ON m.model_id=a.id JOIN settings_providers p ON p.id=m.provider_id
+      WHERE m.enabled=1 AND json_extract(p.data,'$.enabled')=1`).all().map(validRow).filter(Boolean)
+    return candidates.length === 1 ? candidates[0] : null
   } finally { database.close() }
 }
 
