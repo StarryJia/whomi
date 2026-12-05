@@ -91,19 +91,17 @@ const missingEvidence = {
   JP: '聊天没有说明计划变化时你怎样调整安排。',
 }
 
-export function sampleJudgments(observations = {}) {
-  return Object.entries(missingEvidence).map(([dimension, text]) => ({
-    dimension, direction: null, confidence: observations[dimension]?.direction ? 'mild' : 'insufficient',
-    content: [{ text }], ...observations[dimension],
-  }))
-}
-
-export function legacySampleJudgments(observations = {}) {
-  return Object.entries(missingEvidence).map(([dimension, text]) => ({
-    dimension, text, direction: null, supportingIds: [], counterexampleIds: [],
-    confidence: observations[dimension]?.direction ? 'mild' : 'insufficient',
-    alternativeExplanations: [], limitations: [], ...observations[dimension],
-  }))
+export function markdownInsightDraft({ dimensions = {}, observations = {},
+  personal = '缺少本人在具体场景中的选择。', relationship = '现有材料不足以判断双方的互动方式。', riskNotice } = {}) {
+  const headings = { EI: '精力来源', SN: '理解信息', TF: '做决定', JP: '安排方式' }
+  const axes = Object.keys(headings)
+  const metadata = ['---', ...axes.map(axis => axis + ': ' + (dimensions[axis] ?? 'null / insufficient')), '---'].join('\n')
+  return [
+    metadata, ...(riskNotice ? ['> 风险提示：' + riskNotice] : []),
+    '## 关于你', '### MBTI 人格倾向',
+    ...axes.flatMap(axis => ['#### ' + axis + ' · ' + headings[axis], observations[axis] ?? missingEvidence[axis]]),
+    '### 个人观察', personal, '## 你们的相处', relationship,
+  ].join('\n\n')
 }
 
 export function meetingChat(count, scene = imaginedQuote) {
@@ -126,19 +124,15 @@ export function meetingChat(count, scene = imaginedQuote) {
 }
 
 function reportDraft(firstId, lateId, detailId, imaginedId) {
-  return {
-    aboutYou: [{ content: [{ text: meetingScenes.early, citationId: 'early' }, { text: '，筹备分工已经影响了你参加聚会的感受。' }] }],
-    relationship: [{ content: [{ text: '你说起这次聚会时，' }, { text: meetingScenes.later, citationId: 'later' },
-      { text: '。你们说的是两次聚会，先把时间说清，才有了商量下次分工的基础。' }] }],
-    citations: [{ id: 'early', messageIds: [firstId] }, { id: 'later', messageIds: [lateId] },
-      { id: 'details', messageIds: [detailId] }, { id: 'gathering', messageIds: [imaginedId] }],
-    judgments: sampleJudgments({
-      EI: { direction: 'E', content: [{ text: '你' }, { text: meetingScenes.energy, citationId: 'gathering' },
-        { text: '，但' }, { text: '承担筹备工作时感到疲惫', citationId: 'early' }, { text: '。你享受交流，操办活动却会消耗精力。' }] },
-      SN: { direction: 'S', content: [{ text: '你' }, { text: meetingScenes.details, citationId: 'details' },
-        { text: '。提到场地时，你也会' }, { text: meetingScenes.imagined, citationId: 'gathering' }, { text: '。' }] },
-    }),
-  }
+  return markdownInsightDraft({
+    dimensions: { EI: 'E / mild', SN: 'S / mild' },
+    observations: {
+      EI: `你[${meetingScenes.energy}](cite:${imaginedId})，但[承担筹备工作时感到疲惫](cite:${firstId})。你享受交流，操办活动却会消耗精力。`,
+      SN: `你[${meetingScenes.details}](cite:${detailId})。提到场地时，你也会[${meetingScenes.imagined}](cite:${imaginedId})。`,
+    },
+    personal: `[${meetingScenes.early}](cite:${firstId})，筹备分工已经影响了你参加聚会的感受。`,
+    relationship: `你说起这次聚会时，[${meetingScenes.later}](cite:${lateId})。你们说的是两次聚会，先把时间说清，才有了商量下次分工的基础。`,
+  })
 }
 
 export async function meetingModel({ count, observe, holdPage, profileDirectory, overloadOnPage = 0, scene = imaginedQuote }) {
@@ -244,7 +238,7 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       const report = reportDraft(state.earlyId, state.lateId, state.detailId, state.imaginedId)
       state.report ??= report
       observe({ ...trace, action: 'report', usage, confirmed: state.confirmed.size })
-      completeModel(response, { text: JSON.stringify(report), usage })
+      completeModel(response, { text: report, usage })
       function read(read, action, note) {
         observe({ ...trace, action, read, usage, confirmed: state.confirmed.size })
         completeModel(response, { read, note, usage })

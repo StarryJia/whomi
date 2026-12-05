@@ -4,7 +4,7 @@ import { createServer } from 'node:http'
 import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { completeModel, readTurns, sampleJudgments } from './fixtures/pi-insight-model.mjs'
+import { completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-insight-model.mjs'
 
 test('real Pi process persists analysis reports and dialogue through the isolated desktop bridge', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-'))
@@ -21,10 +21,9 @@ test('real Pi process persists analysis reports and dialogue through the isolate
       }
       const source = readTurns(input).at(-1)?.result?.messages[0]
       if (!source) return completeModel(response, { read: {} })
-      completeModel(response, { text: JSON.stringify({
-        aboutYou: [{ content: [{ text: '你约定了时间。', citationId: 'time' }] }],
-        relationship: [{ content: [{ text: '你们商量了见面的时间。', citationId: 'time' }] }],
-        citations: [{ id: 'time', messageIds: [source.id] }], judgments: sampleJudgments(),
+      completeModel(response, { text: markdownInsightDraft({
+        personal: `[你约定了时间。](cite:${source.id})`,
+        relationship: `[你们商量了见面的时间。](cite:${source.id})`,
       }) })
     })
   })
@@ -73,7 +72,11 @@ test('real Pi process persists analysis reports and dialogue through the isolate
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 30000 }).toMatchObject({ state: 'completed', analyzedMessages: 1, usage: { inputTokens: 40, outputTokens: 20 } })
     expect(readTurns(requests[1].input)).toMatchObject([{ result: { status: 'ok', nextCursor: null,
       messages: [{ id: '1', speaker: '我', time: null, text: '明晚九点我听你讲' }] } }])
-    expect(await page.evaluate(id => window.whomi.ai.getReport(id), task.id)).toMatchObject({ format: 'conversation-insights-v1', relationship: [{ content: [{ text: '你们商量了见面的时间。' }] }] })
+    const report = await page.evaluate(id => window.whomi.ai.getReport(id), task.id)
+    expect(report).toMatchObject({ format: 'conversation-insights-markdown-v1', markdown: expect.stringContaining('你们商量了见面的时间。') })
+    expect(report.citations).toEqual(['c1', 'c2'].map(id => ({
+      id, conversationId: task.conversationId, sources: [{ messageId: '1', revision: expect.stringMatching(/^[0-9a-f]{64}$/) }],
+    })))
     const thread = await page.evaluate(() => window.whomi.ai.openThread('1'))
     await page.getByRole('button', { name: '选择消息', exact: true }).click()
     const reference = page.getByRole('option', { name: '本人：明晚九点我听你讲' })
@@ -161,7 +164,7 @@ test('real Pi process persists analysis reports and dialogue through the isolate
     const restarted = await application.firstWindow()
     expect((await restarted.evaluate(id => window.whomi.ai.getThread(id), thread.id)).turns).toHaveLength(1)
     expect(await restarted.evaluate(() => window.whomi.ai.listThreads('1'))).toHaveLength(2)
-    expect(await restarted.evaluate(id => window.whomi.ai.getReport(id), task.id)).toMatchObject({ format: 'conversation-insights-v1', relationship: [{ content: [{ text: '你们商量了见面的时间。' }] }] })
+    expect(await restarted.evaluate(id => window.whomi.ai.getReport(id), task.id)).toEqual(report)
   } finally {
     await application?.close()
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve))

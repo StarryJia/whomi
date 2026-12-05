@@ -1,5 +1,5 @@
-import { readFile, readdir, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { access, readFile, readdir, writeFile } from 'node:fs/promises'
+import { dirname, isAbsolute, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import Database from 'better-sqlite3'
 import { createServer } from 'vite'
@@ -10,7 +10,7 @@ async function installedDatabase(profile) {
   let pointer
   try { pointer = JSON.parse(await readFile(join(profile, 'storage-location.json'), 'utf8')) }
   catch (error) { if (error.code !== 'ENOENT') throw error }
-  if (pointer && (pointer.version !== 1 || typeof pointer.path !== 'string')) throw new Error('安装版资料库位置无效。')
+  if (pointer && (pointer.version !== 1 || typeof pointer.path !== 'string' || !isAbsolute(pointer.path))) throw new Error('请检查 Whomi 设置中的资料库位置。')
   return join(pointer?.path ?? profile, 'whomi.db')
 }
 
@@ -25,14 +25,24 @@ function selectedModel(databasePath) {
     const model = row && JSON.parse(row.model)
     if (!model?.enabled || model.planAccount || !row.encryptedKey || model.baseUrl !== row.baseUrl ||
         (model.protocol ?? 'openai-completions') !== (row.protocol ?? 'openai-completions')) {
-      throw new Error('请在安装版设置中选择已启用且已配置密钥的默认洞察模型。')
+      return null
     }
     return { model, providerName: row.providerName, encryptedKey: row.encryptedKey }
   } finally { database.close() }
 }
 
+async function wrappedProfileKey(profile) {
+  try {
+    const state = JSON.parse(await readFile(join(profile, 'Local State'), 'utf8'))
+    const key = state.os_crypt?.encrypted_key
+    if (typeof key === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(key)) return key
+  } catch { /* 封装密钥缺失或损坏时可继续探测另一个资料目录。 */ }
+  throw Object.assign(new Error('请在保存该模型密钥的 Windows 用户账户下运行，并检查资料目录中的 Local State。'),
+    { code: 'PROFILE_ENCRYPTION_UNAVAILABLE' })
+}
+
 /** Prepare a new isolated desktop profile using only the installed analysis model. */
-export async function prepareRealInsightProfile(profileDirectory) {
+export async function prepareRealInsightProfile(profileDirectory, profiles = [join(process.env.APPDATA ?? '', 'whomi')]) {
   if (process.platform !== 'win32' || !process.env.APPDATA) throw new Error('请使用安装了 Whomi 的 Windows 用户账户。')
   const modules = await createServer({ root: project, configFile: false, logLevel: 'silent', appType: 'custom',
     server: { middlewareMode: true, watch: null, hmr: false }, optimizeDeps: { noDiscovery: true } })
@@ -40,12 +50,24 @@ export async function prepareRealInsightProfile(profileDirectory) {
     const { validateRuntimeTestDirectory } = await modules.ssrLoadModule('/electron/runtime-test-directory.ts')
     const scratch = validateRuntimeTestDirectory(profileDirectory)
     if ((await readdir(scratch)).some(name => name !== 'probe.cjs')) throw new Error('请为本次试验建立空的桌面测试目录。')
-    const installed = join(process.env.APPDATA, 'whomi')
-    const { model, providerName, encryptedKey } = selectedModel(await installedDatabase(installed))
-    // 与既有 Windows 试验共用系统封装密钥，明文密钥只由桌面应用在发起请求时解密。
-    const state = JSON.parse(await readFile(join(installed, 'Local State'), 'utf8'))
-    const wrappedKey = state.os_crypt?.encrypted_key
-    if (typeof wrappedKey !== 'string' || !/^[A-Za-z0-9+/]+={0,2}$/.test(wrappedKey)) throw new Error('无法取得 Windows 应用加密设置。')
+    let selection, profileError
+    for (const candidate of profiles) {
+      try {
+        const path = await installedDatabase(candidate)
+        await access(path)
+        const selected = selectedModel(path)
+        if (selected) {
+          selection = { ...selected, wrappedKey: await wrappedProfileKey(candidate) }
+          break
+        }
+      } catch (error) {
+        if (error.code === 'ENOENT' || (error.code === 'SQLITE_ERROR' && /no such table/.test(error.message))) continue
+        profileError ??= error.code === 'PROFILE_ENCRYPTION_UNAVAILABLE' ? error
+          : Object.assign(new Error('请检查 Whomi 资料目录和 storage-location.json，并确认资料库可读取。'), { code: 'PROFILE_READ_FAILED' })
+      }
+    }
+    if (!selection) throw profileError ?? Object.assign(new Error('请在 Whomi 设置中启用带密钥的服务商和模型，并选为默认分析模型。'), { code: 'NO_DEFAULT_ANALYSIS_MODEL' })
+    const { model, providerName, encryptedKey, wrappedKey } = selection
     const [{ openStore }, { createSettingsRepository }] = await Promise.all([
       modules.ssrLoadModule('/electron/data/db/open.ts'), modules.ssrLoadModule('/electron/data/settings/repository.ts'),
     ])
