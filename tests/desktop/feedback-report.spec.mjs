@@ -15,14 +15,20 @@ for (const longName of [false, true]) test(`insight report with a ${longName ? '
     relationship: ending,
   }), fixtureInsightReport({ personal: '示例正文。' })]
   await writeFile(join(directory, 'probe.cjs'), `module.exports = writer => async method => {
-    if (method !== 'probe.feedbackReports') throw Error('Unsupported synthetic report probe')
-    writer.prepare("INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,?,'direct',0)").run(${JSON.stringify(conversationName)})
-    writer.exec(\`INSERT INTO source_conversations(id,conversation_id,platform,namespace) VALUES(1,1,'example','report');
-      INSERT INTO memberships(id,conversation_id,source_conversation_id,source_key,display_name) VALUES(1,1,1,'self','合成本人');
-      INSERT INTO self_confirmations(conversation_id,member_id,status,source) VALUES(1,1,'confirmed','user');
-      INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal)
-        VALUES(1,1,1,'member','合成本人','text','我们周五在新地点见。',0);\`)
-    return true
+    if (method === 'probe.feedbackReports') {
+      writer.prepare("INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'虚构报告会话','direct',0)").run()
+      writer.exec(\`INSERT INTO source_conversations(id,conversation_id,platform,namespace) VALUES(1,1,'example','report');
+        INSERT INTO memberships(id,conversation_id,source_conversation_id,source_key,display_name) VALUES(1,1,1,'self','合成本人');
+        INSERT INTO self_confirmations(conversation_id,member_id,status,source) VALUES(1,1,'confirmed','user');
+        INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal)
+          VALUES(1,1,1,'member','合成本人','text','我们周五在新地点见。',0);\`)
+      return true
+    }
+    if (method === 'probe.setLongConversationName') {
+      writer.prepare('UPDATE conversations SET title=? WHERE id=1').run(${JSON.stringify(conversationName)})
+      return true
+    }
+    throw Error('Unsupported synthetic report probe')
   }`)
   let app, page
   const widths = []
@@ -47,6 +53,10 @@ for (const longName of [false, true]) test(`insight report with a ${longName ? '
         await storage('completeAnalysis', id, report)
       }, { token: preparation.token, requestId: 'feedback-report-' + index, report })
     }
+    if (longName) await app.evaluate(() => globalThis.__whomiRuntimeProbe.request('probe.setLongConversationName', null))
+    await page.reload()
+    await expect(page.locator('.hello-cover')).toBeAttached({ timeout: 15_000 })
+    await expect(page.locator('.startup-intro')).toHaveCount(0)
     const workArea = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const resize = async width => {
       await app.evaluate(({ BrowserWindow }, [width, workArea]) => {

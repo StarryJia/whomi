@@ -27,6 +27,38 @@ test('报告引用的系统消息按系统通知展示，保留高亮和原文',
   expect(notice.closest('li')?.querySelector('.conversation-avatar,.message-meta,.message-text')).toBeNull()
   expect(screen.queryByText('旧导出昵称')).not.toBeInTheDocument()
 })
+test('超高引用消息按顶部对齐滚动，普通高度消息保持居中滚动', async () => {
+  const scrollIntoView = vi.fn()
+  const originalScroll = HTMLElement.prototype.scrollIntoView
+  const protoClientHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'clientHeight')
+  HTMLElement.prototype.scrollIntoView = scrollIntoView
+  Object.defineProperty(HTMLElement.prototype, 'clientHeight', { get() { return this.classList.contains('insight-source-scroll') ? 400 : 0 }, configurable: true })
+  const rectSpy = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect')
+  try {
+    rectSpy.mockImplementation(function (this: HTMLElement) {
+      const height = this.getAttribute('data-citation') === 'true' ? 900 : 40
+      return { x: 0, y: 0, top: 0, left: 0, right: 300, bottom: height, width: 300, height, toJSON: () => ({}) }
+    })
+    const first = render(<InsightSourceDialog {...props(vi.fn(async () => source(['10'], ['10'])))} />)
+    await screen.findByText('原文10')
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
+    first.unmount()
+
+    rectSpy.mockImplementation(function (this: HTMLElement) {
+      const height = this.getAttribute('data-citation') === 'true' ? 120 : 40
+      return { x: 0, y: 0, top: 0, left: 0, right: 300, bottom: height, width: 300, height, toJSON: () => ({}) }
+    })
+    const second = render(<InsightSourceDialog {...props(vi.fn(async () => source(['10'], ['10'])))} />)
+    await screen.findByText('原文10')
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'center', behavior: 'instant' })
+    second.unmount()
+  } finally {
+    rectSpy.mockRestore()
+    if (protoClientHeight) Object.defineProperty(HTMLElement.prototype, 'clientHeight', protoClientHeight)
+    else delete (HTMLElement.prototype as { clientHeight?: number }).clientHeight
+    HTMLElement.prototype.scrollIntoView = originalScroll
+  }
+})
 function props(readCitation = vi.fn(async () => source())) {
   return { taskId: '7', citationId: 'c1', phrase: '那次准备', conversationTitle: '小林', onClose: vi.fn(), returnFocus: createRef<HTMLButtonElement>(),
     readCitation, client: { locateSource: vi.fn(), readMessages: vi.fn(async (input: { limit?: number }): Promise<MessagePage> => {

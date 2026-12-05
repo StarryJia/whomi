@@ -94,10 +94,13 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
   }, [locateCitation])
 
   function returnToCitation() {
-    const element = scroll.current && citationElements(scroll.current)[0]
-    element?.scrollIntoView({ block: 'center', behavior: 'instant' })
+    const viewport = scroll.current
+    const element = viewport && citationElements(viewport)[0]
+    if (!viewport || !element) return false
+    const block = element.getBoundingClientRect().height > viewport.clientHeight ? 'start' : 'center'
+    element.scrollIntoView({ block, behavior: 'instant' })
     setAway(false)
-    return !!element
+    return true
   }
 
   useLayoutEffect(() => {

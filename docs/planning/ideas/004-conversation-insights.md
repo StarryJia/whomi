@@ -38,9 +38,14 @@
 
 2026-12-05 完成第 61 号拉取请求审查问题修复与回归验证，覆盖外发画像跨片段脱敏（完整、精简与仅正文载荷）、无方法快照旧断点恢复成稿、单处历史大引用 2,001 与 10,000 条读写及 400,000 条契约边界、第 8 版正文场景短语全量高亮与损坏快照降级阅读、第 7 版补引文案、校验诊断映射和平铺引用自纠提示，以及弹窗上下文加载无障碍隐藏状态。类型检查、36 项质量测试、网页与桌面构建均一次通过；并行首轮中前端 5 项无关交互用例与后端 1 项导入内存用例超时，顺序复跑后前端（限制两个工作进程）65 文件 733 项、后端 80 文件 1,416 项全部通过。桌面测试脚本通过语法检查，因当前未在正常用户桌面环境执行 Electron 与 Playwright，实机高亮、弹窗视口位移与真实模型写作效果仍待复核。
 
-2026-12-05，工单 #60 已在实现分支接入 Markdown 报告生成、只读渲染、按需读取和独立文件导出。本次更新桌面测试与模拟模型夹具，替换旧版质量比较脚本。类型检查、后端 78 个文件 1,258 项测试、前端 67 个文件 830 项测试、网页与桌面构建均通过。离线验证覆盖 7 条短聊天、120 条长聊天及三张阶段证据卡、3 条纯对方发言，以及截断组。三个固定截断点全部被拒绝，误接收与总览贡献均为零。[格式验证入口](../../../scripts/verify-markdown-insight-format.mjs) · [自动化回归](../../../tests/backend/markdown-insight-format.test.ts)
+2026-12-05，工单 #60 已在实现分支接入 Markdown 报告生成、只读渲染、按需读取和独立文件导出。本次更新桌面测试与模拟模型夹具，替换旧版质量比较脚本。离线验证覆盖 7 条短聊天、120 条长聊天及三张阶段证据卡、3 条纯对方发言，以及截断组。三个固定截断点全部被拒绝，误接收与总览贡献均为零。[格式验证入口](../../../scripts/verify-markdown-insight-format.mjs) · [自动化回归](../../../tests/backend/markdown-insight-format.test.ts)
 
-本次改动的 14 个 JavaScript 文件通过语法检查。真实 Electron 桌面的 Playwright 阅读与导出流程、四组全合成小规模真实模型格式验证均待执行、待维护者复核。本次真实模型请求数为零。[桌面导出用例](../../../tests/desktop/insight-markdown-export.spec.mjs)
+同日在 Windows 正常用户桌面环境执行 9 组共 29 项 Electron 与 Playwright 实机用例（启用 `DEBUG=pw:browser*`，完整日志与产物按轮独立保存在本机 Git 忽略的 `artifacts/issue-35/` 目录）：
+
+- 首轮运行在应用启动阶段失败（日志保留在 `2026-12-05T15-37-27-701Z`，中止前退出码为空）。根因已查明：主进程构建通过 `externalizeDepsPlugin()` 外置纯 ECMAScript 模块（ESM）依赖 `remark-parse`、`remark-gfm`、`remark-stringify`，导致打包后的 CommonJS（CJS）产物经 `__toESM(require(...), 1)` 二次包装默认导出并触发 `unified` 空预设错误。在 [electron.vite.config.ts](../../../electron.vite.config.ts) 将 `unified`、`remark-parse`、`remark-gfm`、`remark-stringify` 移出主进程外置列表并重新构建后，该启动异常消除。
+- 次轮独立运行新增的 [桌面导出用例](../../../tests/desktop/insight-markdown-export.spec.mjs)（`2026-12-05T15-49-24-238Z`）1 项通过，核查 960×640、480×760 截图、外链图片零请求、原话弹窗与导出失败保护。同轮运行其余 7 组共 25 项用例（`2026-12-05T15-49-52-766Z`）22 项通过、3 项失败，全部根因已查明：一是 `InsightSourceDialog` 对高度超过弹窗视口的引用消息仍用居中滚动导致顶部时间戳滚出视口，已改为超高消息顶部对齐并补充组件单测；二是 `feedback-report.spec.mjs` 构造两份报告与页面首次 `listAnalyses` 存在竞态且 2,006 字符会话名超过 `prepareAnalysis` 的 2,000 字符上限，已改为先完成写入再更新长标题并刷新页面。
+- 修复并复跑后，`feedback-report.spec.mjs` 与 `insight-ui.spec.mjs` 15 项全通过（`2026-12-05T15-59-15-385Z`），`pi-insights.spec.mjs` 3 项（含 4,600 条长聊天分段与双次过载恢复）全通过（`2026-12-05T16-04-14-502Z`）。连同此前通过的 `insight-markdown-export`、`ai`、`application-logs`（含第 18 与第 20 版数据库拒绝启动及预算超限源映射日志）、`conversation-insights`、`insight-model-resume`、`insight-reading-continuation`，9 组共 29 项实机桌面用例全部通过。
+- 最终离线全量门禁复跑结果：类型检查、后端 78 个文件 1,258 项测试、前端 67 个文件 831 项测试、格式验证 `--dry-run`、网页与桌面构建均通过。四组全合成小规模真实模型格式验证（不设金额上限、总请求上限 30 次）待维护者在已清空的本地干净环境手动填写并选定默认分析模型后执行，本次真实模型请求数为零。
 
 ## 尚未完成的验收
 
