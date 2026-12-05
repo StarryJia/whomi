@@ -1,6 +1,3 @@
-import { createInsightCheckpoint } from '../../electron/main/insight-checkpoint'
-import { defaultInsightRunLimits } from '../../electron/main/insight-policy'
-import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -12,14 +9,14 @@ import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
 import { purgeConversation } from '../../electron/data/db/purge'
 import { temporaryStore } from './helpers'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { modelInsightMarkdown } from './insight-report-fixture'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { createAiService, type AiServiceOptions, type RuntimeInput, type RuntimeRunner } from '../../electron/main/ai-service'
 import { journalFixture } from './journal-fixture'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import { attachFailure, captureFailure } from '../../src/shared/log-emitter'
 import type { AnalysisTask } from '../../src/shared/ai-contract'
 import { defaultProcessing } from '../../src/shared/settings-contract'
-import { legacyPrompts } from '../../electron/data/ai/legacy-prompts'
 import type { LogSink, LogEvent } from '../../src/shared/log-emitter'
 
 async function queueFixture(beforeSave?: (id: string, state: AnalysisTask['state']) => Promise<void>) {
@@ -66,8 +63,8 @@ async function queueFixture(beforeSave?: (id: string, state: AnalysisTask['state
       await insight.record({ type: 'requestStart', requestId: 'write', kind: 'inference' })
       requests.push(entry.modelId + ':write')
       await insight.record({ type: 'request', requestId: 'write', kind: 'inference', success: true, spans: [], checkpoint: 'write', usage: {} })
-      const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
-      return { text: JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'walk', messageIds: [entry.conversationId] }], judgments: sampleJudgments() }), usage: {}, checkpoint: 'write' }
+      const scene = '[周末一起散步](cite:' + entry.conversationId + ')。'
+      return { text: modelInsightMarkdown({ personal: scene, relationship: scene }), usage: {}, checkpoint: 'write' }
     } },
   })
   onTestFinished(() => service.close())
@@ -231,7 +228,10 @@ function fixture(run?: RuntimeRunner['run'], sink?: LogSink,
   const snapshot = { taskId: '1', scope: { kind: 'all' }, timezone: 'Asia/Shanghai', createdAtMs: 1000, sourceStartTimeMs: 1000, sourceEndTimeMs: 1000, sources: [{ messageId: message.id, revision: message.revision }] }
   task.createdAtMs = snapshot.createdAtMs
   const saved: any[] = [], usage: any[] = [], requests: RuntimeInput[] = []
-  let checkpoint = JSON.stringify(createInsightCheckpoint(task.id, model, { ...defaultInsightPrompts, reading: '自定义阅读' }, defaultInsightRunLimits))
+  let checkpoint: string | null = null
+  const methodology = createMethodologySnapshot('insight')
+  const scene = '[约定联系方式](cite:' + message.id + ')。'
+  const markdown = modelInsightMarkdown({ personal: scene, relationship: scene })
   let completed = 0
   const storage = async (method: string, args: any[]) => {
     if (method === 'confirmAnalysis' || method === 'getAnalysis') return { ...task }
@@ -239,7 +239,7 @@ function fixture(run?: RuntimeRunner['run'], sink?: LogSink,
     if (method === 'resumeAnalysis') { task.state = 'queued'; return { ...task } }
     if (method === 'recover') { if (task.state === 'running') task.state = 'interrupted'; return }
     if (method === 'modelSecret') return { model, encryptedKey: 'encrypted' }
-    if (method === 'analysisContext') return { task, model, snapshot, checkpoint, systemPrompts: { ...legacyPrompts, insightReading: '自定义阅读' } }
+    if (method === 'analysisContext') return { task, model, snapshot, checkpoint, methodology, systemPrompts: { insight: '自定义阅读' } }
     if (method === 'readInsightSources') { expect(args[0]).toEqual({ taskId: '1', messageIds: [message.id] }); return [message] }
     if (method === 'saveAnalysis') {
       if (logging?.failFinalWrite && args[1].state === 'failed') throw Object.assign(new Error('Failed to persist state'), { code: 'SQLITE_FULL' })
@@ -256,54 +256,55 @@ function fixture(run?: RuntimeRunner['run'], sink?: LogSink,
     }
     if (method === 'saveInsightCheckpoint') {
       if (task.state === 'stopped') return { ...task }
+      if (args[4]) usage.push(args[4])
       checkpoint = args[1]; saved.push(JSON.parse(checkpoint!)); task.analyzedMessages = args[2].length; task.elapsedMs = args[3]; return { ...task }
     }
     if (method === 'completeAnalysis' && logging?.incompleteCompletion) return { ...task }
-    if (method === 'completeAnalysis') { completed++; task.state = 'completed'; task.report = args[1]; return { ...task } }
+    if (method === 'completeAnalysis') { completed++; task.state = 'completed'; task.reportSummary = { dimensions: args[1].dimensions, format: args[1].format }; return { ...task } }
     throw new Error(method)
   }
   const createService = (diagnostics?: AiServiceOptions['diagnostics'], claimProcessing?: AiServiceOptions['claimProcessing']) => createAiService({ storage, diagnostics, log: logging?.log ?? sink, claimProcessing, processing: async () => ({ settings: defaultProcessing, members: [{ id: '2', displayName: '示例甲' }] }),
     secrets: { encrypt: x => x, decrypt: () => 'credential' }, runtime: { run: async (input, options) => {
       requests.push(input)
-      if (run) return run(input, options)
-      const payload = JSON.parse(input.prompt)
-      return { text: JSON.stringify(payload.stage === 'reading' ? { observations: [], openThreads: [], candidates: [] }
-        : { aboutYou: [], relationship: [], citations: [], judgments: [], limitations: ['材料有限。'] }), usage: { inputTokens: 200, outputTokens: 30 }, checkpoint: '' }
+      const io = options.insight!
+      const requestId = 'read-' + requests.length
+      await io.record({ type: 'requestStart', requestId, kind: 'inference' })
+      const page = await io.read({}, 4000)
+      try {
+        const result = run ? await run(input, options) : { text: markdown, usage: { inputTokens: 200, outputTokens: 30 }, checkpoint: 'leaf' }
+        await io.record({ type: 'request', requestId, kind: 'inference', success: true, spans: page.spans, usage: result.usage, checkpoint: result.checkpoint })
+        return result
+      } catch (error) {
+        await io.record({ type: 'request', requestId, kind: 'inference', success: false, spans: [], usage: {} })
+        throw error
+      }
     } } })
   return { service: createService(diagnostics), createService, model, task, requests, saved, usage, message, completed: () => completed }
 }
 
-test('legacy checkpoints resume with frozen sources, protected text and saved prompts through completion', async () => {
+test('完成后列表仅传输摘要，保留阅读覆盖、冻结的提示词和请求回执', async () => {
   const f = fixture()
   await f.service.confirmAnalysis({ token: 't', requestId: 'r' })
   await f.service.idle()
   expect(f.task.state).toBe('completed')
-  expect(f.task.report).toMatchObject({ format: 'conversation-insights-v1' })
-  expect(f.requests.map(x => JSON.parse(x.prompt).stage)).toEqual(['reading', 'writing'])
-  const sent = JSON.parse(f.requests[0].prompt).messages[0]
-  expect(sent.id).toBe(f.message.id)
-  expect(sent.revision).toBe(f.message.revision)
-  expect(sent.text).not.toContain('13800138000')
+  expect(f.task.reportSummary).toMatchObject({ format: 'conversation-insights-markdown-v1' })
+  expect(f.task.reportSummary).not.toHaveProperty('markdown')
   expect(f.requests[0].systemPrompt).toContain('自定义阅读')
   expect(f.requests[0].apiKey).toBe('credential')
-  expect(f.saved.at(-1).coveredMessageIds).toEqual([f.message.id])
-  expect(f.usage.filter(x => x.usage.incomplete)).toHaveLength(2)
+  expect(f.saved.at(-1).coverage.coveredMessageIds).toEqual([f.message.id])
+  expect(f.usage.map(receipt => receipt.usage)).toEqual([{ incomplete: true }, { inputTokens: 200, outputTokens: 30 }])
   expect(f.completed()).toBe(1)
 })
 
-test('reports the failed insight phase, saved coverage and the budget that stopped writing', async () => {
+test('截断稿保留已读范围并记录可诊断的输出上限', async () => {
   const recorded: LogEvent[] = []
-  const f = fixture(async request => {
-    const reading = JSON.parse(request.prompt).stage === 'reading'
-    return { text: JSON.stringify({ observations: [], openThreads: [], candidates: [] }),
-      usage: { inputTokens: 200, outputTokens: reading ? 30 : 33_000 }, checkpoint: '' }
-  }, entry => { recorded.push(entry) })
+  const f = fixture(async () => ({ text: '截断稿', stopReason: 'length', usage: {}, checkpoint: 'leaf' }), entry => { recorded.push(entry) })
   await f.service.confirmAnalysis({ token: 't', requestId: 'budget' })
   await f.service.idle()
-  expect(f.task).toMatchObject({ state: 'failed', analyzedMessages: 1, error: '本次洞察的输出词元数已达到上限（32768）。请缩短日期范围后重新生成。' })
+  expect(f.task).toMatchObject({ state: 'failed', analyzedMessages: 1 })
   expect(recorded).toContainEqual(expect.objectContaining({ event: 'insight.failed', lvl: 'ERROR', taskId: '1',
-    err: expect.objectContaining({ code: 'INSIGHT_BUDGET_EXHAUSTED' }),
-    data: { phase: 'writing', readCount: 1, budget: 'maxOutputTokens', limit: 32_768 } }))
+    err: expect.objectContaining({ code: 'MODEL_OUTPUT_LIMIT' }) }))
+  expect(f.completed()).toBe(0)
 })
 
 test('两次服务拒绝分别关联对应的提醒、操作日志和错误摘要', async () => {
@@ -370,32 +371,19 @@ test.each(['getAnalysis', 'analysisContext'])('恢复时 %s 遇到资料进程�
   } finally { await logs.journal.close(); await rm(directory, { recursive: true, force: true }) }
 })
 
-test('the fourth reading batch times out once, retries in the same operation and exports its final result without private input', async () => {
+test('失败日志保留请求阶段和已读范围，导出内容不包含聊天文本', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'whomi-insight-timeout-'))
   const logs = journalFixture(directory)
-  let readings = 0
   try {
-    const f = fixture(async input => {
-      const reading = JSON.parse(input.prompt).stage === 'reading'
-      if (reading && ++readings === 4) throw new BoundaryError('MODEL_TIMEOUT', '私密服务商返回文本')
-      const reply = reading ? { observations: [], openThreads: [], candidates: [] }
-        : { aboutYou: [], relationship: [], citations: [], judgments: [], limitations: ['材料有限。'] }
-      return { text: JSON.stringify(reply), usage: { inputTokens: 123, outputTokens: 10 }, checkpoint: '' }
-    }, (event, secrets) => logs.journal.log(event, secrets), undefined, undefined, logs.operations)
-    f.model.contextWindow = 8_000
-    f.message.text = 'PRIVATE_CONTENT'.repeat(1_600)
-    await f.service.confirmAnalysis({ token: 't', requestId: 'fourth-batch' })
+    const f = fixture(async () => { throw new BoundaryError('MODEL_TIMEOUT') },
+      logs.journal.log, undefined, undefined, logs.operations)
+    await f.service.confirmAnalysis({ token: 't', requestId: 'timeout' })
     await f.service.idle()
-    expect(f.task.state).toBe('completed')
-    await f.service.confirmAnalysis({ token: 't', requestId: 'fourth-batch' })
-    const operations = await logs.operations.list()
-    expect(operations.filter(op => op.outcome === 'success')).toHaveLength(1)
-    expect(f.completed()).toBe(1)
-    const { records, text } = await logs.operation(operations.find(op => op.outcome === 'success')!.id)
-    expect(records.find(row => row.event === 'insight.runtime.failed')).toMatchObject({ err: { code: 'MODEL_TIMEOUT' }, data: { attempt: 4 } })
-    expect(records.find(row => row.event === 'op.retry')).toMatchObject({ data: { batch: 4, attempt: 5, code: 'MODEL_TIMEOUT' } })
-    expect(records).toContainEqual(expect.objectContaining({ event: 'op.saved' }))
-    expect(text).not.toMatch(/PRIVATE_CONTENT|13800138000|credential|localhost/)
+    expect(f.task.state).toBe('failed')
+    const [operation] = await logs.operations.list()
+    const { records, text } = await logs.operation(operation.id)
+    expect(records.find(row => row.event === 'insight.runtime.failed')).toMatchObject({ err: { code: 'MODEL_TIMEOUT' } })
+    expect(text).not.toContain(f.message.text)
   } finally { await logs.journal.close(); await rm(directory, { recursive: true, force: true }) }
 })
 
@@ -411,10 +399,8 @@ test.each([false, true])('恢复中断的洞察时保留原请求记录及每次
         started.resolve()
         return new Promise((_resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true }))
       }
-      const reading = JSON.parse(input.prompt).stage === 'reading'
-      const reply = reading ? { observations: [], openThreads: [], candidates: [] }
-        : { aboutYou: [], relationship: [], citations: [], judgments: [], limitations: ['材料有限。'] }
-      return { text: JSON.stringify(reply), usage: {}, checkpoint: '' }
+      const scene = '[约定联系方式](cite:13800138000)。'
+      return { text: modelInsightMarkdown({ personal: scene, relationship: scene }), usage: {}, checkpoint: 'leaf' }
     }, (event, secrets) => logs.journal.log(event, secrets), undefined, undefined, logs.operations)
     await f.service.confirmAnalysis({ token: 't', requestId: 'interrupted' })
     await started.promise
@@ -443,30 +429,10 @@ test.each([false, true])('恢复中断的洞察时保留原请求记录及每次
     expect(completed.id).not.toBe(original.id)
     const { records, manifest } = await logs.operation(completed.id)
     expect(manifest).toMatchObject({ complete: true, outcome: 'success' })
-    expect(records.find(row => row.event === 'op.requestUnknown')).toMatchObject({ opId: original.id })
+    expect(f.saved.at(-1).coverage.coveredMessageIds).toEqual([f.message.id])
     expect(records).toContainEqual(expect.objectContaining({ event: 'op.saved', opId: completed.id }))
     expect(records).toContainEqual(expect.objectContaining({ event: 'op.recovered', opId: completed.id }))
     expect(records.filter(row => row.event === 'insight.prepare_failed').map(row => row.err?.code)).toEqual(failPreparation ? ['DATA_PROCESS_GONE', 'MODEL_CHANGED'] : [])
-  } finally { await logs.journal.close(); await rm(directory, { recursive: true, force: true }) }
-})
-
-test('an exhausted output budget stops the writing retry before it is recorded as dispatched', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'whomi-insight-retry-budget-'))
-  const logs = journalFixture(directory)
-  try {
-    const f = fixture(async input => {
-      if (JSON.parse(input.prompt).stage === 'writing') throw new BoundaryError('MODEL_TIMEOUT')
-      return { text: JSON.stringify({ observations: [], openThreads: [], candidates: [] }), usage: { outputTokens: 10 }, checkpoint: '' }
-    }, (event, secrets) => logs.journal.log(event, secrets), undefined, undefined, logs.operations)
-    f.model.contextWindow = 100_000
-    f.model.maxTokens = 40_000
-    await f.service.confirmAnalysis({ token: 'token', requestId: 'budget' })
-    await f.service.idle()
-    expect(f.requests.map(input => JSON.parse(input.prompt).stage)).toEqual(['reading', 'writing'])
-    const [operation] = await logs.operations.list()
-    const { records } = await logs.operation(operation.id)
-    expect(records).toContainEqual(expect.objectContaining({ event: 'op.budget', data: expect.objectContaining({ budget: 'maxOutputTokens' }) }))
-    expect(records.some(row => row.event === 'op.retry')).toBe(false)
   } finally { await logs.journal.close(); await rm(directory, { recursive: true, force: true }) }
 })
 
@@ -483,7 +449,7 @@ test('durably samples elapsed time during a stalled model request and counts it 
     await started
 
     const reserved = f.saved.at(-1)
-    expect(reserved).toMatchObject({ elapsedMs: 0, coveredMessageIds: [], callsReserved: 1 })
+    expect(reserved).toMatchObject({ coverage: { coveredMessageIds: [] }, requests: 1 })
     await vi.advanceTimersByTimeAsync(5000)
     expect(f.task.elapsedMs).toBe(5000)
     expect(await f.service.getAnalysis('1')).toMatchObject({ state: 'running', elapsedMs: 5000, elapsedSampledAtMs: 6000 })
@@ -493,7 +459,7 @@ test('durably samples elapsed time during a stalled model request and counts it 
 
     await vi.advanceTimersByTimeAsync(500)
     expect(await f.service.stopAnalysis('1')).toMatchObject({ state: 'stopped', elapsedMs: 10500 })
-    expect(f.saved.at(-1)).toMatchObject({ elapsedMs: 10500, callsReserved: 1, attempts: [{ status: 'failed' }] })
+    expect(f.saved.at(-1)).toMatchObject({ requests: 1, coverage: { coveredMessageIds: [] } })
     expect(vi.getTimerCount()).toBe(0)
     await vi.advanceTimersByTimeAsync(5000)
     expect(f.task.elapsedMs).toBe(10500)
@@ -510,16 +476,11 @@ test('a delayed elapsed write cannot overtake a model checkpoint or keep writing
     const elapsedWrite = Promise.withResolvers<void>()
     const elapsedStarted = Promise.withResolvers<void>()
     const f = fixture(async request => {
-      const stage = JSON.parse(request.prompt).stage
-      if (stage === 'reading') {
-        modelStarted.resolve()
-        await reading.promise
-      }
-      return {
-        text: JSON.stringify(stage === 'reading' ? { observations: [], openThreads: [], candidates: [] }
-          : { aboutYou: [], relationship: [], citations: [], judgments: [], limitations: ['材料有限。'] }),
-        usage: { inputTokens: 200, outputTokens: 30 }, checkpoint: '',
-      }
+      modelStarted.resolve()
+      await reading.promise
+      const scene = '[一起散步](cite:13800138000)。'
+      return { text: modelInsightMarkdown({ personal: scene, relationship: scene }),
+        usage: { inputTokens: 200, outputTokens: 30 }, checkpoint: 'leaf' }
     }, undefined, undefined, () => {
       elapsedStarted.resolve()
       return elapsedWrite.promise
@@ -538,7 +499,7 @@ test('a delayed elapsed write cannot overtake a model checkpoint or keep writing
     elapsedWrite.resolve()
     await f.service.idle()
     expect(f.task).toMatchObject({ state: 'completed', elapsedMs: 11000, analyzedMessages: 1 })
-    expect(f.saved.at(-1)).toMatchObject({ elapsedMs: 11000, callsReserved: 2 })
+    expect(f.saved.at(-1)).toMatchObject({ requests: 1, coverage: { coveredMessageIds: [f.message.id] } })
     expect(vi.getTimerCount()).toBe(0)
   } finally {
     vi.useRealTimers()
@@ -559,8 +520,8 @@ test('pausing an insight persists its cancelled attempt before locking the task 
     clock.mockReturnValue(7000)
     expect(stopped).not.toHaveProperty('elapsedSampledAtMs')
     expect(await f.service.getAnalysis('1')).toMatchObject({ state: 'stopped', elapsedMs: 3500 })
-    expect(f.saved.at(-1).attempts.at(-1).status).toBe('failed')
-    expect(f.saved.at(-1).elapsedMs).toBe(3000)
+    expect(f.saved.at(-1).coverage.coveredMessageIds).toEqual([])
+    expect(f.usage.at(-1).requestId).toBe('read-1')
     expect(f.completed()).toBe(0)
   } finally {
     clock.mockRestore()

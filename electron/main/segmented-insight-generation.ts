@@ -21,10 +21,9 @@ export type SegmentedInsightCheckpoint = Omit<PiInsightCheckpoint, 'version'> & 
   version: 'segmented-insight-v1'
   segments: readonly InsightSegmentPlan[]
   fragment?: { messageId: string; offset: number; length: number; data: InsightEvidenceCard }
-  legacyExcerptSegments?: number[]
 }
 
-type Options = Omit<PiInsightOptions, 'checkpoint' | 'save' | 'synthesis' | 'segments' | 'prompts'> & {
+type Options = Omit<PiInsightOptions, 'checkpoint' | 'save' | 'synthesis' | 'segments'> & {
   methodology: MethodologySnapshot
   editablePrompt: string
   segments: readonly InsightSegmentPlan[]
@@ -62,44 +61,6 @@ const invalidCheckpoint = () => new BoundaryError('INVALID_INSIGHT_CHECKPOINT', 
 
 function evidenceCardLine({ segmentIndex, data }: InsightEvidenceCardRecord) {
   return JSON.stringify({ segmentIndex, ...data }) + '\n'
-}
-
-function retainVerbatimExcerpts(card: InsightEvidenceCard, sources: InsightSourceMessage[], originals: InsightSourceMessage[]) {
-  const visible = new Map(sources.map(source => [source.id, source.text]))
-  const original = new Map(originals.map(source => [source.id, source.text]))
-  let removed = 0
-  for (const item of [...card.events, ...card.selfSignals]) {
-    if (!item.excerpts?.length) continue
-    const kept = item.excerpts.filter(({ messageId, text }) => visible.get(messageId)?.includes(text) && original.get(messageId)?.includes(text))
-    if (kept.length !== item.excerpts.length) {
-      removed += item.excerpts.length - kept.length
-      item.excerpts = kept
-    }
-  }
-  return removed
-}
-
-async function restoreCardExcerpts(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
-  // 旧卡不可变，续跑只需重查曾含失真摘录的卡片。
-  const previous = state.legacyExcerptSegments && new Set(state.legacyExcerptSegments)
-  const changed = []
-  let checkedCards = 0, removedExcerpts = 0
-  for (const { segmentIndex, data } of cards) {
-    if (previous && !previous.has(segmentIndex)) continue
-    checkedCards++
-    const ids = [...new Set([...data.events, ...data.selfSignals].flatMap(item => item.excerpts?.map(quote => quote.messageId) ?? []))]
-    if (!ids.length) continue
-    options.signal.throwIfAborted()
-    const { sources, originals } = await options.readSegment(ids)
-    const removed = retainVerbatimExcerpts(data, sources, originals)
-    if (removed) changed.push(segmentIndex)
-    removedExcerpts += removed
-  }
-  const checkpointReset = Boolean(!previous && changed.length && state.checkpoint)
-  if (checkpointReset) state.checkpoint = null
-  state.legacyExcerptSegments = changed
-  if (checkedCards) options.log?.({ sub: 'insight', event: 'insight.excerpts.restored',
-    data: { checkedCards, changedCards: changed.length, removedExcerpts, checkpointReset } })
 }
 
 function checkProgress(options: Options, state: SegmentedInsightCheckpoint, cards: InsightEvidenceCardRecord[]) {
@@ -287,8 +248,7 @@ async function extractMessageFragments(options: Options, state: SegmentedInsight
         /[\uD800-\uDBFF]$/.test(source.text.slice(start - 1, start)))) rejectFragment('fragmentOffsetInvalid', 'INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。', start)
     try {
       const prefix = [{ ...source, text: source.text.slice(0, start) }]
-      data = parseInsightEvidenceCard(JSON.stringify(data), segment.index, prefix, earlierIds)
-      retainVerbatimExcerpts(data, prefix, [original])
+      data = parseInsightEvidenceCard(JSON.stringify(data), segment.index, prefix, earlierIds, undefined, [original])
     } catch (error) {
       if (error instanceof BoundaryError) {
         logInsightFailure(options.log, 'insight.fragment.failed', error, { segmentNo: segment.index + 1, sourceOrdinal: segment.startIndex + 1, length, fromOffset, nextOffset: start })
@@ -332,10 +292,9 @@ export async function generateSegmentedInsight(options: Options) {
   const { snapshot, signal } = options
   const state: SegmentedInsightCheckpoint = options.checkpoint ?? { version: 'segmented-insight-v1', taskId: snapshot.taskId,
     checkpoint: null, coverage: { coveredMessageIds: [], partial: {} }, segments: options.segments, processing: options.processing,
-    requests: 0, input: 0, output: 0, stalled: 0 }
+    hasSelfMessage: false, requests: 0, input: 0, output: 0, stalled: 0 }
   const cards = await options.listCards()
   checkProgress(options, state, cards)
-  if (!state.report) await restoreCardExcerpts(options, state, cards)
   const refreshTrace = () => options.trace?.({ pipeline: state.version, taskId: state.taskId, timezone: snapshot.timezone,
     segments: state.segments, evidenceCards: cards, totalMessages: snapshot.sources.length,
     timeCoverage: state.timeCoverage ?? { initial: null, correctionTriggered: false, final: null } })
@@ -391,6 +350,7 @@ export async function generateSegmentedInsight(options: Options) {
       logInsightFailure(options.log, 'insight.segment.failed', error, { site: 'readSegment', segmentNo: segment.index + 1, requestedCount: ids.length })
       throw error
     }
+    if (batch.sources.some(source => source.isSelf)) state.hasSelfMessage = true
     let sources = batch.sources
     if (sources.length !== ids.length || sources.some((source, index) => source.id !== ids[index] ||
         source.revision !== snapshot.sources[segment.startIndex + index].revision)) {

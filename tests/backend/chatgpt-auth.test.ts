@@ -5,17 +5,13 @@ import { join } from 'node:path'
 import { SignJWT } from 'jose'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createChatgptAuth } from '../../electron/main/chatgpt-auth'
-import { createChatgptRunner } from '../../electron/main/chatgpt-responses'
 import { openStore } from '../../electron/data/db/open'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { createSettingsRepository } from '../../electron/data/settings/repository'
 import { createAiService } from '../../electron/main/ai-service'
-import { createInsightCheckpoint } from '../../electron/main/insight-checkpoint'
-import { defaultInsightRunLimits } from '../../electron/main/insight-policy'
-import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
+import { INSIGHT_REPORT_FORMAT } from '../../src/shared/conversation-insights'
+import { modelInsightMarkdown } from './insight-report-fixture'
 import { temporaryStore } from './helpers'
-import { sourceMessages } from '../desktop/fixtures/moving-chat.mjs'
-import { simpleInsightReply } from '../desktop/fixtures/insight-model.mjs'
 import type { LogEvent } from '../../src/shared/log-emitter'
 
 const issuer = 'https://auth.openai.com'
@@ -237,7 +233,7 @@ test('a transient remote revocation failure retries and an unconfirmed sign-out 
   expect((await createChatgptAuth(f.options).getStatus()).state).toBe('disconnected')
 })
 
-test('a legacy ChatGPT-authenticated insight pauses between reading batches, rotates the protected credential after restart and only resumes the remaining messages',async()=>{
+test('a ChatGPT-authenticated Pi insight pauses between reading batches, rotates the protected credential after restart and only resumes the remaining messages',async()=>{
   const f = fixture()
   f.config.expire = 120
   const signedIn = f.auth.signIn()
@@ -262,50 +258,46 @@ test('a legacy ChatGPT-authenticated insight pauses between reading batches, rot
     INSERT INTO memberships(id,conversation_id,source_conversation_id,source_key,display_name) VALUES(1,1,1,'me','本人'),(2,1,1,'friend','朋友');
     INSERT INTO self_confirmations(conversation_id,member_id,status,source) VALUES(1,1,'confirmed','user');`)
   const insert = data.db.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(?,1,?,'member',?,'text',?,?,?)")
-  sourceMessages.forEach((text:string,index:number) => {
-    const n=index+1
-    insert.run(n,n%2?1:2,n%2?'本人':'朋友','笔记'+String(n).padStart(2,'0')+' · '+text+' 合成阅读材料。'.repeat(65),index,1761700000000+n*120000)
-  })
+  insert.run(1, 1, '本人', '我可以周四见面。', 0, 1761700000000)
+  insert.run(2, 2, '朋友', '我会准时到。', 1, 1761700001000)
   const blocked = Promise.withResolvers<void>()
-  const sourceRequests: string[][] = []
+  const sourceRequests: string[] = []
   let reopened = false
-  const inference: typeof fetch = async (url,init) => {
-    expect(String(url)).toBe('https://api.openai.com/v1/responses')
-    expect(new Headers(init?.headers).get('authorization')).toBe('Bearer access-private-'+(reopened?'2':'1'))
-    const body=JSON.parse(String(init?.body))
-    const raw=JSON.parse(body.input.at(-1).content)
-    if (raw.messages) {
-      sourceRequests.push(raw.messages.map((message:{id:string})=>message.id))
-      if (!reopened && sourceRequests.length===2) {
-        blocked.resolve()
-        return new Promise((_,reject)=>init!.signal!.addEventListener('abort',()=>reject(init!.signal!.reason),{once:true}))
-      }
-    }
-    const answer=JSON.stringify(simpleInsightReply(raw))
-    const events=[{type:'response.output_text.delta',delta:answer},{type:'response.completed',response:{status:'completed'}}]
-    return new Response(events.map(event=>'data: '+JSON.stringify(event)+'\n\n').join(''),{headers:{'content-type':'text/event-stream'}})
-  }
-  function service(conn:ReturnType<typeof database>,auth:ReturnType<typeof createChatgptAuth>) {
-    return createAiService({storage:(method,args)=>Reflect.apply(Reflect.get(conn.ai,method),conn.ai,args),
-      processing:async()=>({settings:conn.settings.get().processing,members:[{id:'1',displayName:'本人'},{id:'2',displayName:'朋友'}]}),
-      claimProcessing:conn.settings.claimProcessing, runtime:createChatgptRunner((id,signal)=>auth.accessToken(id,signal),inference),
-      secrets:{encrypt:value=>value,decrypt:value=>value}})
+  function service(conn: ReturnType<typeof database>, auth: ReturnType<typeof createChatgptAuth>) {
+    return createAiService({
+      storage: (method, args) => Reflect.apply(Reflect.get(conn.ai, method), conn.ai, args),
+      processing: async () => ({ settings: conn.settings.get().processing, members: [{ id: '1', displayName: '本人' }, { id: '2', displayName: '朋友' }] }),
+      claimProcessing: conn.settings.claimProcessing,
+      insightAccountAccess: async (model, account, signal) => ({ baseUrl: model.baseUrl, token: await auth.accessToken(account, signal) }),
+      runtime: { async run(input, { insight, signal }) {
+        if (!insight) throw new Error('Expected a Pi insight session')
+        const id = reopened ? '2' : '1'
+        if (reopened) expect(input.checkpoint).toBe('read-first')
+        const context = await insight.record({ type: 'requestStart', requestId: id, kind: 'inference' })
+        expect(context?.access).toEqual({ baseUrl: resource, token: 'access-private-' + id })
+        const result = await insight.read({ messageId: id }, 1500, id)
+        expect(result.spans.map(span => span.messageId)).toEqual([id])
+        sourceRequests.push(id)
+        await insight.record({ type: 'request', requestId: id, kind: 'inference', success: true,
+          spans: result.spans, usage: { outputTokens: 12 }, checkpoint: reopened ? 'finished' : 'read-first' })
+        if (!reopened) {
+          blocked.resolve()
+          await new Promise<never>((_, reject) => signal.addEventListener('abort', () => reject(signal.reason), { once: true }))
+        }
+        return { text: modelInsightMarkdown({ personal: '[主动提出见面时间](cite:1)。', relationship: '[约定了周四见面](cite:1,2)。' }), usage: {}, checkpoint: 'finished' }
+      } },
+      secrets: { encrypt: value => value, decrypt: value => value },
+    })
   }
   let worker = service(data,f.auth)
   try {
     const prepared=await worker.prepareAnalysis({conversationId:'1',modelId:model.id})
-    const task=await data.ai.confirmAnalysis({token:prepared.token,requestId:'signed-insight'})
-    const legacy = createInsightCheckpoint(task.id, model, defaultInsightPrompts, defaultInsightRunLimits)
-    await data.ai.saveInsightCheckpoint(task.id, JSON.stringify(legacy), [])
-    await data.ai.saveAnalysis(task.id, { state: 'stopped' })
-    await worker.continueAnalysis(task.id)
+    const task=await worker.confirmAnalysis({token:prepared.token,requestId:'signed-insight'})
     await blocked.promise
     await worker.stopAnalysis(task.id)
     await worker.idle()
-    const covered = sourceRequests[0].length
-    expect(covered).toBeGreaterThan(0)
-    expect(covered).toBeLessThan(24)
-    expect(data.ai.getAnalysis(task.id)).toMatchObject({state:'stopped',analyzedMessages:covered,totalMessages:24})
+    expect(sourceRequests).toEqual(['1'])
+    expect(data.ai.getAnalysis(task.id)).toMatchObject({state:'stopped',analyzedMessages:1,totalMessages:2})
     await worker.close();data.db.close();f.auth.close()
     const clock=Date.now()
     vi.spyOn(Date,'now').mockImplementation(()=>clock+121_000)
@@ -314,13 +306,12 @@ test('a legacy ChatGPT-authenticated insight pauses between reading batches, rot
     cleanups.push(()=>auth.close())
     const identity=await auth.getStatus()
     await conn.settings.setAccountConnection('openai-codex',identity.accountId!)
-    const checkpoint=sourceRequests.length
     worker=service(conn,auth)
     await worker.continueAnalysis(task.id)
     await worker.idle()
-    expect(conn.ai.getAnalysis(task.id)).toMatchObject({id:task.id,state:'completed',analyzedMessages:24,totalMessages:24,report:{format:'conversation-insights-v1'}})
+    expect(conn.ai.getAnalysis(task.id)).toMatchObject({id:task.id,state:'completed',analyzedMessages:2,totalMessages:2,reportSummary:{format:INSIGHT_REPORT_FORMAT}})
     expect(conn.ai.listAnalyses('1')).toHaveLength(1)
-    expect(sourceRequests.slice(checkpoint).flat()).toEqual(Array.from({length:24-covered},(_,i)=>String(i+covered+1)))
+    expect(sourceRequests).toEqual(['1', '2'])
     expect(f.counters().refresh).toBe(1)
     expect(conn.ai.modelSecret(model.id).model.version).toBe(originalVersion)
     expect(conn.ai.modelSecret(model.id).encryptedKey).toBeNull()

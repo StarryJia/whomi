@@ -3,7 +3,8 @@ import { Check, ChevronDown, CircleAlert, Pause } from 'lucide-react'
 import type { AnalysisTask, AnalysisUsage } from '../../shared/ai-contract'
 import type { OperationFailure } from '../../shared/operation-diagnostics'
 import { presentDiagnosticFailure, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
-import { defaultInsightTitle } from '../../shared/conversation-insights'
+import { insightTaskNumber } from '../../shared/conversation-insights'
+export { formatInsightDate, formatInsightRange, insightReportRange, insightRange, insightCompletedAt, insightTaskTitle, insightTaskNumber } from '../../shared/conversation-insights'
 import { thinkingLevelLabel } from '../conversation-ai/model-selector'
 import { ExceptionNotice, useUnresolvedExceptionNotices } from '../ui/exception-notices'
 
@@ -110,37 +111,6 @@ export function InsightFailureNotice({ task, actionFailure, className }: {
     failedAt={failureAtMs} operationId={failureOperationId} />, [noticeKey, error, failureAtMs, failureOperationId])
   return <ExceptionNotice title={`洞察 ${insightTaskNumber(task)} ${actionFailure ? '操作失败' : '生成失败'}`} body={body}
     noticeKey={noticeKey} className={className} />
-}
-
-export function formatInsightDate(value: number, timezone?: string) {
-  return new Intl.DateTimeFormat('sv-SE', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: timezone }).format(value).replaceAll('-', '.')
-}
-
-export function formatInsightRange(start?: number | null, end?: number | null, timezone?: string) {
-  return start == null || end == null ? '时间未记录' : formatInsightDate(start, timezone) + '—' + formatInsightDate(end, timezone)
-}
-
-export function insightReportRange(task: AnalysisTask) {
-  const timezone = task.timezone ?? (task.scope?.kind === 'dates' ? task.scope.timezone : undefined)
-  return formatInsightRange(task.sourceStartTimeMs, task.sourceEndTimeMs, timezone)
-}
-
-export function insightRange(task: AnalysisTask) {
-  if (task.scope?.kind === 'dates') return task.scope.startDate.replaceAll('-', '.') + '—' + task.scope.endDate.replaceAll('-', '.')
-  return insightReportRange(task)
-}
-
-export function insightCompletedAt(value?: number | null) {
-  const time = value == null ? '' : new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false }).format(value)
-  return value == null ? '时间未记录' : formatInsightDate(value) + ' ' + time
-}
-
-export function insightTaskTitle(task: AnalysisTask) {
-  return task.title ?? defaultInsightTitle
-}
-
-export function insightTaskNumber(task: AnalysisTask) {
-  return '#' + task.id
 }
 
 export const known = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value >= 0

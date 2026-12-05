@@ -1,26 +1,24 @@
 import { expect, test } from 'vitest'
 import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { fitDialogueInstructions } from '../../electron/main/dialogue-instructions'
-import type { InsightReport } from '../../src/shared/conversation-insights'
+import type { DialogueInsightProfile } from '../../electron/data/ai/turn-profile'
 
-test('侧窗精简报告时保留风险提示，保留判断时也保留置信度', () => {
+test('每档画像都由可见文字裁剪，完整保留入选段落和倾向强度', () => {
   const snapshot = createMethodologySnapshot('dialogue')
-  const report: InsightReport = {
-    format: 'conversation-insights-v1',
-    safetyNotice: '记录中多次出现了威胁。',
-    aboutYou: [{ content: [{ text: '你提议换个地方。', citationId: 'a' }] }],
-    relationship: [],
-    citations: [{ id: 'a', conversationId: '1', sources: [{ messageId: '42', revision: 'a'.repeat(64) }] }],
-    judgments: [{ dimension: 'JP', direction: 'P', confidence: 'mild', text: '你愿意调整计划。',
-      supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }],
+  const profile: DialogueInsightProfile = {
+    riskNotice: '记录中多次出现了威胁。', introduction: ['这次讨论涉及改期。'],
+    personal: ['你提议换个地方。', '对方问你想几点出发。'],
+    relationship: ['你们商量了时间。'],
+    dimensions: [{ label: '安排方式 · P · 温和感知', paragraphs: ['你愿意调整计划。'] }],
   }
-  const fit = (budget: number) => fitDialogueInstructions(snapshot, '', report, undefined, budget)
+  const fit = (budget: number) => fitDialogueInstructions(snapshot, '', profile, undefined, budget)
   const prior = (text: string) => JSON.parse(text.split('<prior_insight_observations>\n')[1].split('\n</prior_insight_observations>')[0])
   const full = fit(Infinity)
+  expect(prior(full.text)).toEqual(profile)
   const compact = fit(full.tokens - 1)
-  expect(prior(compact.text)).toMatchObject({ safetyNotice: report.safetyNotice, aboutYou: ['你提议换个地方。'],
-    judgments: [{ direction: 'P', confidence: 'mild' }] })
+  expect(prior(compact.text)).toEqual({ riskNotice: profile.riskNotice, personal: [profile.personal[0]],
+    relationship: profile.relationship, dimensions: ['安排方式 · P · 温和感知'] })
   const narrative = fit(compact.tokens - 1)
-  expect(prior(narrative.text)).toMatchObject({ safetyNotice: report.safetyNotice, aboutYou: ['你提议换个地方。'], partial: true })
-  expect(prior(narrative.text)).not.toHaveProperty('judgments')
+  expect(prior(narrative.text)).toEqual({ riskNotice: profile.riskNotice, personal: [profile.personal[0]], relationship: profile.relationship })
+  expect(prior(fit(narrative.tokens - 1).text)).toBeNull()
 })

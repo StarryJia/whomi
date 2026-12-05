@@ -2,6 +2,7 @@ import { serializableError, BoundaryError } from '../../src/shared/desktop-valid
 import { captureFailure, attachFailure } from '../../src/shared/log-emitter'
 import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import { expect, test, vi } from 'vitest'
+import { fixtureInsightReport } from './insight-report-fixture'
 import { createAiClient } from '../../src/data/ai-client'
 import type { AiMethods } from '../../src/shared/ai-contract'
 import { validateAiCall, validateAiResult, validateAiEvent } from '../../src/shared/ai-validation'
@@ -41,6 +42,25 @@ test('model replies cannot expose keys and task events reject invalid state or f
   expect(() => validateAiEvent({ kind: 'analysis', snapshot })).not.toThrow()
   expect(() => validateAiEvent({ kind: 'analysis', snapshot: { ...snapshot, usage: { outputTokens: -1 } } })).toThrow()
   expect(() => validateAiEvent({ kind: 'analysis', snapshot: { ...snapshot, state: 'made-up' } })).toThrow()
+})
+
+test('list and event payloads accept only summaries, while the detail and export calls validate their own results', () => {
+  const report = fixtureInsightReport()
+  const summary = { format: report.format, dimensions: report.dimensions }
+  const task = { id: '1', conversationId: '1', modelId: 'local', state: 'completed', analyzedMessages: 7,
+    totalMessages: 7, skippedMessages: 0, usage: {}, valid: true, eventSequence: 1, reportSummary: summary }
+  expect(() => validateAiResult('listAnalyses', [task])).not.toThrow()
+  expect(() => validateAiEvent({ kind: 'analysis', snapshot: task })).not.toThrow()
+  for (const snapshot of [{ ...task, report }, { ...task, reportSummary: report }]) {
+    expect(() => validateAiResult('listAnalyses', [snapshot])).toThrow()
+    expect(() => validateAiEvent({ kind: 'analysis', snapshot })).toThrow()
+  }
+  expect(() => validateAiResult('getReport', report)).not.toThrow()
+  expect(() => validateAiResult('getReport', summary)).toThrow()
+  expect(() => validateAiCall('exportReport', ['1'])).not.toThrow()
+  for (const input of [[], ['01'], [1], ['1', 'file.md']]) expect(() => validateAiCall('exportReport', input)).toThrow()
+  for (const status of ['saved', 'cancelled']) expect(() => validateAiResult('exportReport', { status })).not.toThrow()
+  expect(() => validateAiResult('exportReport', { status: 'saved', path: 'file.md' })).toThrow()
 })
 
 test.each([

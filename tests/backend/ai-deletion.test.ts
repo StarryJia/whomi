@@ -1,3 +1,4 @@
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { expect, test, vi } from 'vitest'
 import { createAiService, type RuntimeRunner } from '../../electron/main/ai-service'
 import type { AiTurn, AnalysisTask } from '../../src/shared/ai-contract'
@@ -24,14 +25,14 @@ function fixture(runtime: RuntimeRunner, beforeResponse?: (method: string) => Pr
     }
     if (method === 'turnContext') {
       const turn = turns.get(args[0] as string)!
-      return { turn, conversationId: turn.threadId, model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null }
+      return { methodology: createMethodologySnapshot('dialogue'), turn, conversationId: turn.threadId, model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null }
     }
     if (method === 'saveTurn') return Object.assign(turns.get(args[0] as string)!, args[1])
     if (method === 'confirmAnalysis' || method === 'resumeAnalysis') { analysis.state = 'queued'; await beforeResponse?.(method); return analysis }
     if (method === 'getAnalysis') return analysis
     if (method === 'deleteAnalysis') { deleted = true; return }
     if (method === 'beginRetryTurn') { const turn = turns.get(args[0] as string)!; turn.state = 'queued'; await beforeResponse?.(method); return turn }
-    if (method === 'analysisContext') return { task: analysis, model, snapshot: { taskId: analysis.id, scope: { kind: 'all' }, sources: [{ messageId: '1', revision: 'rev1' }] }, checkpoint: null }
+    if (method === 'analysisContext') return { methodology: createMethodologySnapshot('insight'), task: analysis, model, snapshot: { timezone: 'UTC', taskId: analysis.id, scope: { kind: 'all' }, sources: [{ messageId: '1', revision: 'rev1' }] }, checkpoint: null }
     if (method === 'readInsightSources') return [{ id: '1', revision: 'rev1', text: '测试正文', senderName: '本人', isSelf: true, sentAtMs: 0, replyToMessageId: null }]
     if (method === 'saveInsightElapsed' || method === 'saveInsightCheckpoint') return analysis
     if (method === 'saveAnalysis') return Object.assign(analysis, args[1])

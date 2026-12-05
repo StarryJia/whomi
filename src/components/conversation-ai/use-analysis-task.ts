@@ -19,7 +19,7 @@ function cannotResume(error: unknown) {
 function phaseOf(task: AnalysisTask): Phase {
   if (!task.valid) return 'failed'
   switch (task.state) {
-    case 'completed': return task.report ? 'done' : 'failed'
+    case 'completed': return task.reportSummary ? 'done' : 'failed'
     case 'failed': case 'stopped': case 'interrupted': return task.state
     default: return 'running'
   }

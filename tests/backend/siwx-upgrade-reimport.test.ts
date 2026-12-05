@@ -93,7 +93,7 @@ test.each(['文本消息', undefined])('撤回通知的数字、数字字符串�
   expect(store.reader.prepare("SELECT count(*) AS n FROM messages WHERE kind='system'").get()).toEqual({ n: 2n })
 })
 
-test('版本 13 已归类的图片撤回通知带有旧附件，重叠导入保留原编号和实际次数', async () => {
+test('已归类的图片撤回通知带有旧附件，重叠导入保留原编号和实际次数', async () => {
   const sent = rawMessage(1, { senderUsername: 'example-owner', isSend: 1 })
   const recall = rawMessage(2, { typeName: '图片消息', localType: 10000, content: '对方撤回了一条消息' })
   const identified = { ...recall, serverId: '123' }
@@ -101,14 +101,7 @@ test('版本 13 已归类的图片撤回通知带有旧附件，重叠导入保�
   store.writer.exec(`INSERT INTO legacy_insight_source_classification
     SELECT id, NULL, 'unknown', '合成用户', 'image' FROM messages WHERE kind='system';
     INSERT INTO message_attachments(message_id,kind,state)
-    SELECT id,'image','missing' FROM messages WHERE kind='system';
-    ALTER TABLE ai_analysis_tasks DROP COLUMN failure_operation_id;
-    ALTER TABLE ai_analysis_tasks DROP COLUMN failure_at_ms;
-    ALTER TABLE ai_analysis_tasks DROP COLUMN methodology_snapshot;
-    ALTER TABLE ai_request_usage DROP COLUMN model_id; ALTER TABLE ai_request_usage DROP COLUMN model_version; ALTER TABLE ai_analysis_tasks DROP COLUMN model_history; ALTER TABLE ai_turns DROP COLUMN methodology_snapshot;
-    DROP TABLE ai_insight_evidence_cards; PRAGMA user_version=13;`)
-  store.close()
-  store = openStore(temporary.path)
+    SELECT id,'image','missing' FROM messages WHERE kind='system';`)
   const second = await importFile([sent, recall, identified, rawMessage(3)])
   expect(second).toMatchObject({ conversationId: first.conversationId, inserted: 1, duplicates: 3 })
   expect(store.reader.prepare("SELECT id FROM messages WHERE kind='system' ORDER BY id").all()).toEqual([{ id: 2n }, { id: 3n }])

@@ -10,6 +10,7 @@ function luhn(value: string) {
 type TextMatch = { 0: string; index: number }
 type TextRange = { start: number; end: number }
 type RedactionRange = TextRange & { label: string }
+export const bearerTokenPattern = /\bBearer\s+([A-Za-z0-9._~+\/-]+=*)/gi
 
 export function mergeRedactionRanges(ranges: RedactionRange[]) {
   const merged: RedactionRange[] = []
@@ -121,7 +122,7 @@ export function createMessageProcessor(settings: ProcessingSettings, members: re
       }
     }
     redact('url', /https?:\/\/[^\s<>"）]+/gi, '[网址]')
-    redact('token', /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi, '[授权令牌]')
+    redact('token', bearerTokenPattern, '[授权令牌]')
     redact('key', /\b(?:sk-|sk_|AIza|ghp_|github_pat_)[A-Za-z0-9_-]{12,}/g, '[接口密钥]')
     redact('email', emailAddresses, '[邮箱]')
     redact('identity', /(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)/g, '[身份证号]')

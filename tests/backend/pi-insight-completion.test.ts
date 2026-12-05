@@ -2,10 +2,9 @@ import { expect, onTestFinished, test } from 'vitest'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { modelInsightMarkdown } from './insight-report-fixture'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
-import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts'
-import { createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { journalFixture } from './journal-fixture'
@@ -20,118 +19,85 @@ const options = { snapshot, conversationId: '2', thinkingLevel: undefined, metho
   checkpoint: null, signal: new AbortController().signal, operation: aiOperation(undefined, 'insight', 'generate'),
   model: { id: 'm', model: 'local', label: '本机模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false, version: 1, contextWindow: 16000, maxTokens: 800 },
   read: async () => [{ id: '11', revision: 'a'.repeat(64), text: '周三一起约。', senderName: '我', isSelf: true, sentAtMs: 0, replyToMessageId: null }] }
-const section = [{ content: [{ text: '商量周中的见面安排', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['11'] }], judgments: sampleJudgments() }
+const section = '[商量周中的见面安排](cite:11)'
+const draft = modelInsightMarkdown({ personal: section, relationship: section })
 
-function frozenVersionSeven() {
-  const methodology = createMethodologySnapshot('insight')
-  methodology.hostAdapter = { ...methodology.hostAdapter, version: '7', instructions: '使用 citations:[{id,fragments:[{messageIds:[]}]}]。' }
-  methodology.fingerprint = methodologyFingerprint(methodology)
-  return methodology
+function finishedCheckpoint(): PiInsightCheckpoint {
+  return { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
+    coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 }
 }
 
-test.each(['7', '8'])('第 %s 版任务按冻结格式处理旧引用，保存扁平来源', async version => {
-  const methodology = version === '7' ? frozenVersionSeven() : createMethodologySnapshot('insight')
-  const legacy = { ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }], judgments: legacySampleJudgments() }
-  const prompts: string[] = [], reports = []
-  const saved = await generatePiInsight({ ...options, methodology, editablePrompt: '',
-    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
-      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
-    save: async state => { if (state.report) reports.push(state.report) }, run: async input => {
+test.each([
+  ['缺少元数据', draft.slice(4), 'metadataHeader'],
+  ['来源越界', draft.replace('cite:11', 'cite:12'), 'sourceOutOfScope'],
+  ['有方向缺少依据', draft.replace('EI: null / insufficient', 'EI: I / mild'), 'selfSourceRequired'],
+])('%s时记录规则与修正要求，修正后才保存', async (_, bad, rule) => {
+  const prompts: string[] = [], events: LogEvent[] = []
+  const result = await generatePiInsight({ ...options, checkpoint: finishedCheckpoint(), log: event => events.push(event),
+    save: async () => {}, run: async input => {
       prompts.push(input.prompt)
-      return { text: JSON.stringify(prompts.length === 1 ? legacy : draft), checkpoint: 'done', usage: {} }
-    } })
-  expect(prompts).toHaveLength(version === '7' ? 1 : 2)
-  if (version === '8') expect(prompts[1]).toContain('citations: [{id:"c1",messageIds:["11"]}]')
-  expect(reports).toEqual([saved])
-  expect(saved.citations).toEqual([{ id: 'c', conversationId: '2', sources: snapshot.sources }])
-})
-
-test.each([false, true])('无快照旧断点按原协议完成四维并保存（首次摘录错误=%s）', async badExcerpt => {
-  const prompts: string[] = [], reports = []
-  const saved = await generatePiInsight({ ...options, methodology: undefined, prompts: defaultInsightPrompts,
-    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
-      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
-    save: async state => { if (state.report) reports.push(state.report) }, run: async input => {
-      expect(input.checkpoint).toBe(prompts.length ? 'draft' : 'read')
-      expect(input.systemPrompt).toContain('从一条消息逐字摘取的短句')
-      expect(input.systemPrompt).toContain('[{"id":"c1","fragments":[{"messageIds":["原消息编号"]}]}]')
-      const instruction = input.systemPrompt.match(/在 judgments 中逐项分析[^\n]+?每个意思只写一次。/)![0]
-      if (prompts.length) {
-        expect(input.prompt).toContain(instruction)
-        expect(input.prompt).not.toMatch(/每个 excerpts.messageId 必须|judgments\[\].content/)
-      }
-      const quote = badExcerpt && !prompts.length ? '周一' : '周三一起约'
-      prompts.push(input.prompt)
-      const judgments = legacySampleJudgments({ JP: { direction: 'J', text: '你说「周三一起约」。', supportingIds: ['11'],
-        excerpts: [{ messageId: '11', text: quote }] } }).map(({ confidence, ...row }) => row)
-      return { text: JSON.stringify({ ...draft, judgments, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] }), checkpoint: 'draft', usage: {} }
-    } })
-  expect(prompts).toHaveLength(badExcerpt ? 2 : 1)
-  expect(reports).toEqual([saved])
-  expect(saved.judgments?.every(row => row.confidence === undefined)).toBe(true)
-  expect(saved.judgments?.at(-1)?.supportingSources).toEqual([{ ...snapshot.sources[0], excerpts: ['周三一起约'] }])
-})
-
-test('第 8 版连续两次提交旧分组时保留可读失败说明', async () => {
-  const prompts: string[] = []
-  const checkpoint: PiInsightCheckpoint = { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
-    coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 }
-  await expect(generatePiInsight({ ...options, checkpoint, save: async state => { expect(state.report).toBeUndefined() },
-    run: async input => {
-      prompts.push(input.prompt)
-      return { text: JSON.stringify({ ...draft, citations: [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] }), checkpoint: 'draft', usage: {} }
-    } })).rejects.toMatchObject({ code: 'INVALID_INSIGHT_OUTPUT', businessDetail: '洞察结果有一处引用的消息清单格式有误。修正一次后仍未通过。' })
-  expect(prompts).toHaveLength(2)
-  expect(prompts[1]).toContain('citations: [{id:"c1",messageIds:["11"]}]')
-})
-
-test.each(['混用旧字段', '缺少 content', '只引用对方发言'])('第 8 版维度%s时按内联场景格式纠正后保存', async problem => {
-  const other = { id: '12', revision: 'b'.repeat(64), isSelf: false, text: '好的。', senderName: '对方', sentAtMs: 1, replyToMessageId: null }
-  const sources = [...snapshot.sources, { messageId: other.id, revision: other.revision }]
-  const messages = [...await options.read(), other]
-  const prompts: string[] = []
-  const content = [{ text: '你提议在周中见面', citationId: 'meeting' }]
-  const saved = await generatePiInsight({ ...options, snapshot: { ...snapshot, sources }, methodology: createMethodologySnapshot('insight'), editablePrompt: '',
-    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
-      coverage: { coveredMessageIds: ['11', '12'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
-    read: async ids => messages.filter(message => ids.includes(message.id)), save: async () => {}, run: async input => {
-      prompts.push(input.prompt)
-      const first = prompts.length === 1
-      const judgments = sampleJudgments({ JP: { direction: 'J', content, ...(first && problem === '混用旧字段' && { supportingIds: ['11'] }),
-        ...(first && problem === '缺少 content' && { content: undefined }) } })
-      const citations = [...draft.citations, { id: 'meeting', messageIds: [first && problem === '只引用对方发言' ? '12' : '11'] }]
-      return { text: JSON.stringify({ ...draft, citations, judgments }), checkpoint: 'draft', usage: {} }
+      return { text: prompts.length === 1 ? bad : draft, checkpoint: 'done', usage: {} }
     } })
   expect(prompts).toHaveLength(2)
-  expect(prompts[1]).toContain('judgments[].content')
-  expect(prompts[1]).toContain('isSelf 为 true 的本人发言')
-  expect(prompts[1]).not.toMatch(/excerpts|supportingIds|counterexampleIds/)
-  expect(saved.judgments?.at(-1)).toMatchObject({ content, supportingSources: [sources[0]] })
+  expect(prompts[1]).toContain('[场景短语](cite:101,102)')
+  expect(events.find(event => event.event === 'insight.validation.failed')?.data).toMatchObject({ rule, fieldPath: expect.any(String) })
+  expect(result.citations[0]).toEqual({ id: 'c1', conversationId: '2', sources: snapshot.sources })
 })
 
-test.each(['7', '8'])('第 %s 版任务要求四维均给出置信度，缺一项时先补齐再保存', async version => {
-  const events: LogEvent[] = []
-  const prompts: string[] = [], reports = []
-  const methodology = version === '7' ? frozenVersionSeven() : options.methodology
-  const judgments = version === '7' ? legacySampleJudgments() : sampleJudgments()
-  const citations = version === '7' ? [{ id: 'c', fragments: [{ messageIds: ['11'] }] }] : draft.citations
-  const saved = await generatePiInsight({ ...options, log: row => events.push(row), methodology,
-    checkpoint: { version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: 'read', processing: defaultProcessing,
-      coverage: { coveredMessageIds: ['11'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 },
-    save: async state => { if (state.report) reports.push(state.report) },
-    run: async input => {
-      prompts.push(input.prompt)
-      const rows = prompts.length === 1 ? judgments.map(row => row.dimension === 'SN' ? { ...row, confidence: undefined } : row) : judgments
-      return { text: JSON.stringify({ ...draft, judgments: rows, citations }), checkpoint: 'done', usage: {} }
+test('截断稿即使看似完整且存在未读消息也直接退出，不进入格式纠正', async () => {
+  let calls = 0
+  await expect(generatePiInsight({ ...options, save: async state => { expect(state.report).toBeUndefined() },
+    run: async () => { calls++; return { text: draft, stopReason: 'length', checkpoint: 'draft', usage: {} } } }))
+    .rejects.toMatchObject({ code: 'MODEL_OUTPUT_LIMIT' })
+  expect(calls).toBe(1)
+})
+
+test.each([true, false])('只有对方发言时维度引用必须有本人依据，纯材料边界可直接保存（维度引用=%s）', async dimensionCited => {
+  let calls = 0
+  const report = await generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
+    read: async () => (await options.read()).map(message => ({ ...message, isSelf: false })),
+    save: async () => {}, run: async input => {
+      calls++
+      if (calls === 2) expect(input.prompt).toContain('本人发言')
+      const text = modelInsightMarkdown({ personal: '材料中只有对方发言。', relationship: section,
+        ...(dimensionCited && calls === 1 && { observations: { EI: section } }) })
+      return { text, checkpoint: 'draft', usage: {} }
     } })
-  expect(prompts).toHaveLength(2)
-  expect(events.find(row => row.event === 'insight.validation.failed')).toMatchObject({ lvl: 'ERROR',
-    data: { site: 'report', rule: 'missingConfidence', fieldPath: 'judgments[].confidence', expected: 4, observed: 3 } })
-  expect(events.find(row => row.data?.site === 'reportValidation')?.data).toMatchObject({ action: 'correct', rule: 'missingConfidence' })
-  expect(prompts[1]).toContain('人格判断缺少倾向强度')
-  expect(reports).toEqual([saved])
-  expect(saved.judgments?.map(row => row.confidence)).toEqual(Array(4).fill('insufficient'))
+  expect(calls).toBe(dimensionCited ? 2 : 1)
+  expect(report.dimensions.EI).toMatchObject({ direction: null, confidence: 'insufficient', sources: [] })
+})
+
+test('只有材料边界的章节不要求补引，也不为确认身份重读整段快照', async () => {
+  let calls = 0
+  const result = await generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
+    read: async () => { throw new Error('无需重读') }, save: async () => {},
+    run: async () => { calls++; return { text: modelInsightMarkdown(), checkpoint: 'done', usage: {} } } })
+  expect(calls).toBe(1)
+  expect(result.citations).toEqual([])
+})
+
+test('只含对方发言的材料作出无引互动推断时要求补引，重交同稿仍拒绝', async () => {
+  let calls = 0, reads = 0
+  const text = modelInsightMarkdown({ relationship: '材料有限，但你们每次分歧都用散步化解。' })
+  const run = generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
+    read: async () => { reads++; return (await options.read()).map(source => ({ ...source, isSelf: false })) },
+    save: async state => { expect(state.report).toBeUndefined() }, run: async input => {
+      calls++
+      if (calls === 2) expect(input.prompt).toContain('互动场景')
+      return { text, checkpoint: 'draft', usage: {} }
+    } })
+  await expect(run).rejects.toMatchObject({ code: 'INVALID_EVIDENCE' })
+  expect(calls).toBe(2)
+  expect(reads).toBe(1)
+})
+
+test('同一章已有场景依据时容许过渡、建议和总结段落单独成段', async () => {
+  let calls = 0
+  const result = await generatePiInsight({ ...options, checkpoint: finishedCheckpoint(), save: async () => {},
+    run: async () => { calls++; return { text: modelInsightMarkdown({ personal: section + '\n\n可以试着再聊一次。', relationship: section }),
+      checkpoint: 'done', usage: {} } } })
+  expect(calls).toBe(1)
+  expect(result.markdown).toContain('可以试着再聊一次。')
 })
 
 async function openLog() {
@@ -156,7 +122,7 @@ test('普通操作日志能从容量不足的回查追到重试取得的目标�
     await infer('fixture-private-second', [])
     const page = await io.read(target, 500, 'fixture-private-second')
     await infer('fixture-private-final', page.spans)
-    return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
+    return { text: draft, checkpoint: 'done', usage: {} }
   } })
   operation.end('success')
   const { records, manifest, text } = await contents()
@@ -191,7 +157,7 @@ test('续页取得此前容量不足的多个定位目标，每个目标只关�
       expect(next.spans.map(span => span.messageId)).toEqual(['12', '13'])
       await infer('repeat', next.spans)
       await io.read({ cursor: first.page.nextCursor }, 1000, 'repeat')
-      return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
+      return { text: draft, checkpoint: 'done', usage: {} }
     } })
   const { records } = await contents()
   expect(records.filter(row => row.event === 'op.targetRead').map(row => row.data)).toContainEqual(
@@ -258,10 +224,10 @@ test.each([true, false])('交稿后压缩时，报告校验与保存沿用推理
       await io.record({ type: 'request', kind: 'compaction', requestId: summaryId, success: true, stopReason: 'stop',
         spans: [], usage: {}, checkpoint: 'leaf' })
       await io.record({ type: 'summary', requestId: summaryId, saved: true })
-      return { text: valid ? JSON.stringify(draft) : '{}', checkpoint: 'done', usage: {} }
+      return { text: valid ? draft : '{}', checkpoint: 'done', usage: {} }
     } })
   if (valid) {
-    await expect(run).resolves.toMatchObject({ aboutYou: section })
+    await expect(run).resolves.toMatchObject({ markdown: expect.stringContaining('商量周中的见面安排') })
     expect(savedWith).toBe(1)
   } else {
     await expect(run).rejects.toMatchObject({ code: 'INVALID_INSIGHT_OUTPUT' })
@@ -315,7 +281,7 @@ test('从断点恢复时沿用独立输入与输出上限', async () => {
   }
   await generatePiInsight({ ...options, checkpoint, save: async () => {}, run: async input => {
     expect(input.model).toMatchObject({ contextWindow: 256000, maxInputTokens: 144000, maxTokens: 128000 })
-    return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
+    return { text: draft, checkpoint: 'done', usage: {} }
   } })
 })
 
@@ -323,28 +289,28 @@ test('提前交稿和坏引用可在同一会话修正，重试保存沿用已�
   let saved: PiInsightCheckpoint | null = null
   const save = async (state: PiInsightCheckpoint) => { saved = structuredClone(state) }
   const requests: (string | null | undefined)[] = []
-  const badDraft = { ...draft, citations: [{ id: 'c', messageIds: ['12'] }] }
+  const badDraft = draft.replace('cite:11', 'cite:12')
   await expect(generatePiInsight({ ...options, save, run: async (input, io) => {
     requests.push(input.checkpoint)
-    if (requests.length === 1) return { text: JSON.stringify(draft), checkpoint: 'first', usage: {} }
+    if (requests.length === 1) return { text: draft, checkpoint: 'first', usage: {} }
     if (requests.length === 3) {
       expect(input.prompt).toContain('引用')
-      return { text: JSON.stringify(badDraft), checkpoint: 'bad-report', usage: {} }
+      return { text: badDraft, checkpoint: 'bad-report', usage: {} }
     }
     expect(input.prompt).toContain('resumeCursor')
     const page = await io.read({}, 2000)
     await io.record({ type: 'requestStart', requestId: 'r', kind: 'inference' })
     await io.record({ type: 'request', requestId: 'r', kind: 'inference', spans: page.spans, success: true, usage: { inputTokens: 100 }, checkpoint: 'second' })
-    return { text: JSON.stringify(badDraft), checkpoint: 'bad-report', usage: {} }
+    return { text: badDraft, checkpoint: 'bad-report', usage: {} }
   } })).rejects.toMatchObject({ code: 'INVALID_EVIDENCE' })
   expect(requests).toEqual([null, 'first', 'bad-report'])
   expect(saved).toMatchObject({ coverage: { coveredMessageIds: ['11'] }, input: 100, checkpoint: 'bad-report' })
   const fixed = await generatePiInsight({ ...options, checkpoint: saved, save, run: async input => {
     expect(input.checkpoint).toBe('bad-report')
     expect(input.prompt).toContain('已完整送阅')
-    return { text: JSON.stringify(draft), checkpoint: 'corrected', usage: {} }
+    return { text: draft, checkpoint: 'corrected', usage: {} }
   } })
-  expect(fixed.aboutYou).toEqual(section)
+  expect(fixed.markdown).toContain('whomi-cite:c1')
   expect(await generatePiInsight({ ...options, checkpoint: saved, save, run: () => { throw Error('unexpected model request') } })).toEqual(fixed)
 })
 
@@ -371,7 +337,7 @@ test.each([1, 2, 20])('完整送阅后循环核查 %i 处，只有新增范围�
         expect(await start(id)).toEqual({ reqNo: 4 + i, fullyReviewed: refs.length })
         await io.record({ type: 'request', requestId: id, kind: 'inference', spans: review.spans, success: true, usage: {}, checkpoint: 'all' })
       }
-      return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
+      return { text: draft, checkpoint: 'done', usage: {} }
     } })
   if (distinct < refs.length) {
     await expect(run).rejects.toMatchObject({ code: 'INSIGHT_NO_PROGRESS', action: expect.stringContaining('回查') })
@@ -379,7 +345,7 @@ test.each([1, 2, 20])('完整送阅后循环核查 %i 处，只有新增范围�
     const { records } = await contents()
     expect(records.find(row => row.event === 'op.stalled')?.data).toMatchObject({ rule: 'noNewReviewRange', count: 16, limit: 16, readCount: 20 })
   } else {
-    await expect(run).resolves.toMatchObject({ aboutYou: section })
+    await expect(run).resolves.toMatchObject({ markdown: expect.stringContaining('商量周中的见面安排') })
     operation.end('success')
     const { manifest, records } = await contents()
     expect(manifest.outcome).toBe('success')
@@ -414,7 +380,7 @@ test('恢复已落盘的回查片段时，只有成功送达的新范围才解�
     expect(saved).toMatchObject({ stalled: 0, reviewCoverage: { coveredMessageIds: ['11'], partial: {} } })
     await record(io, 'repeated', pending)
     expect(saved.stalled).toBe(1)
-    return { text: JSON.stringify(draft), checkpoint: 'done', usage: {} }
+    return { text: draft, checkpoint: 'done', usage: {} }
   } })
 })
 
@@ -428,32 +394,6 @@ test('超长原文恢复从已确认的连续前缀之后取文', async () => {
     throw new Error('模拟服务离线')
   } })).rejects.toThrow('模拟服务离线')
 })
-
-test('第 7 版恢复时逐条匹配送阅原话，按旧纠错提示修正交叉引用的摘录', async () => {
-  const other = { messageId: '12', revision: 'b'.repeat(64) }
-  const scoped = { ...snapshot, sources: [...snapshot.sources, other] }
-  const messages = [...await options.read(), { id: other.messageId, revision: other.revision, text: '到了再决定。', senderName: '对方', isSelf: false, sentAtMs: 1, replyToMessageId: null }]
-  const checkpoint: PiInsightCheckpoint = { version: 'pi-insight-v1', taskId: '7', checkpoint: 'read', processing: defaultProcessing,
-    requests: 1, stalled: 0, input: 60, output: 3, coverage: { coveredMessageIds: ['11', '12'], partial: {} } }
-  let attempts = 0
-  const report = await generatePiInsight({ ...options, methodology: frozenVersionSeven(), editablePrompt: '', snapshot: scoped, checkpoint, save: async () => {},
-    read: async ids => messages.filter(message => ids.includes(message.id)), run: async input => {
-      attempts++
-      if (attempts === 2) {
-        expect(input.prompt).toContain('每个 excerpts.messageId 必须出现在同一项 judgment 的 supportingIds 或 counterexampleIds 中')
-        expect(input.prompt).not.toContain('judgments[].content')
-      }
-      const text = attempts === 1 ? '到了再决定' : '周三一起约'
-      const judgments = legacySampleJudgments({ JP: { direction: 'J', text: '你说「' + text + '」，其中「一起约」给了对方选择。对方说「到了再决定」。',
-        supportingIds: ['11'], counterexampleIds: ['12'], excerpts: [{ messageId: '11', text }, { messageId: '11', text: '一起约' }, { messageId: '12', text: '到了再决定' }] } })
-      return { text: JSON.stringify({ ...draft, judgments }), checkpoint: 'draft', usage: {} }
-    } })
-  expect(attempts).toBe(2)
-  expect(report.judgments?.at(-1)).toMatchObject({
-    supportingSources: [{ messageId: '11', excerpts: ['周三一起约', '一起约'] }], counterexampleSources: [{ messageId: '12', excerpts: ['到了再决定'] }],
-  })
-})
-
 
 test('更换到小窗口模型重新计算容量并保留累计用量、阅读覆盖和原会话断点', async () => {
   const oldWorkload = await insightWorkload(options.model, snapshot, false)
@@ -469,9 +409,9 @@ test('更换到小窗口模型重新计算容量并保留累计用量、阅读�
       expect(input.prompt).toContain('完整送阅')
       await io.record({ type: 'requestStart', requestId: 'new-request', kind: 'inference' })
       await io.record({ type: 'request', requestId: 'new-request', kind: 'inference', success: true, spans: [], usage: { totalInputTokens: 100, outputTokens: 10 }, checkpoint: 'new-leaf' })
-      return { text: JSON.stringify(draft), checkpoint: 'new-leaf', usage: {} }
+      return { text: draft, checkpoint: 'new-leaf', usage: {} }
     } })
-  expect(report.citations).toHaveLength(1)
+  expect(report.citations).toHaveLength(2)
   expect(saved).toMatchObject({ requests: 8, coverage: { coveredMessageIds: ['11'] }, modelSessionKey: 'new-provider-1' })
   expect(saved!.workload!.protection.input).toBeGreaterThan(50000)
   expect(saved!.input).toBeGreaterThanOrEqual(50100)

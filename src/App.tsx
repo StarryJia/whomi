@@ -116,7 +116,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
   const [conversationNavigationRequest, setConversationNavigationRequest] = useState(0)
   const [tasks, setTasks] = useState<AnalysisTask[]>([])
   const observeInsightFailure = useInsightTaskFailureNotices(tasks)
-  const validReports = useMemo(() => tasks.filter(task => task.valid && task.state === 'completed' && !!task.report), [tasks])
+  const validReports = useMemo(() => tasks.filter(task => task.valid && task.state === 'completed' && !!task.reportSummary), [tasks])
   const [insightEntry, setInsightEntry] = useState<{ taskId?:string; origin:'overview'|'library' }>()
   const [reportsError, setReportsError] = useState('')
   const [reportsLoading, setReportsLoading] = useState(Boolean(api?.ai))
@@ -555,7 +555,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
         {view === 'cover' ? <HelloCover key={coverKey} name={name} buttonRef={greetingRef} onEnter={enterOverview}>{revealing => overviewContent(!revealing)}</HelloCover>
           : view === 'library' ? <InsightsLibrary tasks={tasks} selectedId={selectedReportId} onSelect={id => { reportOrigin.current = 'library'; setSelectedReportId(id) }}
             conversations={reader.conversations} onReturn={returnFromReport} onTask={(id, taskId) => openConversation(id, { origin: 'library', taskId })}
-            getReport={api?.ai?.getReport} models={(conversationAiAdapter ?? desktopAi)?.models ?? []}
+            getReport={api?.ai?.getReport} exportReport={api?.ai?.exportReport} models={(conversationAiAdapter ?? desktopAi)?.models ?? []}
             reloadModels={(conversationAiAdapter ?? desktopAi)?.reloadModels}
             onConversations={revealConversations}
             arrange={api?.ai?.arrangeAnalysis && (async change => { await api.ai!.arrangeAnalysis(change); refreshReports() })}

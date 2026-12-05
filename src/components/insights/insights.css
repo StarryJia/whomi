@@ -105,28 +105,6 @@ button.insight-report-row:active { background: var(--pressed); }
   font-size: clamp(19px, 2vw, 26px); font-weight: 600; line-height: 1.5;
 }
 .insight-prediction-meaning span { white-space: nowrap; }
-.insight-prediction + .insight-chapter { padding-top: clamp(24px, 3vw, 34px); }
-.insight-chapter + .insight-chapter { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
-.insight-chapter h2 { margin: 0 0 14px; font-size: clamp(26px, 2.7vw, 34px); line-height: 1.35; letter-spacing: -.035em; }
-.insight-chapter p { max-width: 44em; }
-.insight-chapter > p + p, .insight-personal-observations > p + p { margin-top: 14px; }
-.insight-analysis > h3, .insight-personal-observations > h3 { margin: 0 0 14px; font-size: clamp(21px, 1.9vw, 25px); line-height: 1.4; }
-.insight-personal-observations { margin-top: 28px; }
-.insight-paragraph-heading { margin: 0 0 6px; font-size: 1.13em; font-weight: 650; line-height: 1.45; overflow-wrap: anywhere; }
-p + .insight-paragraph-heading { margin-top: 22px; }
-.insight-dimension + .insight-dimension { margin-top: 22px; }
-.insight-dimension h4 { margin: 0 0 7px; font-size: clamp(18px, 1.6vw, 21px); line-height: 1.5; }
-.insight-confidence-tag {
-  display: inline-block; vertical-align: middle; padding: 1px 7px; border-radius: 4px;
-  font-size: 13px; font-weight: 500; line-height: 1.6;
-}
-.insight-confidence-clear { color: var(--text); background: var(--canvas); }
-.insight-confidence-mild { color: var(--text-muted); background: var(--canvas); }
-.insight-observation + .insight-observation { margin-top: 10px; }
-.insight-observation-details { margin-top: 4px; }
-.insight-observation-details > summary { width: fit-content; color: var(--text-muted); font-size: .88em; cursor: pointer; }
-.insight-observation-details > summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.insight-observation p.insight-observation-context { margin-top: 5px; color: var(--text-muted); font-size: .94em; }
 .insight-citation {
   color: var(--focus); text-decoration: underline; text-underline-offset: .2em; cursor: pointer;
 }
@@ -136,6 +114,7 @@ p + .insight-paragraph-heading { margin-top: 22px; }
 .insight-markdown-body { min-width: 0; padding-top: clamp(24px, 3vw, 34px); overflow-wrap: anywhere; }
 .insight-markdown-body :is(h2, h3, h4, h5, h6) { margin: 1.2em 0 .4em; line-height: 1.4; }
 .insight-markdown-body h2 { font-size: clamp(26px, 2.7vw, 34px); letter-spacing: -.035em; }
+.insight-markdown-body h2:not(:first-child) { margin-top: 32px; padding-top: 28px; border-top: 1px solid var(--line); }
 .insight-markdown-body h3 { font-size: clamp(21px, 1.9vw, 25px); }
 .insight-markdown-body h4 { font-size: clamp(18px, 1.6vw, 21px); }
 .insight-markdown-body :is(h5, h6) { font-size: 1em; }

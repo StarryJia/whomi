@@ -1,3 +1,4 @@
+import { modelInsightMarkdown } from './insight-report-fixture'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { createServer, type ServerResponse } from 'node:http'
 import { mkdtemp, readFile, rm } from 'node:fs/promises'
@@ -661,7 +662,7 @@ it.each([
   { reviewed: true, inputTokens: 8100, summaries: 1 },
 ])('报告结束时全读=$reviewed、输入=$inputTokens，仅按需请求摘要', async ({ reviewed, inputTokens, summaries }) => {
   const { input, options, events, span } = sample('示例：约好周五见。'.repeat(1000))
-  const report = JSON.stringify({ aboutYou: [{ content: [{ text: '约好周五见。' }] }] })
+  const report = modelInsightMarkdown({ personal: '[约好周五见](cite:1)。' })
   let compactions = 0
   answer = (_path, body, response) => {
     if (JSON.stringify(body.input?.[0]).includes('context summarization assistant')) {

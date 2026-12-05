@@ -388,4 +388,15 @@ describe('独立导出与对话文本', () => {
     expect(result.relationship.map(p => p.text)).toEqual(['对方发来日历。'])
     expect(JSON.stringify(result)).not.toMatch(/cite:|example\.test/)
   })
+
+  test('导出和对话画像均省略阅读页隐藏的脚注和表格多余列', () => {
+    const extra = '\n\n时间已确认[^a]。\n\n[^a]: 脚注内的文字\n\n| 时间 |\n| --- |\n| 周五 | 未显示的列 |'
+    const result = parseModelInsightMarkdown(report + extra)
+    for (const content of [result.markdown, formatExportInsightMarkdown({ ...result, ...labels }),
+      JSON.stringify(extractInsightVisibleDocument(result))]) {
+      expect(content).toContain('周五')
+      expect(content).not.toMatch(/脚注内的文字|未显示的列/)
+    }
+    expectInvalid(report + extra.replace('脚注内的文字', '[隐藏的引用](cite:42)'), 'citationSyntax')
+  })
 })

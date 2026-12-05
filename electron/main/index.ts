@@ -163,6 +163,12 @@ else {
             : accounts[provider].access(accountId, signal)
         },
         changed: (event, confirmationToken) => publishAi(event, confirmationToken),
+        selectReportExportPath: async defaultPath => {
+          if (window.isDestroyed()) throw new BoundaryError('INVALID_OWNER', '请重新打开对应会话。')
+          const selected = await dialog.showSaveDialog(window, { title: '导出 Markdown', defaultPath,
+            filters: [{ name: 'Markdown', extensions: ['md'] }] })
+          return selected.canceled ? null : selected.filePath
+        },
         processing: async conversationId => {
           const [settings, members] = await Promise.all([requestData<SettingsSnapshot>('settingsStorage', ['get', []]), requestData<ProcessingMember[]>('listMembers', [conversationId])])
           return { settings: settings.processing, members }

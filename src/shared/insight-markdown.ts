@@ -4,11 +4,12 @@ import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
 import { unified } from 'unified'
 import {
-  dimensionKeys, MAX_INSIGHT_SOURCE_REFS, type InsightDimensions, type InsightJudgmentConfidence,
+  dimensionKeys, MAX_INSIGHT_CITATIONS, MAX_INSIGHT_MESSAGES_PER_CITATION, MAX_INSIGHT_SOURCE_REFS,
+  type InsightAxis, type InsightDimensions, type InsightJudgmentConfidence,
 } from './conversation-insights'
-import { localId } from './desktop-validation'
+import { localId } from './local-id'
 
-export type InsightAxis = keyof InsightDimensions
+export type { InsightAxis } from './conversation-insights'
 type Direction = InsightDimensions[InsightAxis]
 
 export type InsightDimensionValue<Axis extends InsightAxis = InsightAxis> = {
@@ -85,6 +86,18 @@ function* descendants(block: Nodes): Generator<Nodes> {
   }
 }
 
+export function insightBlockCitationIds(blocks: readonly RootContent[]): string[] {
+  const ids: string[] = []
+  for (const block of blocks) {
+    for (const node of descendants(block)) {
+      if (node.type !== 'link') continue
+      const id = insightCitationId(node.url)
+      if (id) ids.push(id)
+    }
+  }
+  return ids
+}
+
 function nodePath(node: Nodes) {
   return 'markdown.line[' + (node.position?.start.line ?? 1) + ']'
 }
@@ -110,7 +123,8 @@ function checkCitationFields(node: Nodes, citationLink: boolean) {
   }
 }
 
-export function parseStoredInsightMarkdown(markdown: string): Root {
+export function parseStoredInsightMarkdown(markdown: string, riskNotice?: string): Root {
+  validateRiskNotice(riskNotice)
   return withinMarkdownNesting(() => readStoredDocument(markdown))
 }
 
@@ -152,12 +166,12 @@ function normalizeCitations(root: Root) {
       if (!visibleSegments(node).join('').trim()) {
         throw new InsightMarkdownParseError('citationText', nodePath(node), '非空场景短语', 'empty', '在方括号内写明引用对应的场景。')
       }
-      if (citations.length >= 200) {
-        throw new InsightMarkdownParseError('arrayLimit', 'citations', 200, citations.length + 1, '将报告精简到 200 处引用以内。')
+      if (citations.length >= MAX_INSIGHT_CITATIONS) {
+        throw new InsightMarkdownParseError('arrayLimit', 'citations', MAX_INSIGHT_CITATIONS, citations.length + 1, '将报告精简到 200 处引用以内。')
       }
       const rawIds = node.url.slice(5).split(',')
-      if (rawIds.length > 50) {
-        throw new InsightMarkdownParseError('arrayLimit', nodePath(node), 50, rawIds.length, '每处引用最多选取 50 条消息。')
+      if (rawIds.length > MAX_INSIGHT_MESSAGES_PER_CITATION) {
+        throw new InsightMarkdownParseError('arrayLimit', nodePath(node), MAX_INSIGHT_MESSAGES_PER_CITATION, rawIds.length, '每处引用最多选取 50 条消息。')
       }
       if (!rawIds.every(id => localId(id))) {
         throw new InsightMarkdownParseError('citationMessageId', nodePath(node), '规范十进制消息编号', 'invalid', citationAction)
@@ -298,6 +312,21 @@ function parseInsightTree(body: string, model: boolean): Root {
     if (model && node.type === 'code') checkCodeFence(node, body)
     if (!model && 'children' in node) node.children = node.children.filter(child => child.type !== 'html')
   }
+  // 阅读页只展示表头定义的列，且没有脚注区。导出和外发画像共享同一份可见内容。
+  function checkHiddenBlock(node: Nodes) {
+    for (const child of descendants(node)) checkCitationFields(child, false)
+  }
+  for (const node of descendants(tree)) {
+    if (node.type === 'table' && node.children.length) {
+      const columns = node.children[0].children.length
+      for (const row of node.children) row.children.splice(columns).forEach(checkHiddenBlock)
+    }
+    if ('children' in node) node.children = node.children.filter(child => {
+      if (child.type !== 'footnoteDefinition' && child.type !== 'footnoteReference') return true
+      checkHiddenBlock(child)
+      return false
+    })
+  }
   return tree
 }
 
@@ -328,7 +357,7 @@ function standaloneSummary(line: string) {
   return summaryItems.test(summary)
 }
 
-function sectionBlocks(root: Root) {
+export function sectionBlocks(root: Root) {
   const blocks: Record<ReportSection, RootContent[]> = { EI: [], SN: [], TF: [], JP: [], aboutYouPersonal: [], relationship: [] }
   const introduction: RootContent[] = []
   const headings = new Map<ReportHeading, Heading>()
@@ -426,7 +455,7 @@ function normalizeModelDocument(rawText: string) {
   }
 }
 
-type InsightVisibleParagraph = { segments: string[]; text: string }
+type InsightVisibleParagraph = { segments: string[]; text: string; heading?: true }
 
 function visibleParagraphs(blocks: RootContent[]) {
   const paragraphs: InsightVisibleParagraph[] = []
@@ -434,7 +463,7 @@ function visibleParagraphs(blocks: RootContent[]) {
     if (node.type === 'paragraph' || node.type === 'heading' || node.type === 'code' || node.type === 'tableCell') {
       const segments = visibleSegments(node)
       const text = segments.join('')
-      if (text.trim()) paragraphs.push({ segments, text })
+      if (text.trim()) paragraphs.push({ segments, text, ...(node.type === 'heading' && { heading: true as const }) })
     } else if ('children' in node) {
       for (const child of node.children) collect(child)
     }
@@ -443,9 +472,16 @@ function visibleParagraphs(blocks: RootContent[]) {
   return paragraphs
 }
 
-export function extractInsightVisibleDocument({ markdown, riskNotice, dimensions }: InsightDocumentOptions) {
-  validateRiskNotice(riskNotice)
-  const sections = sectionBlocks(parseStoredInsightMarkdown(markdown))
+export function extractInsightVisibleDocument({ markdown, riskNotice, dimensions }: InsightDocumentOptions,
+  onCitation?: (id: string, label: string) => void) {
+  const root = parseStoredInsightMarkdown(markdown, riskNotice)
+  const sections = sectionBlocks(root)
+  if (onCitation) {
+    for (const node of descendants(root)) {
+      const id = node.type === 'link' && insightCitationId(node.url)
+      if (id) onCitation(id, visibleSegments(node).join(''))
+    }
+  }
   function dimension(axis: InsightAxis) {
     const { direction, confidence } = dimensions[axis]
     return {
@@ -487,8 +523,7 @@ type InsightExportOptions = InsightDocumentOptions & {
 
 export function formatExportInsightMarkdown(options: InsightExportOptions): string {
   const { dimensions, riskNotice } = options
-  validateRiskNotice(riskNotice)
-  const root = parseStoredInsightMarkdown(options.markdown)
+  const root = parseStoredInsightMarkdown(options.markdown, riskNotice)
   const { headings } = sectionBlocks(root)
   for (const axis of dimensionKeys) {
     const { direction, confidence } = dimensions[axis]

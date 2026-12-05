@@ -1,5 +1,6 @@
 import { expect, test, vi } from 'vitest'
-import { legacySampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { modelInsightMarkdown } from './insight-report-fixture'
+import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { createAiService, type RuntimeRunner } from '../../electron/main/ai-service'
 import { createChatgptRunner } from '../../electron/main/chatgpt-responses'
 import { defaultProcessing } from '../../src/shared/settings-contract'
@@ -44,7 +45,7 @@ test('同一洞察跨页保持会话，压缩与下一次推理之间优先处�
   const storage = async (method: string, args: unknown[]) => {
     if (method === 'prepareAnalysis') return { token: 'token', conversationId: '1', title: '示例', selfName: '我', totalMessages: 1, analyzableMessages: 1, snapshotMaxId: '1', expiresAt: Date.now() + 10000, model }
     if (method === 'confirmAnalysis' || method === 'getAnalysis') return { ...task }
-    if (method === 'analysisContext') return { task, model, checkpoint: null, snapshot: { taskId: task.id, scope: { kind: 'all' }, sources: [{ messageId: '1', revision: 'r1' }] } }
+    if (method === 'analysisContext') return { methodology: createMethodologySnapshot('insight'), task, model, checkpoint: null, snapshot: { timezone: 'UTC', taskId: task.id, scope: { kind: 'all' }, sources: [{ messageId: '1', revision: 'r1' }] } }
     if (method === 'readInsightSources') return [{ id: '1', revision: 'r1', senderName: '我', isSelf: true, sentAtMs: 1000, text: '明天听你讲', replyToMessageId: null }]
     if (method === 'modelSecret') return { model, encryptedKey: null }
     if (method === 'saveAnalysis') { Object.assign(task, args[1]); return { ...task } }
@@ -72,8 +73,7 @@ test('同一洞察跨页保持会话，压缩与下一次推理之间优先处�
     order.push('inference')
     await insight!.record({ type: 'request', kind: 'inference', requestId: 'second', success: true,
       spans: result.spans, usage: { outputTokens: 50 }, checkpoint: 'test-leaf' })
-    const section = [{ content: [{ text: '明天听你讲', citationId: 'c1' }] }]
-    return { text: JSON.stringify({ aboutYou: section, relationship: section, citations: [{ id: 'c1', fragments: [{ messageIds: ['1'] }] }], limitations: [], judgments: legacySampleJudgments() }),
+    return { text: modelInsightMarkdown({ personal: '[你准备倾听](cite:1)', relationship: '[你约 ta 明天聊](cite:1)' }),
       usage: {}, checkpoint: 'test-leaf' }
   } }, secrets: { encrypt: value => value, decrypt: value => value } })
   await service.prepareAnalysis({ conversationId: '1', modelId: 'm' })
@@ -121,7 +121,7 @@ test('a failed model request is recorded as unknown usage instead of disappearin
   const service = createAiService({ storage: async (method, args) => {
     if (method === 'getThread') return { id: '1', conversationId: '1', turns: [turn] }
     if (method === 'createTurn') return turn
-    if (method === 'turnContext') return { turn, conversationId: '1', model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null }
+    if (method === 'turnContext') return { methodology: createMethodologySnapshot('dialogue'), turn, conversationId: '1', model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null }
     if (method === 'modelSecret') return { model, encryptedKey: null }
     if (method === 'saveTurn') return Object.assign(turn, args[1])
     if (method === 'recordUsage') { requests.push(args[0]); return turn }
@@ -140,7 +140,7 @@ function turnStorage(model: AiModel = { id: 'm', label: '示例', model: 'm', ba
     if (method === 'getThread') return { id: '1', conversationId: '1', turns: [turn] }
     if (method === 'createTurn') return turn
     if (method === 'beginRetryTurn') { turn.attempt++; turn.state = 'queued'; return turn }
-    if (method === 'turnContext') { if (identityChanged) throw new Error('identity changed'); return { turn, conversationId: '1', model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null } }
+    if (method === 'turnContext') { if (identityChanged) throw new Error('identity changed'); return { methodology: createMethodologySnapshot('dialogue'), turn, conversationId: '1', model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null } }
     if (method === 'modelSecret') return { model, encryptedKey: null }
     if (method === 'saveTurn') return Object.assign(turn, args[1])
     if (method === 'recordUsage') return turn
@@ -187,7 +187,7 @@ test('模型检测不将未知运行时异常作为服务商原因展示', async
     runtime: { run: async () => { throw new TypeError('Cannot read an internal field') } } })
   await expect(service.testModel('m')).rejects.toMatchObject({ action: '发生未知错误' })
 })
-test.each([0, 47_000])('未知套餐模型为普通对话按剩余窗口请求输出，输入样本 %i 个汉字', async characters => {
+test.each([0, 45_000])('未知套餐模型为普通对话按剩余窗口请求输出，输入样本 %i 个汉字', async characters => {
   const state = turnStorage({ id: 'm', label: '示例', model: 'unknown', baseUrl: 'https://api.openai.com/v1',
     protocol: 'openai-responses', planProvider: 'openai-codex', planAccount: 'test', contextWindow: null, maxTokens: null,
     version: 1, enabled: true, hasCredential: false })
@@ -204,8 +204,8 @@ test.each([0, 47_000])('未知套餐模型为普通对话按剩余窗口请求�
   expect(state.turn.state).toBe('completed')
   if (characters === 0) expect(outputLimit).toBe(128_000)
   else {
-    expect(outputLimit).toBeGreaterThan(112_000)
-    expect(outputLimit).toBeLessThanOrEqual(115_000)
+    expect(outputLimit).toBeGreaterThan(114_000)
+    expect(outputLimit).toBeLessThanOrEqual(120_000)
   }
 })
 test.each([[null, 65536], [200000, 200000]] as const)('DeepSeek 普通对话在输出配置为 %s 时采用相应的请求额度', async (configuredOutput, expected) => {
@@ -330,15 +330,15 @@ test.each([
 test('普通模型首次发送长问题时把余下的输出额度交给运行器', async () => {
   const state = turnStorage({ id: 'm', label: '示例', model: 'local', baseUrl: 'https://proxy.example/v1',
     contextWindow: null, maxTokens: null, version: 1, enabled: true, hasCredential: false })
-  state.turn.prompt = '文'.repeat(47_000)
+  state.turn.prompt = '文'.repeat(45_000)
   const run = vi.fn<RuntimeRunner['run']>(async () => ({ text: '收到', usage: {}, checkpoint: '' }))
   const service = createAiService({ storage: state.storage, runtime: { run }, secrets: { encrypt: value => value, decrypt: value => value } })
   await service.sendTurn({ threadId: '1', requestId: 'request', prompt: state.turn.prompt, referenceIds: [], modelId: 'm' })
   await service.idle()
   expect(state.turn.state).toBe('completed')
   const { outputTokenLimit } = run.mock.calls[0][0]
-  expect(outputTokenLimit).toBeGreaterThan(112_000)
-  expect(outputTokenLimit).toBeLessThanOrEqual(115_000)
+  expect(outputTokenLimit).toBeGreaterThan(114_000)
+  expect(outputTokenLimit).toBeLessThanOrEqual(120_000)
 })
 
 test('processing protects questions, references, profile and old history and discards an incompatible checkpoint', async () => {
@@ -352,7 +352,7 @@ test('processing protects questions, references, profile and old history and dis
     storage: async (method, args) => {
       const value = await original(method, args)
       if (method !== 'turnContext') return value
-      return { ...value, references: [raw], profile: { format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '示例甲 example@example.com' }] }], relationship: [], citations: [], limitations: [] }, history: [{ role: 'user', text: JSON.stringify({ id: 'example@example.com', sourceIds: ['13800138000'] }), references: [raw] }, { role: 'assistant', text: '示例甲 13800138000' }], checkpoint: JSON.stringify({ processing: 'old-rules', checkpoint: 'unprocessed-native-history' }) }
+      return { ...value, references: [raw], profile: { introduction: [], personal: ['示例甲 [邮箱]'], relationship: [], dimensions: [] }, history: [{ role: 'user', text: JSON.stringify({ id: 'example@example.com', sourceIds: ['13800138000'] }), references: [raw] }, { role: 'assistant', text: '示例甲 13800138000' }], checkpoint: JSON.stringify({ processing: 'old-rules', checkpoint: 'unprocessed-native-history' }) }
     },
     runtime: { run: async input => { sent = input; return { text: '合成回答', usage: {}, checkpoint: 'fresh-native-history' } } },
     secrets: { encrypt: value => value, decrypt: value => value },

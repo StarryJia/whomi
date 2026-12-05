@@ -67,6 +67,8 @@ function field(value: unknown, key: string): unknown {
   return Object.getOwnPropertyDescriptor(value, key)?.value
 }
 
+export const olderDatabaseAction = '当前版本不支持旧版资料库，请清空旧数据或选择空目录后重试。'
+
 // Journal records carry control codes instead of localized UI actions.
 const businessRules: Record<string, string> = {
   DB_VERSION_UNSUPPORTED: '请升级应用后打开资料库。',
@@ -144,6 +146,9 @@ export function failureFromUnknown(error: unknown, context: FailureContext = {})
       const detail = explanation(field(error, 'action'), context.secrets)
       if (detail !== undefined) evidence.businessDetail = detail
     }
+  }
+  if (diagnostic?.decisionCode === 'DB_VERSION_UNSUPPORTED' && /^Database schema version \d+ is older than baseline version \d+$/.test(diagnostic.detail ?? '')) {
+    evidence.businessDetail ??= olderDatabaseAction
   }
   evidence.businessDetail ??= knownRule(diagnostic?.decisionCode)
     ?? (diagnostic?.origin === 'whomi' ? knownRule(diagnostic.code) : undefined)

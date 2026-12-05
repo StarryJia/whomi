@@ -1,58 +1,15 @@
-export const schemaVersion = 18
-
-const legacyMessageKinds = "'text','image','audio','video','file','sticker','link','location','reply','forward','system','unknown'"
-
-function messageTable(table: 'messages' | 'messages_next', kinds: string): string {
-  return `CREATE TABLE ${table} (
- id INTEGER PRIMARY KEY AUTOINCREMENT,
- conversation_id INTEGER NOT NULL REFERENCES conversations(id),
- member_id INTEGER,
- sender_kind TEXT NOT NULL CHECK(sender_kind IN ('member','system','unknown')),
- sender_name TEXT NOT NULL,
- sent_at_ms INTEGER CHECK(sent_at_ms BETWEEN -9007199254740991 AND 9007199254740991),
- time_raw TEXT,
- time_precision TEXT NOT NULL DEFAULT 'unknown' CHECK(time_precision IN ('millisecond','second','minute','unknown')),
- timezone TEXT,
- kind TEXT NOT NULL CHECK(kind IN (${kinds})),
- text TEXT NOT NULL,
- ordinal INTEGER NOT NULL CHECK(ordinal>=0),
- source_type TEXT,
- extra TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(extra) AND json_type(extra)='object'),
- time_bucket INTEGER GENERATED ALWAYS AS (CASE WHEN sent_at_ms IS NULL THEN 1 ELSE 0 END) STORED,
- sort_time INTEGER GENERATED ALWAYS AS (coalesce(sent_at_ms,0)) STORED,
- UNIQUE(id,conversation_id),
- FOREIGN KEY(member_id,conversation_id) REFERENCES memberships(id,conversation_id),
- CHECK((sender_kind='member' AND member_id IS NOT NULL) OR (sender_kind!='member' AND member_id IS NULL))
-) STRICT;`
-}
-
-const messageIndexes = `CREATE INDEX messages_read_order ON messages(conversation_id,time_bucket,sort_time,id);
-CREATE INDEX messages_member ON messages(member_id,conversation_id);`
-
-export const legacyMessageSchema = `${messageTable('messages', legacyMessageKinds)}\n${messageIndexes}`
-
-const storedMessageColumns = `id,conversation_id,member_id,sender_kind,sender_name,sent_at_ms,
- time_raw,time_precision,timezone,kind,text,ordinal,source_type,extra`
-export const messageKindSchema = `
-${messageTable('messages_next', `${legacyMessageKinds},'contact','call','poke'`)}
-INSERT INTO messages_next (${storedMessageColumns}) SELECT ${storedMessageColumns} FROM messages;
--- 已删除的编号不能重用，即使消息表为空。
-INSERT INTO sqlite_sequence(name,seq) SELECT 'messages_next',0
- WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name='messages_next');
-UPDATE sqlite_sequence SET seq=max(seq,coalesce((SELECT seq FROM sqlite_sequence WHERE name='messages'),0))
- WHERE name='messages_next';
-DROP TABLE messages;
-ALTER TABLE messages_next RENAME TO messages;
-${messageIndexes}
-`
+export const schemaVersion = 19
 
 export const schema = `
 CREATE TABLE conversations (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  title TEXT NOT NULL,
  kind TEXT NOT NULL CHECK(kind IN ('direct','group','unknown')),
- created_at_ms INTEGER NOT NULL
+ created_at_ms INTEGER NOT NULL,
+ pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
+ list_rank INTEGER NOT NULL DEFAULT 0
 ) STRICT;
+CREATE INDEX conversations_list_order ON conversations(pinned DESC,list_rank,id DESC);
 CREATE TABLE source_conversations (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
  conversation_id INTEGER NOT NULL REFERENCES conversations(id),
@@ -110,7 +67,9 @@ CREATE TABLE import_jobs (
  created_at_ms INTEGER NOT NULL,
  completed_at_ms INTEGER,
  error_code TEXT,
- error_action TEXT
+ error_action TEXT,
+ phase TEXT NOT NULL DEFAULT 'preparing' CHECK(phase IN ('preparing','scanning','awaiting_confirmation','staging','validating','awaiting_commit','committing','completed','partially_completed','failed','cancelled')),
+ metadata TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata))
 ) STRICT;
 CREATE TABLE import_results (
  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -124,12 +83,36 @@ CREATE TABLE import_results (
  committed_at_ms INTEGER,
  error_code TEXT,
  error_action TEXT,
+ phase TEXT NOT NULL DEFAULT 'pending' CHECK(phase IN ('pending','blocked','staged','committing','saved','duplicate','failed','cancelled')),
+ metadata TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata)),
  UNIQUE(job_id,candidate_id),
  UNIQUE(id,conversation_id),
  CHECK(status!='committed' OR (committed_at_ms IS NOT NULL AND conversation_id IS NOT NULL))
 ) STRICT;
 CREATE INDEX import_results_conversation ON import_results(conversation_id);
-${legacyMessageSchema}
+CREATE TABLE messages (
+ id INTEGER PRIMARY KEY AUTOINCREMENT,
+ conversation_id INTEGER NOT NULL REFERENCES conversations(id),
+ member_id INTEGER,
+ sender_kind TEXT NOT NULL CHECK(sender_kind IN ('member','system','unknown')),
+ sender_name TEXT NOT NULL,
+ sent_at_ms INTEGER CHECK(sent_at_ms BETWEEN -9007199254740991 AND 9007199254740991),
+ time_raw TEXT,
+ time_precision TEXT NOT NULL DEFAULT 'unknown' CHECK(time_precision IN ('millisecond','second','minute','unknown')),
+ timezone TEXT,
+ kind TEXT NOT NULL CHECK(kind IN ('text','image','audio','video','file','sticker','link','location','reply','forward','system','unknown','contact','call','poke')),
+ text TEXT NOT NULL,
+ ordinal INTEGER NOT NULL CHECK(ordinal>=0),
+ source_type TEXT,
+ extra TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(extra) AND json_type(extra)='object'),
+ time_bucket INTEGER GENERATED ALWAYS AS (CASE WHEN sent_at_ms IS NULL THEN 1 ELSE 0 END) STORED,
+ sort_time INTEGER GENERATED ALWAYS AS (coalesce(sent_at_ms,0)) STORED,
+ UNIQUE(id,conversation_id),
+ FOREIGN KEY(member_id,conversation_id) REFERENCES memberships(id,conversation_id),
+ CHECK((sender_kind='member' AND member_id IS NOT NULL) OR (sender_kind!='member' AND member_id IS NULL))
+) STRICT;
+CREATE INDEX messages_read_order ON messages(conversation_id,time_bucket,sort_time,id);
+CREATE INDEX messages_member ON messages(member_id,conversation_id);
 CREATE TABLE message_keys (
  conversation_id INTEGER NOT NULL,
  id_namespace TEXT NOT NULL CHECK(length(id_namespace)>0),
@@ -191,27 +174,26 @@ CREATE TABLE conversation_summaries (
  status TEXT NOT NULL CHECK(status IN ('pending','ready','failed')),
  updated_at_ms INTEGER
 ) STRICT;
-`
-
-export const selfOptOutSchema = `
 CREATE TABLE self_opt_outs (
  conversation_id INTEGER PRIMARY KEY REFERENCES conversations(id)
 ) STRICT;
-INSERT INTO self_opt_outs(conversation_id)
-SELECT DISTINCT s.conversation_id FROM self_confirmations s
-WHERE s.status='revoked' AND NOT EXISTS (
- SELECT 1 FROM self_confirmations c WHERE c.conversation_id=s.conversation_id AND c.status='confirmed'
-);
+CREATE TABLE import_staging_areas (
+ job_id INTEGER NOT NULL REFERENCES import_jobs(id),
+ path TEXT PRIMARY KEY,
+ app_directory TEXT NOT NULL,
+ root TEXT NOT NULL,
+ identity TEXT NOT NULL
+) STRICT;
+CREATE TABLE legacy_insight_source_classification (
+ message_id INTEGER PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+ member_id INTEGER,
+ sender_kind TEXT NOT NULL,
+ sender_name TEXT NOT NULL,
+ kind TEXT NOT NULL
+) STRICT;
+CREATE INDEX legacy_insight_source_member ON legacy_insight_source_classification(member_id);
+CREATE VIEW visible_memberships AS SELECT m.* FROM memberships m
+ WHERE NOT EXISTS (SELECT 1 FROM legacy_insight_source_classification l WHERE l.member_id=m.id)
+ OR EXISTS (SELECT 1 FROM messages x WHERE x.member_id=m.id AND x.conversation_id=m.conversation_id)
+ OR EXISTS (SELECT 1 FROM self_confirmations s WHERE s.member_id=m.id AND s.source='user');
 `
-
-export const importStateSchema = `
-ALTER TABLE import_jobs ADD COLUMN phase TEXT NOT NULL DEFAULT 'preparing' CHECK(phase IN ('preparing','scanning','awaiting_confirmation','staging','validating','awaiting_commit','committing','completed','partially_completed','failed','cancelled'));
-ALTER TABLE import_jobs ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata));
-ALTER TABLE import_results ADD COLUMN phase TEXT NOT NULL DEFAULT 'pending' CHECK(phase IN ('pending','blocked','staged','committing','saved','duplicate','failed','cancelled'));
-ALTER TABLE import_results ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(metadata));
-UPDATE import_jobs SET phase=CASE status WHEN 'running' THEN 'committing' ELSE CASE status WHEN 'pending' THEN 'preparing' ELSE status END END;
-UPDATE import_results SET phase=CASE status WHEN 'committed' THEN CASE WHEN added_count=0 THEN 'duplicate' ELSE 'saved' END WHEN 'running' THEN 'committing' ELSE status END;
-CREATE TABLE import_staging_areas (job_id INTEGER NOT NULL REFERENCES import_jobs(id), path TEXT PRIMARY KEY, app_directory TEXT NOT NULL, root TEXT NOT NULL, identity TEXT NOT NULL) STRICT;
-`
-
-

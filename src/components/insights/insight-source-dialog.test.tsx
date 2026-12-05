@@ -3,7 +3,8 @@ import { createRef } from 'react'
 import { expect, test, vi } from 'vitest'
 import { InsightSourceDialog } from './insight-source-dialog'
 import { InsightsLibrary, type RenderInsightSource } from './insights-library'
-import { dimensionKeys, type InsightCitationWindow, type InsightReport } from '../../shared/conversation-insights'
+import { dimensionKeys, type InsightCitationWindow } from '../../shared/conversation-insights'
+import { fixtureInsightReport } from '../../../tests/backend/insight-report-fixture'
 import type { MessagePage, MessageView } from '../../shared/desktop-api'
 
 function message(id: string): MessageView {
@@ -16,7 +17,7 @@ function source(ids = ['10', '11', '12'], highlightIds = [ids[0]]): InsightCitat
     start: { id: ids[0], timeBucket: 0, sortTime: 10 }, end: { id: ids.at(-1)!, timeBucket: 0, sortTime: 12 }, rangeEndCursor: 'end',
     page: { items: ids.map(message), beforeCursor: 'before', afterCursor: 'after', snapshotMaxId: '40' }, highlightIds }
 }
-test('旧报告的引用位置按系统通知展示，保留高亮和原文', async () => {
+test('报告引用的系统消息按系统通知展示，保留高亮和原文', async () => {
   const data = source(['10'], ['10'])
   if (data.status !== 'available') throw Error('缺少测试原文')
   Object.assign(data.page.items[0], { kind: 'system', senderKind: 'system', memberId: null, senderName: '旧导出昵称', text: '你撤回了一条消息' })
@@ -27,7 +28,7 @@ test('旧报告的引用位置按系统通知展示，保留高亮和原文', as
   expect(screen.queryByText('旧导出昵称')).not.toBeInTheDocument()
 })
 function props(readCitation = vi.fn(async () => source())) {
-  return { taskId: '7', citationId: 'e1', phrase: '那次准备', conversationTitle: '小林', onClose: vi.fn(), returnFocus: createRef<HTMLButtonElement>(),
+  return { taskId: '7', citationId: 'c1', phrase: '那次准备', conversationTitle: '小林', onClose: vi.fn(), returnFocus: createRef<HTMLButtonElement>(),
     readCitation, client: { locateSource: vi.fn(), readMessages: vi.fn(async (input: { limit?: number }): Promise<MessagePage> => {
       if (input.limit !== undefined && input.limit !== 100) throw new Error('INVALID_CURSOR')
       return { items: [message('9')], beforeCursor: null, afterCursor: 'before', snapshotMaxId: '40' }
@@ -35,30 +36,27 @@ function props(readCitation = vi.fn(async () => source())) {
 }
 test('新报告四维的场景短语打开对应原文，仅高亮引用消息并在关闭后恢复焦点', async () => {
   const phrases = ['与朋友交谈后恢复了精力', '核对场地开放时间', '先询问对方能否提早出门', '提议把集合点定下来']
-  const citations = dimensionKeys.map((axis, i) => ({ id: axis, conversationId: '9',
-    sources: [{ messageId: String(10 + i), revision: 'r1' }, { messageId: '20', revision: 'r2' }] }))
-  const report: InsightReport = { format: 'conversation-insights-v1', citations, limitations: [],
-    aboutYou: [{ content: [{ text: '你逐项确认见面安排', citationId: 'JP' }] }],
-    relationship: [{ content: [{ text: '你们商量何时出门', citationId: 'TF' }] }],
-    judgments: dimensionKeys.map((dimension, i) => ({ dimension, direction: null, confidence: 'insufficient',
-      content: [{ text: '你' }, { text: phrases[i], citationId: dimension }, { text: '。' }], text: '你' + phrases[i] + '。',
-      supportingSources: citations[i].sources, counterexampleSources: [], alternativeExplanations: [], limitations: [] })) }
+  const observations = Object.fromEntries(dimensionKeys.map((axis, index) => [axis,
+    '你[' + phrases[index] + '](cite:' + (10 + index) + ',20)。']))
+  const sources = ['10', '11', '12', '13', '20'].map(messageId => ({ messageId, revision: 'a'.repeat(64) }))
+  const report = fixtureInsightReport({ observations }, sources, '9')
+  const { citations, format, dimensions } = report
   const readCitation = vi.fn(async ({ citationId }: { citationId: string }) => {
     const ids = citations.find(ref => ref.id === citationId)!.sources.map(ref => ref.messageId)
     return source([ids[0], '19', ids[1]], ids)
   })
   const renderSource = vi.fn<RenderInsightSource>(target => <InsightSourceDialog {...target} readCitation={readCitation} client={props().client} />)
   render(<InsightsLibrary selectedId="7" tasks={[{ id: '7', conversationId: '9', conversationTitle: '小林', modelId: 'm',
-    state: 'completed', analyzedMessages: 20, totalMessages: 20, skippedMessages: 0, usage: {}, valid: true, eventSequence: 1, report }]}
+    state: 'completed', analyzedMessages: 20, totalMessages: 20, skippedMessages: 0, usage: {}, valid: true, eventSequence: 1, reportSummary: { format, dimensions } }]}
     conversations={[]} loading={false} error="" retry={vi.fn()} onSelect={vi.fn()} onReturn={vi.fn()} onTask={vi.fn()}
     onConversations={vi.fn()} onRenameBusy={vi.fn()} getReport={async () => report} renderSource={renderSource} />)
   for (const [i, phrase] of phrases.entries()) {
-    const link = screen.getByRole('button', { name: phrase })
+    const link = await screen.findByRole('button', { name: phrase })
     await waitFor(() => expect(link).not.toHaveAttribute('aria-disabled'))
     fireEvent.click(link)
     const dialog = screen.getByRole('dialog')
     const citation = citations[i]
-    expect(renderSource).toHaveBeenLastCalledWith(expect.objectContaining({ citationId: citation.id, phrase, quote: undefined }))
+    expect(renderSource).toHaveBeenLastCalledWith(expect.objectContaining({ citationId: citation.id, phrase }))
     expect(readCitation).toHaveBeenLastCalledWith({ taskId: '7', citationId: citation.id })
     expect(dialog).toHaveTextContent('引用：' + phrase)
     await screen.findByText('原文' + citation.sources[0].messageId)
@@ -68,7 +66,7 @@ test('新报告四维的场景短语打开对应原文，仅高亮引用消息�
     fireEvent.click(screen.getByRole('button', { name: '关闭原文' }))
     expect(link).toHaveFocus()
   }
-  expect(screen.getByRole('article')).not.toHaveTextContent(/不同的线索见|这项观察可以对照|第 1 条引用消息|这条消息|另一条消息/)
+  expect(screen.getAllByRole('button').filter(button => button.getAttribute('aria-haspopup') === 'dialog')).toHaveLength(4)
 })
 test('署名旁显示完整日期，并保留无法解析的原始时间', async () => {
   const data = source(['1', '2', '3'])
@@ -162,7 +160,7 @@ test('跨页原消息读取失败后可重试，打开另一处引用时丢弃�
   expect(await screen.findByRole('alert')).toHaveTextContent('未找到原消息')
   expect(screen.getByText('原文11')).toBeVisible()
   fireEvent.click(screen.getByRole('button', { name: '重试' }))
-  view.rerender(<InsightSourceDialog {...p} citationId="e2" phrase="另一次准备" />)
+  view.rerender(<InsightSourceDialog {...p} citationId="c2" phrase="另一次准备" />)
   await screen.findByText('原文30')
   await act(async () => { finish(source(['90'], ['90'])) })
   expect(screen.queryByText('原文90')).not.toBeInTheDocument()
@@ -179,35 +177,8 @@ test('从跨页回复直接回到最初打开的报告引用', async () => {
   fireEvent.click(screen.getByRole('button', { name: '回到引用' }))
   expect(await screen.findByText('原文10')).toBeVisible()
   expect(screen.queryByRole('button', { name: '返回引用位置' })).toBeNull()
-  expect(read.mock.calls).toEqual([[{ taskId: '7', citationId: 'e1' }], [{ taskId: '7', citationId: 'e1' }]])
+  expect(read.mock.calls).toEqual([[{ taskId: '7', citationId: 'c1' }], [{ taskId: '7', citationId: 'c1' }]])
   expect(screen.getByRole('region', { name: '引用聊天记录' })).toHaveFocus()
-})
-test('点击引文直接定位原句，只标记这条来源消息中的引文', async () => {
-  const window = source(['20', '21'], ['20', '21'])
-  if (window.status !== 'available') throw Error('缺少测试原文')
-  window.page.items[0].text = '我们周末再约，好吗？'
-  window.page.items[1].text = '好呀，我们周末再约。'
-  const read = vi.fn().mockResolvedValue(window)
-  render(<InsightSourceDialog {...props(read)} quote="周末再约" quoteMessageId="21" />)
-  expect(await screen.findByText('周末再约')).toBeVisible()
-  expect(read).toHaveBeenCalledExactlyOnceWith({ taskId: '7', citationId: 'e1', messageId: '21' })
-  const region = screen.getByRole('region', { name: '引用聊天记录' })
-  const mark = region.querySelector('mark')
-  expect(mark).toHaveTextContent('周末再约')
-  expect(mark?.closest('[data-message-id]')).toHaveAttribute('data-message-id', '21')
-  expect(region.querySelector('[data-message-id="20"] mark')).toBeNull()
-
-  Object.defineProperties(region, { clientHeight: { value: 300 }, scrollHeight: { value: 1500 } })
-  vi.spyOn(region, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 300))
-  vi.spyOn(region.querySelector('[data-message-id="21"]')!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -700, 400, 900))
-  vi.spyOn(mark!, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, -690, 80, 20))
-  fireEvent.scroll(region, { target: { scrollTop: 700 } })
-  fireEvent.click(screen.getByRole('button', { name: '回到引用' }))
-  expect(region).toHaveFocus()
-
-  expect(screen.queryByRole('button', { name: '回到引用' })).toBeNull()
-  expect(mark).toBeVisible()
-  expect(read).toHaveBeenCalledOnce()
 })
 test('records the actual missing highlight separately from a successful citation read', async () => {
   const saved = window.whomi, conversation = vi.fn()
@@ -234,7 +205,7 @@ test('原文读取失败可重试，成功后仅保留当前引用及高亮', as
   expect(screen.queryByText(/^\d+\s*\/\s*\d+$/)).toBeNull()
   expect(screen.queryByText('正在读取原文…')).toBeNull()
   expect(screen.getByRole('region', { name: '引用聊天记录' })).toHaveFocus()
-  expect(read.mock.calls).toEqual([[{ taskId: '7', citationId: 'e1' }], [{ taskId: '7', citationId: 'e1' }]])
+  expect(read.mock.calls).toEqual([[{ taskId: '7', citationId: 'c1' }], [{ taskId: '7', citationId: 'c1' }]])
 })
 test('上下滚动分别加载前后文，每个方向读完后不会重复请求', async () => {
   const p = props()
@@ -291,12 +262,12 @@ test('打开新引用后忽略前一处引用迟到的上下文', async () => {
   const region = screen.getByRole('region', { name: '引用聊天记录' })
   fireEvent.scroll(region, { target: { scrollTop: 0 } })
   expect(p.client.readMessages).toHaveBeenCalledOnce()
-  view.rerender(<InsightSourceDialog {...p} citationId="e2" phrase="另一次准备" />)
+  view.rerender(<InsightSourceDialog {...p} citationId="c2" phrase="另一次准备" />)
   await screen.findByText('原文30')
   await act(async () => { finishPage({ items: [message('9')], beforeCursor: null, afterCursor: 'before', snapshotMaxId: '40' }) })
   expect(screen.queryByText('原文9')).not.toBeInTheDocument()
   expect(screen.getByText('原文30')).toBeInTheDocument()
-  expect(read).toHaveBeenLastCalledWith({ taskId: '7', citationId: 'e2' })
+  expect(read).toHaveBeenLastCalledWith({ taskId: '7', citationId: 'c2' })
 })
 
 test('新引用载入期间只显示加载状态，旧请求不能覆盖新引用', async () => {
@@ -306,7 +277,7 @@ test('新引用载入期间只显示加载状态，旧请求不能覆盖新引�
     .mockImplementationOnce(() => new Promise(resolve => { finishCitation = resolve }))
   const p = props(read)
   const view = render(<InsightSourceDialog {...p} />)
-  view.rerender(<InsightSourceDialog {...p} citationId="e2" phrase="另一次准备" />)
+  view.rerender(<InsightSourceDialog {...p} citationId="c2" phrase="另一次准备" />)
   expect(screen.getByRole('status')).toHaveTextContent('正在读取原文…')
   await act(async () => { finishCitation(source(['40'], ['40'])) })
   await act(async () => { finishPrevious(source(['30'], ['30'])) })

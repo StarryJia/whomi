@@ -1,19 +1,8 @@
-import type { InsightReport } from '../../src/shared/conversation-insights'
+import type { DialogueInsightProfile } from '../data/ai/turn-profile'
 import { estimateFrozenInstructionTokens } from '../agent/instruction-budget'
 import { assembleDialoguePrompt, type MethodologySnapshot } from '../data/ai/methodology'
 
-function readerObservations(report: InsightReport) {
-  const paragraphs = (section: InsightReport['aboutYou']) => section.map(paragraph => paragraph.content.map(part => part.text).join(''))
-  return {
-    aboutYou: paragraphs(report.aboutYou),
-    relationship: paragraphs(report.relationship),
-    ...(report.limitations?.length && { limitations: report.limitations }),
-    ...(report.safetyLead && { safetyLead: true }),
-    ...(report.safetyNotice && { safetyNotice: report.safetyNotice }),
-  }
-}
-
-export function fitDialogueInstructions(snapshot: MethodologySnapshot, editable: string, profile: InsightReport | null, skill: string | undefined, budget: number) {
+export function fitDialogueInstructions(snapshot: MethodologySnapshot, editable: string, profile: DialogueInsightProfile | null, skill: string | undefined, budget: number) {
   const frozen = [snapshot.methodology.body, snapshot.hostAdapter.instructions]
   const frozenDiscount = frozen.reduce((total, text) => total + Buffer.byteLength(text) - estimateFrozenInstructionTokens(text), 0)
   function withReport(report: unknown) {
@@ -23,14 +12,14 @@ export function fitDialogueInstructions(snapshot: MethodologySnapshot, editable:
     const tokens = Buffer.byteLength(text) - frozenDiscount - Math.floor(chineseCharacters * 1.5)
     return { text, tokens }
   }
-  const full = withReport(profile && !profile.limitations?.length ? { ...profile, limitations: undefined } : profile)
+  const full = withReport(profile)
   if (!profile || full.tokens <= budget) return full
-  // 阅读页定位引文用的修订标识无需参与对话，仍一并保留报告的解释和局限。
-  const sections = readerObservations(profile)
-  const judgments = profile.judgments?.map(({ dimension, direction, confidence, text, alternativeExplanations, limitations }) =>
-    ({ dimension, direction, confidence, text, alternativeExplanations, limitations }))
-  const observations = withReport({ ...sections, judgments })
+  const narrative = {
+    riskNotice: profile.riskNotice,
+    personal: profile.personal.slice(0, 1), relationship: profile.relationship.slice(0, 1),
+  }
+  const observations = withReport({ ...narrative, dimensions: profile.dimensions.map(item => item.label) })
   if (observations.tokens <= budget) return observations
-  const narrative = withReport({ ...sections, partial: true })
-  return narrative.tokens <= budget ? narrative : withReport(null)
+  const minimal = withReport(narrative)
+  return minimal.tokens <= budget ? minimal : withReport(null)
 }

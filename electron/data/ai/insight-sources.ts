@@ -1,7 +1,5 @@
 import { createHash } from 'node:crypto'
-import type { InsightReport, InsightScope, InsightScopePreview, InsightSnapshot, InsightSourceMessage, InsightSourceRef } from '../../../src/shared/conversation-insights'
-import { defaultProcessing, type ProcessingSettings } from '../../../src/shared/settings-contract'
-import { createMessageProcessor } from '../../main/message-processing'
+import type { InsightScope, InsightScopePreview, InsightSnapshot, InsightSourceMessage, InsightSourceRef } from '../../../src/shared/conversation-insights'
 import { BoundaryError } from '../../../src/shared/desktop-validation'
 import type { Store } from '../db/open'
 import { confirmedSelfSql } from '../db/self'
@@ -124,69 +122,6 @@ function readSavedInsightSources(
     }
   }
   return verified
-}
-
-export function quotedInsightPhrases(prose: string): Set<string> {
-  return new Set(Array.from(prose.matchAll(/「([^「」]{1,240})」|“([^“”]{1,240})”|『([^『』]{1,240})』|"([^"]{1,240})"|‘([^‘’]{1,240})’/gu),
-    match => (match[1] ?? match[2] ?? match[3] ?? match[4] ?? match[5]).trim()).filter(phrase => phrase.length > 0 && phrase.length <= 240))
-}
-
-export function populateReportExcerpts(db: Store['reader'], conversationId: bigint, snapshot: StoredInsightSnapshot | undefined, report: InsightReport, processing?: ProcessingSettings) {
-  if (!snapshot) {
-    // 详情只展示本次能对照原文核验的摘录。
-    for (const item of report.judgments ?? []) {
-      for (const ref of [...item.supportingSources, ...item.counterexampleSources]) delete ref.excerpts
-    }
-    return
-  }
-  const judgments = (report.judgments ?? []).filter(judgment => judgment.content === undefined)
-  const citations = new Map(report.citations.map(citation => [citation.id, citation]))
-  const refs = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources])
-  const ids = new Set(refs.map(ref => ref.messageId))
-  for (const citation of citations.values()) {
-    for (const ref of citation.sources) ids.add(ref.messageId)
-  }
-  if (!ids.size) return
-  const originals = readSavedInsightSources(db, conversationId, snapshot, ids)
-  const processor = createMessageProcessor(processing ?? defaultProcessing, [])
-  const protectedTexts = new Map<string, string>()
-  for (const [id, source] of originals) {
-    const message = processor.prepare([{ id, text: source.text, senderName: '', kind: 'text' }])[0]
-    protectedTexts.set(id, message?.text ?? '')
-  }
-  function originalText(ref: InsightSourceRef) {
-    const source = originals.get(ref.messageId)
-    return source?.revision === ref.revision ? source.text : undefined
-  }
-  function matches(ref: InsightSourceRef, phrase: string) {
-    return originalText(ref)?.includes(phrase) && protectedTexts.get(ref.messageId)?.includes(phrase)
-  }
-  for (const judgment of judgments) {
-    const prose = [judgment.text, ...judgment.alternativeExplanations, ...judgment.limitations].join('\n')
-    const quoted = quotedInsightPhrases(prose)
-    for (const ref of [...judgment.supportingSources, ...judgment.counterexampleSources]) {
-      const original = originalText(ref)
-      if (original === undefined) {
-        delete ref.excerpts
-        continue
-      }
-      const candidates = ref.excerpts?.length ? ref.excerpts : [...quoted]
-      ref.excerpts = candidates.filter(phrase => matches(ref, phrase)).slice(0, 400)
-      // 只有完整短消息才可替代未保存的引语，避免任取首句或展开已脱敏资料。
-      const whole = original.trim()
-      if (!ref.excerpts.length && processing && whole && whole.length <= 64 && protectedTexts.get(ref.messageId)?.trim() === whole) {
-        ref.excerpts = [whole]
-      }
-    }
-  }
-  for (const paragraph of [...report.aboutYou, ...report.relationship]) {
-    for (const part of paragraph.content) {
-      const citation = part.citationId && citations.get(part.citationId)
-      if (!citation || citation.sources.some(ref => originalText(ref) === undefined)) continue
-      const matching = citation.sources.filter(ref => matches(ref, part.text))
-      if (matching.length === 1) part.quoteMessageId = matching[0].messageId
-    }
-  }
 }
 
 export function readInsightCitationIds(
