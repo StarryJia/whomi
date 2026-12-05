@@ -59,23 +59,27 @@ function legacySnapshot(mode: 'insight' | 'dialogue') {
   return JSON.stringify({ schemaVersion, methodology, ...legacySnapshots[mode] })
 }
 
-test('升级后恢复已成稿的旧断点，无需再次请求模型即可打开引用原文', async () => {
+test('升级后恢复含 2001 条引用来源的旧成稿断点，无需再次请求模型即可打开引用原文', async () => {
   const { ai, task, service, store, requests } = await setup()
+  const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal) VALUES(?,1,1,'member','本人','text','合成记录',?)")
+  store.writer.transaction(() => { for (let i = 2; i <= 2001; i++) insert.run(i, i - 1) })()
   const first = await task('old-completed-draft')
   const { snapshot } = ai.analysisContext(first.id)
   store.writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(legacySnapshot('insight'), first.id)
   const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
+  const ids = snapshot.sources.map(ref => ref.messageId)
+  const fragments = Array.from({ length: Math.ceil(ids.length / 200) }, (_, i) => ({ sources: snapshot.sources.slice(i * 200, (i + 1) * 200) }))
   const report = { format: INSIGHT_PROMPT_VERSION, aboutYou: section, relationship: section,
-    citations: [{ id: 'walk', conversationId: '1', fragments: [{ sources: snapshot.sources }] }] }
+    citations: [{ id: 'walk', conversationId: '1', fragments }] }
   await ai.saveInsightCheckpoint(first.id, JSON.stringify({ version: 'pi-insight-v1', taskId: first.id, checkpoint: 'done',
-    processing: defaultProcessing, coverage: { coveredMessageIds: ['1'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0, report }), ['1'])
+    processing: defaultProcessing, coverage: { coveredMessageIds: ids, partial: {} }, requests: 1, stalled: 0, input: 0, output: 0, report }), ids)
   await ai.saveAnalysis(first.id, { state: 'stopped' })
   await service.continueAnalysis(first.id)
   await service.idle()
   expect(requests).toHaveLength(0)
   expect(ai.getAnalysis(first.id).state).toBe('completed')
   expect(ai.getReport(first.id).citations).toEqual([{ id: 'walk', conversationId: '1', sources: snapshot.sources }])
-  expect(await ai.readInsightCitation({ taskId: first.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
+  expect(await ai.readInsightCitation({ taskId: first.id, citationId: 'walk' })).toMatchObject({ status: 'available', highlightIds: ids })
 })
 
 test('维度引用未知场景时提示核对编号与本人发言，修正后保存场景分析', async () => {
@@ -408,6 +412,8 @@ test('十五版资料库迁移保留旧报告引文和无方法的未完成任�
   await service.idle()
   const report = ai.getReport(completed.id)
   const unfinished = await task('unfinished'), answer = await turn('unfinished-turn')
+  await ai.saveInsightCheckpoint(unfinished.id, JSON.stringify({ version: 'pi-insight-v1', taskId: unfinished.id, checkpoint: 'v15-read',
+    processing: defaultProcessing, coverage: { coveredMessageIds: ['1'], partial: {} }, requests: 1, stalled: 0, input: 0, output: 0 }), ['1'])
   await ai.saveAnalysis(unfinished.id, { state: 'stopped' })
   await ai.saveTurn(answer.id, { state: 'failed' })
   store.writer.exec('DROP TABLE ai_insight_evidence_cards; ALTER TABLE ai_analysis_tasks DROP COLUMN methodology_snapshot; ALTER TABLE ai_turns DROP COLUMN methodology_snapshot; ALTER TABLE ai_request_usage DROP COLUMN model_id; ALTER TABLE ai_request_usage DROP COLUMN model_version; ALTER TABLE ai_analysis_tasks DROP COLUMN model_history; PRAGMA user_version=15;')
@@ -426,10 +432,22 @@ test('十五版资料库迁移保留旧报告引文和无方法的未完成任�
   expect(restored.turnContext(answer.id)).not.toHaveProperty('methodology')
   const requests: RuntimeInput[] = []
   const legacy = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(restored, method), restored, args), secrets: { encrypt: String, decrypt: String },
-    runtime: { run: async input => { requests.push(input); throw new Error('synthetic stop after inspecting request') } } })
+    runtime: { run: async (input, { insight }) => {
+      requests.push(input)
+      if (!insight) return { text: '合成回答', checkpoint: 'turn-done', usage: {} }
+      expect(input.checkpoint).toBe('v15-read')
+      const section = [{ content: [{ text: '周末一起散步', citationId: 'walk' }] }]
+      const judgments = legacySampleJudgments().map(({ confidence, ...row }) => row)
+      return { text: JSON.stringify({ aboutYou: section, relationship: section, judgments,
+        citations: [{ id: 'walk', fragments: [{ messageIds: ['1'] }] }] }), checkpoint: 'v15-done', usage: {} }
+    } } })
   cleanup.push(() => legacy.close())
   await legacy.continueAnalysis(unfinished.id)
   await legacy.idle()
+  expect(restored.getAnalysis(unfinished.id).state).toBe('completed')
+  const resumed = restored.getReport(unfinished.id)
+  expect(resumed.citations).toEqual([{ id: 'walk', conversationId: '1', sources: restored.analysisContext(unfinished.id).snapshot.sources }])
+  expect(resumed.judgments?.map(row => row.confidence)).toEqual(Array(4).fill(undefined))
   await legacy.retryTurn(answer.id)
   await legacy.idle()
   expect(requests).toHaveLength(2)

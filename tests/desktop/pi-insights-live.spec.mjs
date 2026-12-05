@@ -266,6 +266,7 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
     const inspected = new Set()
     const highlights = []
     for (const [index, link] of links.entries()) {
+      expect(link).not.toHaveProperty('quoteMessageId')
       if (inspected.has(link.citationId)) continue
       inspected.add(link.citationId)
       const citation = report.citations.find(c => c.id === link.citationId)
@@ -273,14 +274,9 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
       await link.control.click()
       await expect(page.getByRole('dialog')).toContainText('引用：' + link.text)
       const region = page.getByRole('region', { name: '引用聊天记录' })
-      const ids = link.quoteMessageId ? [link.quoteMessageId] : citation.sources.map(source => source.messageId)
-      if (link.quoteMessageId) {
-        expect(citation.sources.some(source => source.messageId === link.quoteMessageId)).toBe(true)
-        await expect(region.locator('[data-citation=true] mark')).toHaveText(link.text)
-      }
+      const ids = citation.sources.map(source => source.messageId)
       const earliest = Math.min(...ids.map(Number))
       await expect(region.locator('[data-citation=true][data-message-id="' + earliest + '"]')).toBeAttached()
-      if (!link.quoteMessageId) await expect(region.locator('mark')).toHaveCount(0)
       for (const id of ids) {
         const line = region.locator('[data-citation=true][data-message-id="' + id + '"]')
         while (!(await line.count())) {
@@ -292,6 +288,8 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
         }
         await expect(line).toContainText(source.messages[Number(id) - 1].content)
       }
+      await expect(region.locator('mark')).toHaveCount(0)
+      await expect(region.locator('[data-citation=true]')).toHaveCount(ids.length)
       await shot('source-' + index)
       highlights.push({ citationId: citation.id, text: link.text, ids })
       await button('关闭原文').click()

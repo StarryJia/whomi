@@ -1,27 +1,45 @@
 import type { InsightInline, InsightReport, InsightSourceRef } from '../../../src/shared/conversation-insights'
 import type { ProcessingSettings } from '../../../src/shared/settings-contract'
-import { createMessageProcessor, passwordValues } from '../../main/message-processing'
+import { createMessageProcessor, mergeRedactionRanges, passwordValues } from '../../main/message-processing'
 import type { Store } from '../db/open'
 import { quotedInsightPhrases, readCurrentInsightSources } from './insight-sources'
 
-function protectSceneContent(content: InsightInline[], phrases: string[]) {
-  // 密码可能跨越引用边界，须在全文定位，再保留各片段的引用。
+function protectSceneContent(content: InsightInline[], phrases: ReadonlySet<string>, redactionRanges?: ReturnType<typeof createMessageProcessor>['redactionRanges']) {
   const text = content.map(part => part.text).join('')
-  const hidden = new Uint8Array(text.length)
-  for (const phrase of phrases) {
-    for (let start = text.indexOf(phrase); start >= 0; start = text.indexOf(phrase, start + 1)) {
-      hidden.fill(1, start, start + phrase.length)
+  const ranges = redactionRanges?.(text) ?? []
+  // 拼接既可能补全一个标识，也可能因相邻数字使单片原本有效的匹配消失。
+  if (redactionRanges && content.length > 1) {
+    let offset = 0
+    for (const part of content) {
+      for (const range of redactionRanges(part.text)) {
+        ranges.push({ start: offset + range.start, end: offset + range.end, label: range.label })
+      }
+      offset += part.text.length
     }
   }
-  let offset = 0
+  for (const phrase of phrases) {
+    for (let start = text.indexOf(phrase); start >= 0; start = text.indexOf(phrase, start + 1)) {
+      ranges.push({ start, end: start + phrase.length, label: '[已遮盖]' })
+    }
+  }
+  const merged = mergeRedactionRanges(ranges)
+  let end = 0, index = 0
   for (const part of content) {
     delete part.quoteMessageId
+    const start = end
+    end += part.text.length
+    if (start === end || index === merged.length || merged[index].start >= end) continue
+    let cursor = start
     let visible = ''
-    for (let i = 0; i < part.text.length; i++, offset++) {
-      if (!hidden[offset]) visible += part.text[i]
-      else if (!hidden[offset - 1]) visible += '[已遮盖]'
+    while (index < merged.length && merged[index].start < end) {
+      const range = merged[index]
+      if (range.start >= cursor) visible += text.slice(cursor, range.start) + range.label
+      cursor = Math.min(range.end, end)
+      if (range.end > end) break
+      index++
     }
-    part.text = visible || '[已遮盖]'
+    visible += text.slice(cursor, end)
+    part.text = visible.trim() ? visible : '[已遮盖]'
   }
   return content.map(part => part.text).join('')
 }
@@ -33,13 +51,13 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
   const sceneParts = judgments.flatMap(item => item.content ?? [])
   const inlineParts = [...paragraphs.flatMap(paragraph => paragraph.content), ...sceneParts]
   const citations = new Map(report.citations.map(citation => [citation.id, citation.sources]))
-  const hidden = new Set<string>()
-  const contextualPasswords = new Set<string>()
-  if (settings && (settings.redact || settings.clean || settings.denoise)) {
+  const allPhrases = new Set<string>()
+  const processor = settings && (settings.redact || settings.clean || settings.denoise) ? createMessageProcessor(settings, []) : undefined
+  if (processor && settings) {
     const ids = new Set([...evidence, ...Array.from(citations.values()).flat()].map(ref => ref.messageId))
-    const processor = createMessageProcessor(settings, [])
-    const summaries = [report.safetyNotice, ...paragraphs.map(paragraph => paragraph.heading),
-      ...judgments.map(item => item.content?.map(part => part.text).join(''))]
+    const summaries = [report.safetyNotice, ...(report.limitations ?? []),
+      ...paragraphs.flatMap(paragraph => [paragraph.heading, paragraph.content.map(part => part.text).join('')]),
+      ...judgments.flatMap(item => [item.content?.map(part => part.text).join('') ?? item.text, ...item.alternativeExplanations, ...item.limitations])]
       .filter((text): text is string => !!text)
     const checkPasswords = summaries.length > 0 && settings.redact && settings.rules.includes('password')
     const sources = new Map(readCurrentInsightSources(db, conversationId, [...ids]).map(row => {
@@ -49,7 +67,7 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
         for (const match of passwordValues(row.text)) {
           const value = match[0]
           if (summaries.some(text => text.includes(value)) && row.text.split(value).length > visible.split(value).length) {
-            contextualPasswords.add(value)
+            allPhrases.add(value)
           }
         }
       }
@@ -60,9 +78,9 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
       const source = sources.get(ref.messageId)
       if (!phrase) return
       if (!source || source.revision !== ref.revision || (exact && !source.original.includes(phrase))) {
-        hidden.add(phrase)
+        allPhrases.add(phrase)
       } else if (source.original !== source.processed && source.original.includes(phrase)) {
-        if (source.original.split(phrase).length > source.processed.split(phrase).length) hidden.add(phrase)
+        if (source.original.split(phrase).length > source.processed.split(phrase).length) allPhrases.add(phrase)
       }
     }
     for (const ref of evidence) for (const phrase of ref.excerpts ?? []) check(phrase, ref, true)
@@ -75,23 +93,15 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
     }
   }
   for (const ref of evidence) delete ref.excerpts
-  const allPhrases = [...new Set([...hidden, ...contextualPasswords])].sort((a, b) => b.length - a.length)
-  const phrases = allPhrases.filter(phrase => hidden.has(phrase))
-  function replacePhrases(text: string, selected: string[]) {
-    for (const phrase of selected) text = text.replaceAll(phrase, '[已遮盖]')
-    return text
-  }
-  const protect = (text: string) => replacePhrases(text, phrases)
-  if (report.safetyNotice !== undefined) report.safetyNotice = replacePhrases(report.safetyNotice, allPhrases)
+  const protectContent = (content: InsightInline[]) => protectSceneContent(content, allPhrases, processor?.redactionRanges)
+  const protect = (text: string) => protectContent([{ text }])
+  if (report.safetyNotice !== undefined) report.safetyNotice = protect(report.safetyNotice)
   for (const paragraph of paragraphs) {
-    if (paragraph.heading !== undefined) paragraph.heading = replacePhrases(paragraph.heading, allPhrases)
-    for (const part of paragraph.content) {
-      delete part.quoteMessageId
-      part.text = protect(part.text)
-    }
+    if (paragraph.heading !== undefined) paragraph.heading = protect(paragraph.heading)
+    protectContent(paragraph.content)
   }
   for (const item of judgments) {
-    item.text = item.content ? protectSceneContent(item.content, allPhrases) : protect(item.text)
+    item.text = item.content ? protectContent(item.content) : protect(item.text)
     item.alternativeExplanations = item.alternativeExplanations.map(protect)
     item.limitations = item.limitations.map(protect)
   }

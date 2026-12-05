@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { afterEach, expect, test, vi } from 'vitest'
 import { createAiRepository } from '../../electron/data/ai/repository'
+import { createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
+import { restoreStoredInsightReport } from '../../electron/data/ai/stored-insight-report'
 import { openStore } from '../../electron/data/db/open'
 import { migrateStore } from '../../electron/data/db/migrate'
 import { purgeConversation } from '../../electron/data/db/purge'
@@ -33,7 +35,9 @@ async function setup() {
     INSERT INTO message_replies(message_id,conversation_id,target_message_id,original_id,id_namespace,state) VALUES(4,1,1,'first','source','resolved')`)
   const repository = createAiRepository(store, async operation => operation())
   await repository.saveModel({ id: 'example', label: '示例服务', model: 'example-model', baseUrl: 'http://127.0.0.1:1234/v1', contextWindow: 4096, maxTokens: 512, enabled: true }, 'encrypted-example')
-  return { store, repository, temp }
+  const setMethodology = (taskId: string, raw: string | null) =>
+    store.writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(raw, taskId)
+  return { store, repository, temp, setMethodology }
 }
 
 test.each([
@@ -389,9 +393,10 @@ test('一条已保存的引用异常时，报告列表、正文和其余引用�
 })
 
 test('读取旧报告时按原序合并引用并重新定位原话，保留数据库原文和内容校验值', async () => {
-  const { repository, store } = await setup()
+  const { repository, store, setMethodology } = await setup()
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'legacy-citations' })
+  setMethodology(task.id, null)
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   const report: InsightReport = {
     format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '九点', citationId: 'time' }] }], relationship: [],
@@ -415,6 +420,69 @@ test('读取旧报告时按原序合并引用并重新定位原话，保留数�
     .toMatchObject({ status: 'available', highlightIds: [self.messageId, other.messageId] })
   expect(store.reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(task.id))
     .toEqual({ data, content_revision: revision })
+})
+
+test.each([2001, 10_000])('旧报告的 %i 条来源均可读取和高亮，末端定位只返回一页', async count => {
+  const { repository, store } = await setup()
+  const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(?,1,2,'member','小林','text','合成消息',?,?)")
+  store.writer.transaction(() => { for (let i = 0; i < count - 2; i++) insert.run(100 + i, 10 + i, start + i + 1) })()
+  const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
+  const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'large-citation' })
+  const { sources } = repository.analysisContext(task.id).snapshot
+  const ids = sources.map(ref => ref.messageId)
+  expect(ids).toHaveLength(count)
+  await repository.saveInsightCheckpoint(task.id, 'done', ids)
+  const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [{ content: [{ text: '商定时间', citationId: 'all' }] }],
+    relationship: [], citations: [{ id: 'all', conversationId: '1', sources }] }
+  await repository.completeAnalysis(task.id, report)
+  const fragments = Array.from({ length: Math.ceil(count / 200) }, (_, i) => ({ sources: sources.slice(i * 200, (i + 1) * 200) })).reverse()
+  const data = JSON.stringify({ ...report, citations: [{ id: 'all', conversationId: '1', fragments }] })
+  const revision = createHash('sha256').update(data).digest('hex')
+  store.writer.prepare('UPDATE ai_reports SET data=?,content_revision=? WHERE task_id=?').run(data, revision, task.id)
+  expect(repository.getReport(task.id).citations[0].sources).toEqual(fragments.flatMap(group => group.sources))
+  const last = ids.at(-1)!
+  for (const messageId of [undefined, last]) {
+    const window = await repository.readInsightCitation({ taskId: task.id, citationId: 'all', messageId })
+    expect(window.status).toBe('available')
+    if (window.status !== 'available') throw Error('引用不可读')
+    expect(window.highlightIds).toEqual(ids)
+    expect([window.startMessageId, window.endMessageId]).toEqual([ids[0], last])
+    expect(window.page.items.some(item => item.id === last)).toBe(messageId === last)
+    expect(window.page.items.length).toBeLessThanOrEqual(100)
+    expect(() => validateAiResult('readInsightCitation', window)).not.toThrow()
+  }
+  expect(store.reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(task.id)).toEqual({ data, content_revision: revision })
+})
+
+test('存档引用与高亮接受四十万条，仍逐组检查历史数据并限制普通提问引用', () => {
+  const revision = 'a'.repeat(64)
+  const ids = Array.from({ length: 400_000 }, (_, i) => String(i + 1))
+  const sources = ids.map(messageId => ({ messageId, revision }))
+  const identity = { id: 'all', conversationId: '1' }
+  const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [], relationship: [], citations: [] }
+  function restore(fragments: { sources: typeof sources }[]) {
+    return restoreStoredInsightReport({ ...report, citations: [{ ...identity, fragments }] } as unknown as InsightReport)
+  }
+  const groups = Array.from({ length: 200 }, (_, i) => ({ sources: sources.slice(i * 2000, (i + 1) * 2000) }))
+  const restored = restore(groups)
+  expect(restored.citations[0].sources).toHaveLength(400_000)
+  expect(restored.citations[0].sources.at(-1)).toEqual(sources.at(-1))
+  expect(() => validateAiResult('getReport', restored)).not.toThrow()
+  expect(() => validateAiResult('getReport', { ...report, citations: [{ ...identity, sources: [...sources, { messageId: '400001', revision }] }] })).toThrow()
+  for (const malformed of [Array(201).fill({ sources: [sources[0]] }), [{ sources: sources.slice(0, 2001) }],
+    [{ sources: [sources[0]] }, { sources: [{ ...sources[0], revision: 'b'.repeat(64) }] }]]) {
+    expect(() => validateAiResult('getReport', restore(malformed))).toThrow()
+  }
+  const window = { status: 'available', conversationId: '1', startMessageId: '1', endMessageId: '400000',
+    start: { id: '1', timeBucket: 0, sortTime: 0 }, end: { id: '400000', timeBucket: 0, sortTime: 1 },
+    page: { items: [], beforeCursor: null, afterCursor: null, snapshotMaxId: '400000' }, rangeEndCursor: 'cursor' }
+  expect(() => validateAiResult('readInsightCitation', { ...window, highlightIds: ids })).not.toThrow()
+  for (const highlightIds of [[], ['1', '1', '400000'], ['1', 'bad', '400000'], ['2', '400000'], ['1', '2'], ['1', '400001', ...ids.slice(1)]]) {
+    expect(() => validateAiResult('readInsightCitation', { ...window, highlightIds })).toThrow()
+  }
+  const turn = { threadId: '1', requestId: 'question', prompt: '核对时间', modelId: 'example' }
+  expect(() => validateAiCall('sendTurn', [{ ...turn, referenceIds: ids.slice(0, 2000) }])).not.toThrow()
+  expect(() => validateAiCall('sendTurn', [{ ...turn, referenceIds: ids.slice(0, 2001) }])).toThrow()
 })
 
 test('回复补全或重新确认本人后，旧报告仍能定位原文，未完任务保持原来的输入版本', async () => {
@@ -563,9 +631,10 @@ test('保存后引用只高亮实际证据，报告删除和整会话删除撤�
 })
 
 test('人格观察可保留未知，依据与反例按保存的版本分别回查', async () => {
-  const { repository, store } = await setup()
+  const { repository, store, setMethodology } = await setup()
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'personality-evidence' })
+  setMethodology(task.id, null)
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const narrativeId = 'mbti.0.supporting.0'
@@ -627,9 +696,10 @@ test('已保存的人格观察可按单条依据打开第 201 个来源', async 
 })
 
 test('存档的短引文必须逐字来自对应消息，打开报告时保留写作者选择的片段', async () => {
-  const { repository } = await setup()
+  const { repository, setMethodology } = await setup()
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'verified-quote' })
+  setMethodology(task.id, null)
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [], relationship: [], citations: [], limitations: [],
@@ -642,11 +712,17 @@ test('存档的短引文必须逐字来自对应消息，打开报告时保留�
   expect(judgmentCitation(report, '1', 0, 'supporting', 0)?.sources).toEqual([self])
 })
 
-test('普通正文的原话定位到唯一匹配的来源消息，概述和重复原话仍按整处引用阅读', async () => {
-  const { repository, store } = await setup()
+test.each(['7', '8'])('同一正文仅在第 7 版定位唯一命中的原话，第 %s 版保留整处来源', async version => {
+  const { repository, store, setMethodology } = await setup()
   store.writer.prepare('UPDATE messages SET text=? WHERE id=1').run('今天我们几点开始？')
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'body-source' })
+  if (version === '7') {
+    const frozen = createMethodologySnapshot('insight')
+    frozen.hostAdapter = { ...frozen.hostAdapter, version, instructions: '使用分组来源定位逐字引文。' }
+    frozen.fingerprint = methodologyFingerprint(frozen)
+    setMethodology(task.id, JSON.stringify(frozen))
+  }
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [{ content: [
@@ -655,7 +731,9 @@ test('普通正文的原话定位到唯一匹配的来源消息，概述和重�
     citations: [{ id: 'c', conversationId: '1', sources: [self, other] }], limitations: [] }
   await repository.completeAnalysis(task.id, report)
   const loaded = repository.getReport(task.id)
-  expect(loaded.relationship[0].content[0]).toEqual({ text: '九点', citationId: 'c', quoteMessageId: other.messageId })
+  expect(loaded.relationship[0].content[0]).toEqual({ text: '九点', citationId: 'c', ...(version === '7' && { quoteMessageId: other.messageId }) })
+  expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'c' }))
+    .toMatchObject({ status: 'available', highlightIds: [self.messageId, other.messageId] })
   expect(loaded.aboutYou).toEqual(report.aboutYou)
   expect(() => validateAiResult('getReport', loaded)).not.toThrow()
   const forged = { ...report, aboutYou: [{ content: [{ text: '不存在的原句', citationId: 'c', quoteMessageId: self.messageId }] }] }
@@ -667,12 +745,12 @@ test('普通正文的原话定位到唯一匹配的来源消息，概述和重�
   expect(repository.getReport(task.id).relationship[0].content[0]).not.toHaveProperty('quoteMessageId')
 })
 
-test('维度场景只定位绑定的消息，读取存档时清除无效定位并保留场景文字', async () => {
-  const { repository, store } = await setup()
+test.each(['第 8 版', '空快照', '损坏快照'])('%s 的内联四维保留场景和整处引用，清除存档中的伪造定位与摘录', async mode => {
+  const { repository, store, setMethodology } = await setup()
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'judgment-scene' })
   const sources = repository.analysisContext(task.id).snapshot.sources
-  const content = [{ text: '你先询问了这次活动的开始时间', citationId: 'schedule' }]
+  const content = [{ text: '几点开始', citationId: 'schedule' }]
   const report: InsightReport = { format: 'conversation-insights-v1',
     aboutYou: [{ content }], relationship: [], citations: [{ id: 'schedule', conversationId: '1', sources }],
     judgments: [{ dimension: 'JP', direction: 'J', confidence: 'mild', text: content[0].text, content,
@@ -682,30 +760,54 @@ test('维度场景只定位绑定的消息，读取存档时清除无效定位�
   await expect(repository.completeAnalysis(task.id, { ...report, judgments: [{ ...judgment,
     content: [{ ...content[0], citationId: 'missing' }] }] })).rejects.toMatchObject({ code: 'INVALID_INSIGHT_CITATION' })
   await repository.completeAnalysis(task.id, report)
-  expect(repository.getReport(task.id)).toEqual(report)
+  if (mode !== '第 8 版') setMethodology(task.id, mode === '空快照' ? null : '{}')
+  const reads = vi.spyOn(store.reader, 'prepare')
+  try {
+    expect(repository.getReport(task.id)).toEqual(report)
+    expect(reads.mock.calls.some(([sql]) => /FROM (messages|ai_insight_snapshots)\b/i.test(sql))).toBe(false)
+  } finally { reads.mockRestore() }
   expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'schedule' }))
     .toMatchObject({ status: 'available', highlightIds: sources.map(source => source.messageId) })
 
-  const data = JSON.stringify({ ...report, judgments: [{ ...judgment, content: [
-    { ...content[0], quoteFragmentIndex: 0, quoteMessageId: sources[0].messageId },
-    { text: '另一次安排', citationId: 'mbti.0.supporting.0' },
-  ] }] })
+  const data = JSON.stringify({ ...report, aboutYou: [{ content: [{ ...content[0], quoteMessageId: sources[1].messageId }] }],
+    judgments: [{ ...judgment, supportingSources: sources.map(ref => ({ ...ref, excerpts: ['未核验的摘录'] })),
+      counterexampleSources: [{ ...sources[1], excerpts: ['未核验的反例'] }], content: [
+        { ...content[0], quoteFragmentIndex: 0, quoteMessageId: sources[0].messageId },
+        { text: '另一次安排', citationId: 'mbti.0.supporting.0' },
+      ] }] })
   const revision = createHash('sha256').update(data).digest('hex')
   store.writer.prepare('UPDATE ai_reports SET data=?,content_revision=? WHERE task_id=?').run(data, revision, task.id)
   const loaded = repository.getReport(task.id)
+  expect(loaded.aboutYou).toEqual(report.aboutYou)
+  expect(loaded.judgments![0].supportingSources).toEqual(sources)
+  expect(loaded.judgments![0].counterexampleSources).toEqual([sources[1]])
   expect(loaded.judgments![0].content).toEqual([...content, { text: '另一次安排', citationId: 'unavailable' }])
   expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'unavailable' })).toEqual({ status: 'unavailable' })
   expect(store.reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(task.id)).toEqual({ data, content_revision: revision })
+  if (mode === '损坏快照') {
+    const legacyShape = JSON.parse(data)
+    delete legacyShape.judgments[0].content
+    const raw = JSON.stringify(legacyShape)
+    store.writer.prepare('UPDATE ai_reports SET data=?,content_revision=? WHERE task_id=?').run(raw, createHash('sha256').update(raw).digest('hex'), task.id)
+    const detail = repository.getReport(task.id)
+    expect(detail.aboutYou).toEqual(report.aboutYou)
+    expect(detail.judgments![0].supportingSources).toEqual(sources)
+    expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'schedule' }))
+      .toMatchObject({ status: 'available', highlightIds: sources.map(ref => ref.messageId) })
+    store.writer.prepare('UPDATE messages SET text=? WHERE id=?').run('来源已更新', sources[0].messageId)
+    expect(await repository.readInsightCitation({ taskId: task.id, citationId: 'schedule' })).toEqual({ status: 'expired' })
+  }
 })
 
 test('旧判断优先匹配分析里的引语，完整展示短消息，过长的原文只保留入口', async () => {
-  const { repository, store } = await setup()
+  const { repository, store, setMethodology } = await setup()
   const selfText = '收到。聊完我反而有精神了。'
   const otherText = '先应一声。' + '接着聊起别的话题。'.repeat(50)
   store.writer.prepare('UPDATE messages SET text=? WHERE id=?').run(selfText, 1)
   store.writer.prepare('UPDATE messages SET text=? WHERE id=?').run(otherText, 4)
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'legacy-phrases' })
+  setMethodology(task.id, null)
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [], relationship: [], citations: [], limitations: [],
@@ -719,10 +821,11 @@ test('旧判断优先匹配分析里的引语，完整展示短消息，过长�
 })
 
 test('短消息中已保护的内容不随旧报告展开，同一消息的普通原话仍可核对', async () => {
-  const { repository, store } = await setup()
+  const { repository, store, setMethodology } = await setup()
   store.writer.prepare('UPDATE messages SET text=? WHERE id=1').run('资料发到 sample@example.invalid，你来定时间。')
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'masked-legacy-source' })
+  setMethodology(task.id, null)
   const [self, other] = repository.analysisContext(task.id).snapshot.sources
   await repository.saveInsightCheckpoint(task.id, 'done', [self.messageId, other.messageId])
   const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [], relationship: [{ content: [
@@ -736,7 +839,7 @@ test('短消息中已保护的内容不随旧报告展开，同一消息的普�
 })
 
 test('同一引用内相隔百条的原话可直接定位，引用外的本会话和其他会话消息不能作为落点', async () => {
-  const { repository, store } = await setup()
+  const { repository, store, setMethodology } = await setup()
   store.writer.prepare('UPDATE messages SET text=? WHERE id=1').run('今天几点开始？')
   const insert = store.writer.prepare(`INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms)
     VALUES(?,1,2,'member','小林','text','中间的消息。',?,?)`)
@@ -745,6 +848,7 @@ test('同一引用内相隔百条的原话可直接定位，引用外的本会�
   })()
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'body-message-anchor' })
+  setMethodology(task.id, null)
   const { sources } = repository.analysisContext(task.id).snapshot
   const [first, middle] = sources
   const last = sources.at(-1)!

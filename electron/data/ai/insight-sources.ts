@@ -132,6 +132,13 @@ export function quotedInsightPhrases(prose: string): Set<string> {
 }
 
 export function populateReportExcerpts(db: Store['reader'], conversationId: bigint, snapshot: StoredInsightSnapshot | undefined, report: InsightReport, processing?: ProcessingSettings) {
+  if (!snapshot) {
+    // 详情只展示本次能对照原文核验的摘录。
+    for (const item of report.judgments ?? []) {
+      for (const ref of [...item.supportingSources, ...item.counterexampleSources]) delete ref.excerpts
+    }
+    return
+  }
   const judgments = (report.judgments ?? []).filter(judgment => judgment.content === undefined)
   const citations = new Map(report.citations.map(citation => [citation.id, citation]))
   const refs = judgments.flatMap(item => [...item.supportingSources, ...item.counterexampleSources])
@@ -140,7 +147,7 @@ export function populateReportExcerpts(db: Store['reader'], conversationId: bigi
     for (const ref of citation.sources) ids.add(ref.messageId)
   }
   if (!ids.size) return
-  const originals = snapshot ? readSavedInsightSources(db, conversationId, snapshot, ids) : new Map<string, { revision: string; text: string }>()
+  const originals = readSavedInsightSources(db, conversationId, snapshot, ids)
   const processor = createMessageProcessor(processing ?? defaultProcessing, [])
   const protectedTexts = new Map<string, string>()
   for (const [id, source] of originals) {

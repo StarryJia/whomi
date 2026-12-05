@@ -17,6 +17,7 @@ const violations: Readonly<Record<string, string>> = {
   direction: '有一项倾向与人格维度不匹配。', invalidDirection: '有一项倾向与人格维度不匹配。',
   confidence: '有一项倾向强度与方向不一致。', invalidConfidence: '有一项倾向强度与方向不一致。',
   missingConfidence: '有一项人格判断缺少倾向强度。', missingDimensions: '没有分别完成四个人格维度的分析。',
+  inlineJudgmentRequired: '有一项人格分析未按场景分段。', flatCitationRequired: '有一处引用的消息清单格式有误。',
   jsonSyntax: '的格式不完整，无法解析。', formatVersion: '使用了无法识别的报告格式。',
   revisionKind: '有一项修正缺少有效的修正类型。', emptyFragments: '有一处引用缺少原文片段。',
   duplicateCitation: '重复使用了同一个引用编号。', unknownCitation: '使用了未列入引用清单的编号。',

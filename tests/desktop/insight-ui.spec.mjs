@@ -95,6 +95,7 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
           result.citations.push({ id: 'meeting-time', messageIds: ['4'] })
         }
         if (longReport) {
+          result.aboutYou[0].content[0].text = '三个办法'
           result.aboutYou.push(...Array.from({ length: 10 }, (_, index) => ({ content: [{ text: `合成阅读段落 ${index + 1}：` },
             { text: '你主动提了建议，ta 后来也主动询问主意', citationId: 'suggestion-shift' },
             { text: '。这些片段显示不同时间对建议的需要有所变化；仅凭本次聊天，不能把这种表达理解为固定的性格。' }] })))
@@ -745,8 +746,36 @@ test('narrow citation dialog ignores late source and context reads after opening
     await expect(highlighted).toHaveAttribute('data-message-id', '1')
     await shot('source-return-to-first-citation')
 
+    // 先离开引用，使页脚在请求前后一直可见。
+    await source.evaluate(el => { el.scrollTop = 240; el.dispatchEvent(new Event('scroll')) })
+    await expect(btn('回到引用')).toBeVisible()
+    const rows = source.locator('[data-message-id]')
+    const initialCount = await rows.count()
+    const measure = id => source.evaluate((el, id) => {
+      if (id === null) el.scrollTop = 0
+      const rect = el.getBoundingClientRect()
+      const row = id === null
+        ? [...el.querySelectorAll('[data-message-id]')].find(item => item.getBoundingClientRect().bottom > rect.top)
+        : el.querySelector('[data-message-id="' + id + '"]')
+      return { id: row.dataset.messageId, top: rect.top, height: rect.height, offset: row.getBoundingClientRect().top - rect.top }
+    }, id)
     await holdNextSourceReply(app, 'readMessages')
-    await source.evaluate(viewport => { viewport.scrollTop = 0; viewport.dispatchEvent(new Event('scroll')) })
+    const beforeLoad = await measure(null)
+    const expectStableViewport = async () => {
+      await expect(btn('回到引用')).toBeVisible()
+      const current = await measure(beforeLoad.id)
+      for (const key of ['top', 'height', 'offset']) expect(Math.abs(current[key] - beforeLoad[key]), key).toBeLessThan(2)
+    }
+    await held()
+    await expect(source).toHaveAttribute('aria-busy', 'true')
+    await expectStableViewport()
+    await release()
+    await expect.poll(() => rows.count()).toBeGreaterThan(initialCount)
+    await expect(source).toHaveAttribute('aria-busy', 'false')
+    await expectStableViewport()
+
+    await holdNextSourceReply(app, 'readMessages')
+    await source.evaluate(viewport => { viewport.scrollTop = viewport.scrollHeight; viewport.dispatchEvent(new Event('scroll')) })
     await held()
     await btn('关闭原文').click()
     await expect(first).toBeFocused()
@@ -858,10 +887,13 @@ test('real Electron preserves long report reading position and fits an 80-charac
     await expect(btn('重命名')).toBeInViewport()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await shot('28-narrow-long-title')
-    await btn('你一开始就给了三个办法').click()
+    await btn('三个办法').click()
     const noncontiguous = page.getByRole('region', { name: '引用聊天记录' })
     await expect.poll(() => noncontiguous.locator('[data-citation=true]').evaluateAll(nodes => nodes.map(node => node.dataset.messageId))).toEqual(['1', '3'])
+    await expect(noncontiguous.locator('[data-message-id="1"] .message-text')).toContainText('三个办法')
+    await expect(noncontiguous.locator('[data-message-id="3"] .message-text')).not.toContainText('三个办法')
     await expect(noncontiguous.locator('[data-message-id="2"]')).toHaveAttribute('data-citation', 'false')
+    await expect(noncontiguous.locator('mark')).toHaveCount(0)
     await shot('32-source-noncontiguous-evidence')
     await btn('关闭原文').click()
     const citation = btn('ta 也会主动问你有没有主意。')

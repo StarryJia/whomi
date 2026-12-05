@@ -5,6 +5,8 @@ export const dimensionKeys = ['EI', 'SN', 'TF', 'JP'] as const
 
 export const MAX_INSIGHT_MESSAGES = 50_000
 export const MAX_INSIGHT_SOURCE_REFS = 2_000
+// 历史存档的一处引用最多含 200 组来源。
+export const MAX_INSIGHT_CITATION_SOURCES = 200 * MAX_INSIGHT_SOURCE_REFS
 export const insightScopeTooLargeMessage = '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。'
 
 export type InsightScope =

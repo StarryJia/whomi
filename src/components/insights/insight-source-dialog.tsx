@@ -218,7 +218,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
         <header className="insight-source-heading"><div><h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p></div>
           <button type="button" autoFocus className="insight-source-close" aria-label="关闭原文" onClick={onClose}><X aria-hidden="true" /></button>
         </header>
-        {pending && <span className="insight-source-loading" role="status">正在读取原文…</span>}
+        {pending && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
           {current && <ReadOnlyMessages messages={current.page.items}
             highlightIds={quoteMessageId ? current.highlightIds.filter(id => id === quoteMessageId) : current.highlightIds}

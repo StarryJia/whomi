@@ -11,15 +11,17 @@ export type InsightTimeCoverage = {
   correctionPrompt: string
 }
 
-export function paragraphCitationCorrection(report: InsightReport): string {
+export function paragraphCitationCorrection(report: InsightReport, allowLegacyFragments: boolean): string {
   const missing = (['aboutYou', 'relationship'] as const).flatMap(section => {
     const paragraphs = report[section].flatMap((paragraph, index) =>
       paragraph.content.some(part => part.citationId) ? [] : [index + 1])
     return paragraphs.length ? [`${section} 第 ${paragraphs.join('、')} 段`] : []
   })
   if (!missing.length) return ''
-  return `请为缺少引用的段落补充 citationId：${missing.join('；')}。将引用绑定到概括具体场景的短语，` +
-    '通过 citations 中的 messageIds 定位到相应消息。有阶段证据卡时使用对应事件的 messageIds。请提交完整报告 JSON。'
+  const phrase = allowLegacyFragments ? '连续原话或具体事件短语' : '概括具体场景的短语'
+  const field = allowLegacyFragments ? 'fragments.messageIds' : 'messageIds'
+  return `请为缺少引用的段落补充 citationId：${missing.join('；')}。将引用绑定到${phrase}，` +
+    `通过 citations 中的 ${field} 定位到相应消息。有阶段证据卡时使用对应事件的 messageIds。请提交完整报告 JSON。`
 }
 
 export function analyzeInsightTimeCoverage(

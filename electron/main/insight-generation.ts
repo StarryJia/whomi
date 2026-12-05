@@ -7,7 +7,7 @@ import { BoundaryError } from '../../src/shared/desktop-validation'
 import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
 import { parsePrivateJson } from '../../src/shared/log-sanitization'
 import { InsightValidationError, logInsightFailure, valueShape } from './insight-diagnostics'
-import { dimensionKeys, MAX_INSIGHT_SOURCE_REFS } from '../../src/shared/conversation-insights'
+import { dimensionKeys, MAX_INSIGHT_CITATION_SOURCES, MAX_INSIGHT_SOURCE_REFS } from '../../src/shared/conversation-insights'
 import { buildInsightPrompt, INSIGHT_PROMPT_VERSION, type InsightPrompts } from '../data/ai/insight-prompts'
 import type { RuntimeInput, RuntimeResult, RuntimeRunner } from './ai-service'
 import {
@@ -335,6 +335,9 @@ export function parseReport(
         sourceIds(object(fragment, 'citations[].fragments[]').messageIds, writtenEvidence, true, 'citations[].fragments[].messageIds'), 'citations[].fragments')
       if (!groups.length) return invalidOutput('sourceRequired', 'citations[].fragments', 'nonempty', 0)
       messageIds = unique(groups.flat())
+      if (messageIds.length > MAX_INSIGHT_CITATION_SOURCES) {
+        return invalidOutput('arrayLimit', 'citations[].fragments', MAX_INSIGHT_CITATION_SOURCES, messageIds.length)
+      }
     } else {
       if (!allowLegacyFragments && Object.keys(citation).some(key => key !== 'id' && key !== 'messageIds')) {
         return invalidOutput('flatCitationRequired', 'citations[]', 'id and messageIds', 'unexpected field')

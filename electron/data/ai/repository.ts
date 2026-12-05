@@ -2,7 +2,7 @@ import { presentStoredFailure } from '../../../src/shared/failure-presentation'
 import { parsePrivateJson } from '../../../src/shared/log-sanitization'
 import { isOperationId } from '../../../src/shared/operation-diagnostics'
 import { readPromptValues } from './system-prompts'
-import { createMethodologySnapshot, parseMethodologySnapshot, type MethodologySnapshot } from './methodology'
+import { createMethodologySnapshot, parseMethodologySnapshot, usesLegacyInsightCitations, type MethodologySnapshot } from './methodology'
 import { legacyPrompts } from './legacy-prompts'
 import { defaultProcessing, type ProcessingSettings } from '../../../src/shared/settings-contract'
 import { validateProcessing } from '../settings/validation'
@@ -98,6 +98,13 @@ function key(value: unknown): value is string { return text(value, 256) }
 function object(value: unknown): value is Record<string, unknown> { return !!value && typeof value === 'object' && !Array.isArray(value) }
 function fields(value: unknown, allowed: string[]): asserts value is Record<string, unknown> { if (!object(value) || Object.keys(value).some(field => !allowed.includes(field))) fail('INVALID_ARGUMENT') }
 function parse<T>(value: string): T { return parsePrivateJson(value) as T }
+function usesLegacyReportExcerpts(raw: string | null, report: InsightReport): boolean {
+  if (raw === null) return !report.judgments?.some(item => item.content !== undefined)
+  try { return usesLegacyInsightCitations(parseMethodologySnapshot(raw, 'insight')) } catch (error) {
+    if (error instanceof BoundaryError && error.code === 'METHODOLOGY_SNAPSHOT_INVALID') return false
+    throw error
+  }
+}
 function checkpointMethodology(raw: string | null): string | null | undefined {
   if (raw === null) return null
   try { return parseMethodologySnapshot(raw, 'dialogue').fingerprint } catch (error) {
@@ -483,14 +490,14 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       if (row.state !== 'completed' || !saved) fail('REPORT_UNAVAILABLE', '生成完成后再查看文稿。')
       const report = readInsightReport(saved.data, row.conversation_id)
       let snapshot: StoredInsightSnapshot | undefined
-      if (createHash('sha256').update(saved.data).digest('hex') === saved.content_revision) {
+      if (usesLegacyReportExcerpts(row.methodology_snapshot, report) && createHash('sha256').update(saved.data).digest('hex') === saved.content_revision) {
         try {
           snapshot = insightSnapshot(row)
         } catch (error) {
           if (!(error instanceof BoundaryError && error.code === 'INSIGHT_SNAPSHOT_UNAVAILABLE')) throw error
         }
       }
-      populateReportExcerpts(reader, row.conversation_id, snapshot, report, row.processing_snapshot ? parse<ProcessingSettings>(row.processing_snapshot) : undefined)
+      populateReportExcerpts(reader, row.conversation_id, snapshot, report, snapshot && row.processing_snapshot ? parse<ProcessingSettings>(row.processing_snapshot) : undefined)
       return report
     },
     readInsightSources(input: { taskId: string; messageIds: readonly string[] }) {

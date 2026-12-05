@@ -9,6 +9,18 @@ function luhn(value: string) {
 }
 type TextMatch = { 0: string; index: number }
 type TextRange = { start: number; end: number }
+type RedactionRange = TextRange & { label: string }
+
+export function mergeRedactionRanges(ranges: RedactionRange[]) {
+  const merged: RedactionRange[] = []
+  // 先在原文上匹配，再合并交叠区间，保留最早匹配的标签。
+  for (const range of ranges.sort((a, b) => a.start - b.start || b.end - a.end)) {
+    const previous = merged.at(-1)
+    if (previous && range.start < previous.end) previous.end = Math.max(previous.end, range.end)
+    else merged.push(range)
+  }
+  return merged
+}
 
 function* emailAddresses(input: string): Generator<TextMatch> {
   if (!input.includes('@')) return
@@ -87,10 +99,10 @@ export function createMessageProcessor(settings: ProcessingSettings, members: re
   const aliases = new Set(members.map(member => `U${member.id}`))
   const rules = new Set(settings.rules)
   const selectedCardLabel = rules.has('bank-card') ? '[银行卡号]' : rules.has('credit-card') ? '[信用卡号]' : undefined
-  function text(input: string): string {
-    if (!settings.redact || !rules.size) return input
+  function redactionRanges(input: string): RedactionRange[] {
+    if (!settings.redact || !rules.size) return []
     const cardLabel = selectedCardLabel && /\d(?:[ -]?\d){12}/.test(input) ? selectedCardLabel : undefined
-    const spans: { start: number; end: number; label: string }[] = []
+    const spans: RedactionRange[] = []
     const boundaries: TextRange[] = []
     const internationalMobileEnds = new Map<number, number>()
     function redact(rule: RedactionRule, pattern: RegExp | ((value: string) => Iterable<TextMatch>), replacement: string | ((value: string) => string | undefined), selected = spans) {
@@ -125,14 +137,16 @@ export function createMessageProcessor(settings: ProcessingSettings, members: re
       }
     }
     for (const span of afterCards) spans.push(span)
+    return mergeRedactionRanges(spans)
+  }
+  function text(input: string): string {
+    const spans = redactionRanges(input)
     if (!spans.length) return input
-    // 先在原文上匹配，再合并交叠区间，防止短匹配遮掉较长凭据的识别前缀。
-    spans.sort((a, b) => a.start - b.start || b.end - a.end)
     const parts: string[] = []
     let end = 0
     for (const span of spans) {
-      if (span.start >= end) parts.push(input.slice(end, span.start), span.label)
-      end = Math.max(end, span.end)
+      parts.push(input.slice(end, span.start), span.label)
+      end = span.end
     }
     parts.push(input.slice(end))
     return parts.join('')
@@ -174,5 +188,5 @@ export function createMessageProcessor(settings: ProcessingSettings, members: re
   function messages<T extends ProcessingMessage>(input: readonly T[], referenceBreaks?: readonly string[]) {
     return processMessages(input, settings.merge, referenceBreaks?.length ? new Set(referenceBreaks) : undefined)
   }
-  return { text, data, messages, prepare }
+  return { text, redactionRanges, data, messages, prepare }
 }

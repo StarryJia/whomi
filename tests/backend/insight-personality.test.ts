@@ -38,6 +38,26 @@ test('两节正文均无引用时，即使四维判断有依据也退回成稿',
     .toThrowError(expect.objectContaining({ validation: expect.objectContaining({ rule: 'missingReportSection' }) }))
 })
 
+test('旧成稿的单处引用可保存五十组各两百条，新版与旧版各自拒绝越界输入', () => {
+  const ids = Array.from({ length: 10_000 }, (_, i) => String(i + 1))
+  const refs = new Map(ids.map(messageId => [messageId, { messageId, revision: 'a'.repeat(64) }]))
+  const fragments = Array.from({ length: 50 }, (_, i) => ({ messageIds: ids.slice(i * 200, (i + 1) * 200) }))
+  function generate(fields: object, legacy: boolean) {
+    const response = { text: JSON.stringify({ ...draft, citations: [{ id: 'c', ...fields }], judgments: legacy ? legacyObservations : observations }), usage: {}, checkpoint: 'done' }
+    return parseReport(response, '8', refs, new Set(ids), new Set(['1']), null, legacy)
+  }
+  const report = generate({ fragments }, true)
+  expect(report.citations[0].sources.map(ref => ref.messageId)).toEqual(ids)
+  expect(() => validateAiResult('getReport', report)).not.toThrow()
+  expect(() => generate({ fragments: [...fragments, fragments[0]] }, true)).toThrowError(expect.objectContaining({
+    validation: expect.objectContaining({ rule: 'arrayLimit', expected: 50, observed: 51 }) }))
+  for (const legacy of [true, false]) {
+    const messageIds = ids.slice(0, 201)
+    expect(() => generate(legacy ? { fragments: [{ messageIds }] } : { messageIds }, legacy)).toThrowError(expect.objectContaining({
+      validation: expect.objectContaining({ rule: 'arrayLimit', expected: 200, observed: 201 }) }))
+  }
+})
+
 test('有具体风险的报告保留首段事实及其原文引用，普通报告省略标记', () => {
   const risk = [{ content: [{ text: '你' }, { text: '向对方说起当时的自伤想法', citationId: 'c' }, { text: '。' }] }]
   const marked = parse(observations, {

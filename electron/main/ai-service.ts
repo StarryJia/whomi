@@ -566,6 +566,11 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         const processor = processing && createMessageProcessor(processing.settings, processing.members)
         const signature = processing ? hash(processing.settings) : undefined
         const profile = processor ? processor.data(context.profile) : context.profile
+        if (processor && profile?.judgments) {
+          for (const item of profile.judgments) {
+            if (item.content) item.text = item.content.map(part => part.text).join('')
+          }
+        }
         const dialogueDefault = context.methodology ? dialogueSystem : legacyPrompts.dialogue
         const prompt = JSON.stringify({ question: processor ? processor.text(context.turn.prompt) : context.turn.prompt, references: processor ? processor.messages(context.references, context.referenceBreaks) : context.references })
         // 默认提示词继续使用升级前的断点目录，自定义提示词单独隔离。

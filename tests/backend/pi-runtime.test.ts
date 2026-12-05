@@ -69,7 +69,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
       snapshot: { taskId: '7', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0, sourceStartTimeMs: 0, sourceEndTimeMs: 0,
         sources: [{ messageId: source.id, revision: source.revision }] },
       conversationId: '1', model: { ...model, protocol: 'openai-responses' }, thinkingLevel: undefined,
-      prompts: defaultInsightPrompts, processing: defaultProcessing, checkpoint, signal: controller.signal, operation, read,
+      methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing, checkpoint, signal: controller.signal, operation, read,
       save: async state => { states.push(structuredClone(state)) },
       run: (request, io) => runtime.run(request, { signal: controller.signal, onText: () => {}, insight: {
         read: io.read, record: async event => { events.push(event); return io.record(event) } } }),
@@ -462,7 +462,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     const saved = await generatePiInsight({
       snapshot: { taskId: '1', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0, sourceStartTimeMs: 0, sourceEndTimeMs: 0,
         sources: [{ messageId: source.id, revision: source.revision }] },
-      conversationId: '1', model: selected, thinkingLevel: undefined, prompts: defaultInsightPrompts, processing: defaultProcessing,
+      conversationId: '1', model: selected, thinkingLevel: undefined, methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing,
       checkpoint: null, signal: AbortSignal.timeout(10000), operation: aiOperation(undefined, 'insight', 'generate'), save: async () => {},
       read: async () => [source], run: (request, io) => runtime.run(request, { ...options(), insight: { read: io.read,
         record: async event => { settled.push(event); await io.record(event) } } }),
