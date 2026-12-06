@@ -1,4 +1,4 @@
-import type { Root } from 'mdast'
+import type { Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import { unified } from 'unified'
@@ -14,10 +14,10 @@ import {
 const metadata = ['---', 'EI: I / mild', 'SN: N / clear', 'TF: null / insufficient', 'JP: P / mild', '---'].join('\n')
 const body = [
   '## 关于你',
-  '#### EI · 精力来源', '散步后再回复。',
-  '### SN · 理解信息', '会先猜测行程。',
-  '#### TF · 做决定', '现有发言不足以判断。',
-  '#### JP · 安排方式', '临时决定时间。',
+  '#### EI · 社交倾向', '散步后再回复。',
+  '### SN · 感知方式', '会先猜测行程。',
+  '#### TF · 处事风格', '现有发言不足以判断。',
+  '#### JP · 统筹习惯', '临时决定时间。',
   '### 个人观察', '你会留出空闲。',
   '## 你们的相处', '双方轮流确认时间。',
 ].join('\n\n')
@@ -45,17 +45,353 @@ function nodeTypes(root: Root) {
   return types
 }
 
+function formattedSpans(block: RootContent) {
+  const spans: string[][] = []
+  visit(block, ['strong', 'emphasis', 'delete'], node => {
+    const words: string[] = []
+    visit(node, child => {
+      if (child.type === 'text' || child.type === 'inlineCode') words.push(child.value)
+    })
+    spans.push([node.type, words.join('')])
+  })
+  return spans
+}
+
+describe('中文标点相邻的行内格式', () => {
+  const standardMarkdown = unified().use(remarkParse).use(remarkGfm)
+
+  function inlineCodeValues(block: RootContent) {
+    const values: string[] = []
+    visit(block, 'inlineCode', node => { values.push(node.value) })
+    return values
+  }
+
+  function expectExport(output: string, visible: string, spans: readonly (readonly string[])[], code: readonly string[] = []) {
+    expect(output).not.toMatch(/&(?:#x[\da-f]+|#\d+|[a-z][a-z\d]+);|(?:whomi-)?cite:/i)
+    const block = standardMarkdown.parse(output).children.at(-1)!
+    expect(formattedSpans(block)).toEqual(spans)
+    expect(inlineCodeValues(block)).toEqual(code)
+    const text: string[] = []
+    visit(block, node => {
+      if (node.type === 'text') expect(node.value).not.toMatch(/[*_~`]/)
+      if (node.type === 'text' || node.type === 'inlineCode') text.push(node.value)
+      if (node.type === 'break') text.push('\n')
+    })
+    expect(text.join('')).toBe(visible)
+    return block
+  }
+
+  test.each([
+    ['**F 是最一致、最清楚的倾向。**你做取舍时', ['F 是最一致、最清楚的倾向。你做取舍时', 'F 是最一致、最清楚的倾向。 你做取舍时'],
+      '**F 是最一致、最清楚的倾向。** 你做取舍时', [['strong', 'F 是最一致、最清楚的倾向。']]],
+    ['**F（情感）**是你最明显的倾向', ['F（情感）是你最明显的倾向', 'F（情感） 是你最明显的倾向'],
+      '**F（情感）** 是你最明显的倾向', [['strong', 'F（情感）']]],
+    ['你在**「主动确认时间」**上很稳定', ['你在「主动确认时间」上很稳定', '你在 「主动确认时间」 上很稳定'],
+      '你在 **「主动确认时间」** 上很稳定', [['strong', '「主动确认时间」']]],
+    ['中文**[场景](cite:1)**中文', '中文场景中文', '中文**场景**中文', [['strong', '场景']]],
+    ['中文**[「场景短语」](cite:1)**中文', ['中文「场景短语」中文', '中文 「场景短语」 中文'],
+      '中文 **「场景短语」** 中文', [['strong', '「场景短语」']]],
+    ['中文[**「场景短语」**](cite:1)中文', ['中文「场景短语」中文', '中文 「场景短语」 中文'],
+      '中文 **「场景短语」** 中文', [['strong', '「场景短语」']]],
+    ['***重点。***后面', ['重点。后面', '重点。 后面'], '***重点。*** 后面', [['emphasis', '重点。'], ['strong', '重点。']]],
+    ['中文***重点。***后面', ['中文重点。后面', '中文重点。 后面'], '中文***重点。*** 后面', [['emphasis', '重点。'], ['strong', '重点。']]],
+    ['中文***重点***中文', '中文重点中文', '中文***重点***中文', [['emphasis', '重点'], ['strong', '重点']]],
+    ['**带*斜体*的句子。**后面', ['带斜体的句子。后面', '带斜体的句子。 后面'],
+      '**带*斜体*的句子。** 后面', [['strong', '带斜体的句子。'], ['emphasis', '斜体']]],
+    ['你在**「先核对时间」**和**「再定地点」**时', ['你在「先核对时间」和「再定地点」时', '你在 「先核对时间」 和 「再定地点」 时'],
+      '你在 **「先核对时间」** 和 **「再定地点」** 时', [['strong', '「先核对时间」'], ['strong', '「再定地点」']]],
+    ['你会*「先确认」*再出发', ['你会「先确认」再出发', '你会 「先确认」 再出发'], '你会 *「先确认」* 再出发', [['emphasis', '「先确认」']]],
+    ['原定~~「周五」~~改期', ['原定「周五」改期', '原定 「周五」 改期'], '原定 ~~「周五」~~ 改期', [['delete', '「周五」']]],
+    ['中文**加粗**中文', '中文加粗中文', '中文**加粗**中文', [['strong', '加粗']]],
+    ['先，**「确定」**。', '先，「确定」。', '先，**「确定」**。', [['strong', '「确定」']]],
+    ['已经 **「留空」** 了', '已经 「留空」 了', '已经 **「留空」** 了', [['strong', '「留空」']]],
+    ['前[文](cite:1)[**「重点」**](cite:2)[后](cite:3)文', ['前文「重点」后文', '前文 「重点」 后文'],
+      '前文 **「重点」** 后文', [['strong', '「重点」']]],
+    ['`前`**「重点」**`后`', '前「重点」后', '`前`**「重点」**`后`', [['strong', '「重点」']], undefined, ['前', '后']],
+    ['中文[**`日期`**](cite:1)中文', ['中文日期中文', '中文 日期 中文'], '中文 **`日期`** 中文', [['strong', '日期']], undefined, ['日期']],
+    ['你[**先核对。**](cite:1)[**再定地点**](cite:2)时', '你先核对。再定地点时',
+      '你**先核对。再定地点**时', [['strong', '先核对。'], ['strong', '再定地点']], [['strong', '先核对。再定地点']]],
+    ['中文[**甲**](cite:1)[**乙**](cite:2)中文', '中文甲乙中文', '中文**甲乙**中文',
+      [['strong', '甲'], ['strong', '乙']], [['strong', '甲乙']]],
+    ['中文[*甲*](cite:1)[*乙*](cite:2)中文', '中文甲乙中文', '中文*甲乙*中文',
+      [['emphasis', '甲'], ['emphasis', '乙']], [['emphasis', '甲乙']]],
+    ['中文[~~甲~~](cite:1)[~~乙~~](cite:2)中文', '中文甲乙中文', '中文~~甲乙~~中文',
+      [['delete', '甲'], ['delete', '乙']], [['delete', '甲乙']]],
+    ['中文[**「甲」**](cite:1)[**「乙」**](cite:2)中文', ['中文「甲」「乙」中文', '中文 「甲」「乙」 中文'], '中文 **「甲」「乙」** 中文',
+      [['strong', '「甲」'], ['strong', '「乙」']], [['strong', '「甲」「乙」']]],
+    ['中文[**甲。**](cite:1)[*乙*](cite:2)中文', ['中文甲。乙中文', '中文甲。 乙中文'], '中文**甲。** *乙*中文',
+      [['strong', '甲。'], ['emphasis', '乙']]],
+    ['中文[**甲**](cite:1)[*「乙」*](cite:2)中文', ['中文甲「乙」中文', '中文甲 「乙」 中文'], '中文**甲** *「乙」* 中文',
+      [['strong', '甲'], ['emphasis', '「乙」']]],
+    ['先[**~~周五~~**](cite:1)[*A*](cite:2)后', ['先周五A后', '先周五 A后'], '先**~~周五~~** *A*后',
+      [['strong', '周五'], ['delete', '周五'], ['emphasis', 'A']]],
+    ['先[*A*](cite:1)[**~~周五~~**](cite:2)后', ['先A周五后', '先A 周五后'], '先*A* **~~周五~~**后',
+      [['emphasis', 'A'], ['strong', '周五'], ['delete', '周五']]],
+    ['先[**甲**](cite:1)[*A*](cite:2)后', ['先甲A后', '先甲 A后'], '先**甲** *A*后',
+      [['strong', '甲'], ['emphasis', 'A']]],
+    ['中文[**_甲_**](cite:1)[**_乙_**](cite:2)中文', ['中文甲乙中文', '中文 甲乙 中文'], '中文 **_甲乙_** 中文',
+      [['strong', '甲'], ['emphasis', '甲'], ['strong', '乙'], ['emphasis', '乙']], [['strong', '甲乙'], ['emphasis', '甲乙']]],
+    ['中文[**先*甲***](cite:1)[***乙*后**](cite:2)中文', '中文先甲乙后中文', '中文**先*甲乙*后**中文',
+      [['strong', '先甲'], ['emphasis', '甲'], ['strong', '乙后'], ['emphasis', '乙']], [['strong', '先甲乙后'], ['emphasis', '甲乙']]],
+    ['中文[**甲**](cite:1)[**_「乙」_**](cite:2)中文', ['中文甲「乙」中文', '中文甲 「乙」 中文'], '中文**甲 *「乙」*** 中文',
+      [['strong', '甲'], ['strong', '「乙」'], ['emphasis', '「乙」']], [['strong', '甲 「乙」'], ['emphasis', '「乙」']]],
+    ['中文[~~**甲**~~](cite:1)[~~**乙**~~](cite:2)中文', ['中文甲乙中文', '中文 甲乙 中文'], '中文 ~~**甲乙**~~ 中文',
+      [['delete', '甲'], ['strong', '甲'], ['delete', '乙'], ['strong', '乙']], [['delete', '甲乙'], ['strong', '甲乙']]],
+    ['中文[**甲**](cite:1) [**乙**](cite:2)中文', '中文甲 乙中文', '中文**甲** **乙**中文', [['strong', '甲'], ['strong', '乙']]],
+    ['中文[~~甲~~](cite:1)![](https://example.test/empty)[~~乙~~](cite:2)中文', '中文甲乙中文', '中文~~甲乙~~中文',
+      [['delete', '甲'], ['delete', '乙']], [['delete', '甲乙']]],
+    ['前  \n**「重点」**  \n后', '前\n「重点」\n后', '前\\\n**「重点」**\\\n后', [['strong', '「重点」']]],
+    ['**先*[甲\\\n](cite:1)*\n乙**', ['先甲\n\n乙', '先甲\n乙'], '**先*甲*\\\n乙**',
+      [['strong', '先甲\n乙'], ['emphasis', '甲']], [['strong', '先甲乙'], ['emphasis', '甲']]],
+    ['**先*[甲\\\n](cite:1)*~~[\n乙](cite:2)~~后**', ['先甲\n\n乙后', '先甲\n乙后'], '**先*甲*\\\n~~乙~~后**',
+      [['strong', '先甲\n乙后'], ['emphasis', '甲'], ['delete', '\n乙']], [['strong', '先甲乙后'], ['emphasis', '甲'], ['delete', '乙']]],
+    ['用**★重点★**标记', ['用★重点★标记', '用 ★重点★ 标记'], '用 **★重点★** 标记', [['strong', '★重点★']]],
+    ['你用👍**「确认」**表示同意', ['你用👍「确认」表示同意', '你用👍 「确认」 表示同意'], '你用👍 **「确认」** 表示同意', [['strong', '「确认」']]],
+    ['👍**「甲」**👍', ['👍「甲」👍', '👍 「甲」 👍'], '👍 **「甲」** 👍', [['strong', '「甲」']]],
+    ['😀**「甲」**😀', ['😀「甲」😀', '😀 「甲」 😀'], '😀 **「甲」** 😀', [['strong', '「甲」']]],
+    ['𐄀**「甲」**𐄀', ['𐄀「甲」𐄀', '𐄀 「甲」 𐄀'], '𐄀 **「甲」** 𐄀', [['strong', '「甲」']]],
+    ['★**「甲」**★', ['★「甲」★', '★ 「甲」 ★'], '★ **「甲」** ★', [['strong', '「甲」']]],
+    ['$**「甲」**$', '$「甲」$', '$**「甲」**$', [['strong', '「甲」']]],
+    ['在*[_确认日期_](cite:1)*时', '在确认日期时', '在*确认日期*时',
+      [['emphasis', '确认日期'], ['emphasis', '确认日期']], [['emphasis', '确认日期']]],
+    ['中文**甲[**乙**](cite:1)**中文', '中文甲乙中文', '中文**甲乙**中文',
+      [['strong', '甲乙'], ['strong', '乙']], [['strong', '甲乙']]],
+    ['中文~~[~~甲~~](cite:1)~~中文', '中文甲中文', '中文~~甲~~中文',
+      [['delete', '甲'], ['delete', '甲']], [['delete', '甲']]],
+    ['中文[**甲**](cite:1)**[**乙**](cite:2)**后', '中文甲乙后', '中文**甲乙**后',
+      [['strong', '甲'], ['strong', '乙'], ['strong', '乙']], [['strong', '甲乙']]],
+    ['在**[~~**F**~~](cite:1)**上', '在F上', '在**~~F~~**上',
+      [['strong', 'F'], ['delete', 'F'], ['strong', 'F']], [['strong', 'F'], ['delete', 'F']]],
+    ['中文**[***重点***](cite:1)**中文', ['中文重点中文', '中文 重点 中文'], '中文 **_重点_** 中文',
+      [['strong', '重点'], ['emphasis', '重点'], ['strong', '重点']], [['strong', '重点'], ['emphasis', '重点']]],
+    ['中文~~[*~~重点~~*](cite:1)~~中文', ['中文重点中文', '中文 重点 中文'], '中文 ~~*重点*~~ 中文',
+      [['delete', '重点'], ['emphasis', '重点'], ['delete', '重点']], [['delete', '重点'], ['emphasis', '重点']]],
+    ['先*[**_甲_**](cite:1)*后', '先甲后', '先***甲***后',
+      [['emphasis', '甲'], ['strong', '甲'], ['emphasis', '甲']], [['emphasis', '甲'], ['strong', '甲']]],
+    ['在[**~~甲~~**](cite:1)[**~~**乙**~~**](cite:2)上', '在甲乙上', '在**~~甲乙~~**上',
+      [['strong', '甲'], ['delete', '甲'], ['strong', '乙'], ['delete', '乙'], ['strong', '乙']],
+      [['strong', '甲乙'], ['delete', '甲乙']]],
+  ] as const)('成稿、存档与独立导出保留 %s 的格式范围', (...example) => {
+    const [source, visible, portable, storedSpans, exportSpans = storedSpans, code = []] = example
+    const [storedText, exportText] = typeof visible === 'string' ? [visible, visible] : visible
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    expect(model.markdown).not.toMatch(/\\\*|&#x[\da-f]+;/i)
+    expect(extractInsightVisibleDocument(model).relationship.at(-1)?.text).toBe(storedText)
+    const stored = parseStoredInsightMarkdown(model.markdown).children.at(-1)!
+    expect(formattedSpans(stored)).toEqual(storedSpans)
+    expect(inlineCodeValues(stored)).toEqual(code)
+
+    const output = formatExportInsightMarkdown({ ...model, ...labels })
+    expectExport(output, exportText, exportSpans, code)
+    expect(output.trimEnd().split('\n\n').at(-1)).toBe(portable)
+  })
+
+  test('拆链后三层粗体折叠为包含全部文字的一层', () => {
+    const model = parseModelInsightMarkdown(report + '\n\n中文**[__甲**乙**丙__](cite:1)**后')
+    expect(formattedSpans(parseStoredInsightMarkdown(model.markdown).children.at(-1)!))
+      .toEqual([['strong', '甲乙丙'], ['strong', '甲乙丙'], ['strong', '乙']])
+    expectExport(formatExportInsightMarkdown({ ...model, ...labels }), '中文甲乙丙后', [['strong', '甲乙丙']])
+  })
+
+  test.each([
+    ['在[**`周一`**](cite:1)[**`周二`**](cite:2)见', '在 周一 周二 见', [['strong', '周一 周二']]],
+    ['在[*`周一`*](cite:1)[*`周二`*](cite:2)见', '在 周一 周二 见', [['emphasis', '周一 周二']]],
+    ['在[~~`周一`~~](cite:1)[~~`周二`~~](cite:2)见', '在 周一 周二 见', [['delete', '周一 周二']]],
+    ['在[`周一`](cite:1)[`周二`](cite:2)见', '在周一 周二见', []],
+    ['在[``周`一``](cite:1)[`周二`](cite:2)见', '在周`一 周二见', [], ['周`一', '周二']],
+  ] as const)('标准解析器能分别读回相邻行内代码 %s', (...example) => {
+    const [source, visible, spans, code = ['周一', '周二']] = example
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    expectExport(formatExportInsightMarkdown({ ...model, ...labels }), visible, spans, code)
+  })
+
+  test.each([
+    ['先**[确认日期 ](cite:1)**再出门', '先确认日期 再出门', [['strong', '确认日期']]],
+    ['先**[ 确认日期](cite:1)**再出门', '先 确认日期再出门', [['strong', '确认日期']]],
+    ['先**[确认日期\u3000](cite:1)**再出门', '先确认日期\u3000再出门', [['strong', '确认日期']]],
+    ['先**[\u3000确认日期](cite:1)**再出门', '先\u3000确认日期再出门', [['strong', '确认日期']]],
+    ['先**[确认日期\u00a0](cite:1)**再出门', '先确认日期\u00a0再出门', [['strong', '确认日期']]],
+    ['先**[\f确认日期\u2009](cite:1)**再出门', '先\f确认日期\u2009再出门', [['strong', '确认日期']]],
+    ['先~~[确认日期 ](cite:1)~~再出门', '先确认日期 再出门', [['delete', '确认日期']]],
+    ['中***[ 确认日期 ](cite:1)***后', '中 确认日期 后', [['emphasis', '确认日期'], ['strong', '确认日期']]],
+    ['先**「[确认日期 ](cite:1)」**再出门', '先 「确认日期 」 再出门', [['strong', '「确认日期 」']]],
+    ['***[ 确认日期 ](cite:1)***', '确认日期', [['emphasis', '确认日期'], ['strong', '确认日期']]],
+    ['***[\u3000确认日期\u3000](cite:1)***', '\u3000确认日期\u3000', [['emphasis', '确认日期'], ['strong', '确认日期']]],
+    ['***[\u00a0确认日期\u00a0](cite:1)***', '\u00a0确认日期\u00a0', [['emphasis', '确认日期'], ['strong', '确认日期']]],
+    ['**[ \u3000 确认日期 \u00a0 ](cite:1)**', '\u3000 确认日期 \u00a0', [['strong', '确认日期']]],
+    ['#### **[ 确认日期 ](cite:1)**', '确认日期', [['strong', '确认日期']]],
+    ['| **[ 确认日期 ](cite:1)** |\n| --- |', '确认日期', [['strong', '确认日期']]],
+    ['先**[  ](https://example.test/a)[ 确认  日期 ](cite:1)[ ](https://example.test/b)**后',
+      '先   确认  日期  后', [['strong', '确认  日期']]],
+    ['前***[  ](https://example.test/blank)***后', '前  后', []],
+    ['前**[\t确认日期\t](cite:1)**后', '前\t确认日期\t后', [['strong', '确认日期']]],
+    ['前**[\n确认日期\n](cite:1)**后', '前\n确认日期\n后', [['strong', '确认日期']]],
+    ['先**[甲 ](cite:1)__[ 乙](cite:2)__**后', '先甲  乙后', [['strong', '甲  乙']]],
+    ['先**[`  周一  `](cite:1)**再说', '先  周一  再说', [['strong', ' 周一 ']], [' 周一 ']],
+    ['**[ 确认日期 ](cite:1)**后  \n再出门', '确认日期 后\n再出门', [['strong', '确认日期']]],
+  ] as const)('导出只外移格式文本的边缘空白 %s', (...example) => {
+    const [source, visible, spans, code] = example
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    expectExport(formatExportInsightMarkdown({ ...model, ...labels }), visible, spans, code)
+  })
+
+  test.each([
+    ['前  \n**[ 甲](cite:1)**后', '前\n甲后', [['strong', '甲']]],
+    ['前  \n**[ 确认日期 ](cite:1)**  \n后', '前\n确认日期 \n后', [['strong', '确认日期']]],
+    ['**[ 甲](cite:1)**  \n**[ 乙](cite:2)**', '甲\n乙', [['strong', '甲'], ['strong', '乙']]],
+    ['前**[甲 ](cite:1)**  \n后', '前甲 \n后', [['strong', '甲']]],
+    ['前  \n**[\u3000甲](cite:1)**后', '前\n\u3000甲后', [['strong', '甲']]],
+    ['前  \n***[ \t\u3000\u00a0 甲](cite:1)***后', '前\n\u3000\u00a0 甲后', [['emphasis', '甲'], ['strong', '甲']]],
+  ] as const)('硬换行后只折叠行首的普通空白 %s', (source, visible, spans) => {
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    const block = expectExport(formatExportInsightMarkdown({ ...model, ...labels }), visible, spans)
+    let hardBreaks = 0
+    visit(block, 'break', () => { hardBreaks++ })
+    expect(hardBreaks).toBe(visible.split('\n').length - 1)
+  })
+
+  test('拆链后只有硬换行的格式保留换行节点', () => {
+    const model = parseModelInsightMarkdown(report + '\n\n前***[\\\n](https://example.test/blank)***后')
+    const block = expectExport(formatExportInsightMarkdown({ ...model, ...labels }), '前\n后', [])
+    expect(block).toMatchObject({ type: 'paragraph', children: [
+      { type: 'text', value: '前' }, { type: 'break' }, { type: 'text', value: '后' },
+    ] })
+  })
+
+  const baseBlockCount = standardMarkdown.parse(
+    formatExportInsightMarkdown({ ...parseModelInsightMarkdown(report), ...labels }),
+  ).children.length
+
+  test.each([
+    ['先**[\\\n甲](cite:1)**后', '先\\\n**甲**后', '先\n甲后', '甲', 1],
+    ['先**[甲\\\n](cite:1)**后', '先**甲**\\\n后', '先甲\n后', '甲', 1],
+    ['先**[甲\\\n乙](cite:1)**后', '先**甲\\\n乙**后', '先甲\n乙后', '甲乙', 1],
+    ['先**[甲\\\n](cite:1)[ 乙](cite:2)**后', '先**甲\\\n乙**后', '先甲\n乙后', '甲乙', 1],
+    ['先**[甲\\\n](cite:1)[ ](https://example.test/b)[\\\n乙](cite:2)**后',
+      '先**甲\\\n\\\n乙**后', '先甲\n\n乙后', '甲乙', 2],
+    ['**[甲\\\n ](cite:1)**', '**甲**', '甲', '甲', 0],
+    ['**[甲\u3000 \t\\\n\\\n](cite:1)**', '**甲**\u3000', '甲\u3000', '甲', 0],
+    ['**[甲\\\n\u00a0](cite:1)**', '**甲**\\\n\u00a0', '甲\n\u00a0', '甲', 1],
+    ['**[甲\\\n](cite:1)**\n乙', '**甲**\\\n乙', '甲\n乙', '甲', 1],
+    ['**[甲\\\n\\\n](cite:1)**\n\u3000乙', '**甲**\\\n\\\n\u3000乙', '甲\n\n\u3000乙', '甲', 2],
+    ['前[**甲**\\\n](cite:1)', '前**甲**', '前甲', '甲', 0],
+    ['前[**甲** \t\\\n\\\n](cite:1)', '前**甲**', '前甲', '甲', 0],
+    ['前[**甲**\\\n](cite:1)\n乙', '前**甲**\\\n乙', '前甲\n乙', '甲', 1],
+    ['前[**甲**\\\n](cite:1)[ ](https://example.test/blank)\n乙', '前**甲**\\\n乙', '前甲\n乙', '甲', 1],
+    ['先**[ \\\n\\\n\u3000甲 \\\n\\\n\u00a0](cite:1)**后',
+      '先 \\\n\\\n\u3000**甲** \\\n\\\n\u00a0后', '先 \n\n\u3000甲 \n\n\u00a0后', '甲', 4],
+    ['先**[\\\n](https://example.test/a)[ 甲 ](cite:1)[\\\n](https://example.test/b)** 后',
+      '先\\\n**甲** \\\n后', '先\n甲 \n后', '甲', 2],
+    ['前**[确认 ](cite:1)**\n乙', '前**确认**\n乙', '前确认\n乙', '确认', 0],
+    ['前**[确认 \t](cite:1)**\n乙', '前**确认**\n乙', '前确认\n乙', '确认', 0],
+    ['前**[确认\u3000 ](cite:1)**\n乙', '前**确认**\u3000\n乙', '前确认\u3000\n乙', '确认', 0],
+    ['前**[确认\u00a0\t](cite:1)**\n乙', '前**确认**\u00a0\n乙', '前确认\u00a0\n乙', '确认', 0],
+    ['前[确认 ](cite:1)\n乙', '前确认\n乙', '前确认\n乙', null, 0],
+    ['前[确认\u3000\u00a0 \t](cite:1)\n乙', '前确认\u3000\u00a0\n乙', '前确认\u3000\u00a0\n乙', null, 0],
+    ['前[确认 ](cite:1)[ ](https://example.test/blank)\n乙', '前确认\n乙', '前确认\n乙', null, 0],
+    ['前[确认 ](cite:1)**[\n乙](cite:2)**', '前确认\n**乙**', '前确认\n乙', '乙', 0],
+    ['前[确认 ](cite:1)', '前确认', '前确认', null, 0],
+    ['[ 确认](cite:1)后', '确认后', '确认后', null, 0],
+    ['前[确认](cite:1)  \n[ 乙](cite:2)', '前确认\\\n乙', '前确认\n乙', null, 1],
+    ['前[确认\u3000 ](cite:1)', '前确认\u3000', '前确认\u3000', null, 0],
+    ['前[确认\u00a0\t](cite:1)', '前确认\u00a0', '前确认\u00a0', null, 0],
+    ['[\\\n确认](cite:1)后', '\\\n确认后', '\n确认后', null, 1],
+    ['前[确认](cite:1)\n[ 乙](cite:2)', '前确认\n乙', '前确认\n乙', null, 0],
+    ['前**[确认](cite:1)**\n[ 乙](cite:2)', '前**确认**\n乙', '前确认\n乙', '确认', 0],
+    ['前[确认](cite:1)\n**[ 乙](cite:2)**', '前确认\n**乙**', '前确认\n乙', '乙', 0],
+    ['前**[确认](cite:1)**\n**[ 乙](cite:2)**', '前**确认**\n**乙**', '前确认\n乙', ['确认', '乙'], 0],
+    ['前**[确认\n](cite:1)**[ 乙](cite:2)', '前**确认**\n乙', '前确认\n乙', '确认', 0],
+    ['[\n确认](cite:1)', '确认', '确认', null, 0],
+    ['[ \n确认](cite:1)', '确认', '确认', null, 0],
+    ['前[确认\n](cite:1)[\n乙](cite:2)', '前确认\n乙', '前确认\n乙', null, 0],
+    ['前**[确认\n](cite:1)** **[\n乙](cite:2)**', '前**确认**\n**乙**', '前确认\n乙', ['确认', '乙'], 0],
+    ['前[确认](cite:1)\n[\u3000乙](cite:2)', '前确认\n\u3000乙', '前确认\n\u3000乙', null, 0],
+    ['前[确认](cite:1)  \n[ \u3000乙](cite:2)', '前确认\\\n\u3000乙', '前确认\n\u3000乙', null, 1],
+    ['前[确认\n](cite:1)[ \t\u00a0乙](cite:2)', '前确认\n\u00a0乙', '前确认\n\u00a0乙', null, 0],
+  ] as const)('拆链后保留段落和换行类型 %s', (source, portable, visible, bold, breaks) => {
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    const output = formatExportInsightMarkdown({ ...model, ...labels })
+    expect(output.split('\n\n').at(-1)).toBe(portable + '\n')
+    expect(standardMarkdown.parse(output).children).toHaveLength(baseBlockCount + 1)
+    const boldSpans = typeof bold === 'string' ? [bold] : bold ?? []
+    const block = expectExport(output, visible, boldSpans.map(value => ['strong', value]))
+    expect(block.type).toBe('paragraph')
+    let hardBreaks = 0
+    visit(block, 'break', () => { hardBreaks++ })
+    expect(hardBreaks).toBe(breaks)
+  })
+
+  test('硬换行穿过两层格式后仍在代码两侧，代码值保留首尾空格', () => {
+    const model = parseModelInsightMarkdown(report + '\n\n先***[\\\n`  甲  `\\\n](cite:1)***后')
+    const output = formatExportInsightMarkdown({ ...model, ...labels })
+    expect(output.trimEnd().split('\n\n').at(-1)).toBe('先\\\n***`  甲  `***\\\n后')
+    const block = expectExport(output, '先\n 甲 \n后', [['emphasis', ' 甲 '], ['strong', ' 甲 ']], [' 甲 '])
+    expect(block).toMatchObject({ type: 'paragraph', children: [
+      { type: 'text' }, { type: 'break' }, { type: 'emphasis' }, { type: 'break' }, { type: 'text' },
+    ] })
+  })
+
+  test.each([
+    ['A***重点***B', 'A重点B', 'A ***重点*** B', 'A 重点 B', [['emphasis', '重点'], ['strong', '重点']]],
+    ['F***情感***倾向', 'F情感倾向', 'F ***情感***倾向', 'F 情感倾向', [['emphasis', '情感'], ['strong', '情感']]],
+    ['é***重点***9', 'é重点9', 'é ***重点*** 9', 'é 重点 9', [['emphasis', '重点'], ['strong', '重点']]],
+    ['A***甲**乙*B', 'A甲乙B', 'A ***甲**乙*B', 'A 甲乙B', [['emphasis', '甲乙'], ['strong', '甲']]],
+    ['A*甲**乙***B', 'A甲乙B', 'A*甲**乙*** B', 'A甲乙 B', [['emphasis', '甲乙'], ['strong', '乙']]],
+    ['Ａ***重点***한', 'Ａ重点한', 'Ａ***重点***한', 'Ａ重点한', [['emphasis', '重点'], ['strong', '重点']]],
+    ['𠀀***重点***ﾀ', '𠀀重点ﾀ', '𠀀***重点***ﾀ', '𠀀重点ﾀ', [['emphasis', '重点'], ['strong', '重点']]],
+    ['かなー***重点***ㄅ', 'かなー重点ㄅ', 'かなー***重点***ㄅ', 'かなー重点ㄅ', [['emphasis', '重点'], ['strong', '重点']]],
+    ['👍***重点***👍', '👍重点👍', '👍***重点***👍', '👍重点👍', [['emphasis', '重点'], ['strong', '重点']]],
+    ['㉈***重点***㉏', '㉈重点㉏', '㉈ ***重点*** ㉏', '㉈ 重点 ㉏', [['emphasis', '重点'], ['strong', '重点']]],
+    ['𝍠***重点***𝍠', '𝍠重点𝍠', '𝍠***重点***𝍠', '𝍠重点𝍠', [['emphasis', '重点'], ['strong', '重点']]],
+    ['F**~~周五~~**时', 'F周五时', 'F **~~周五~~**时', 'F 周五时', [['strong', '周五'], ['delete', '周五']]],
+    ['A*~~重点~~*B', 'A重点B', 'A *~~重点~~* B', 'A 重点 B', [['emphasis', '重点'], ['delete', '重点']]],
+  ] as const)('粗斜体边界保留存档语义，导出不用字符实体 %s', (source, storedText, portable, visible, spans) => {
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    expect(extractInsightVisibleDocument(model).relationship.at(-1)?.text).toBe(storedText)
+    expect(formattedSpans(parseStoredInsightMarkdown(model.markdown).children.at(-1)!)).toEqual(spans)
+    const output = formatExportInsightMarkdown({ ...model, ...labels })
+    expectExport(output, visible, spans)
+    expect(output.trimEnd().split('\n\n').at(-1)).toBe(portable)
+  })
+
+  test('代码、转义星号与表格中的场景引用各自保留原意', () => {
+    const literal = '**「原文」**后面'
+    const source = ['```text', literal, '```', '', '`' + literal + '`', '',
+      String.raw`转义\*\*「原文」\*\*后面`, '', '| 观察 |', '| --- |', '| 中文**[「场景」](cite:1)**中文 |'].join('\n')
+    const model = parseModelInsightMarkdown(report + '\n\n' + source)
+    const stored = parseStoredInsightMarkdown(model.markdown)
+    const exported = standardMarkdown.parse(formatExportInsightMarkdown({ ...model, ...labels }))
+    for (const root of [stored, exported]) {
+      expect(root.children.slice(-4)).toMatchObject([
+        { type: 'code', value: literal },
+        { type: 'paragraph', children: [{ type: 'inlineCode', value: literal }] },
+        { type: 'paragraph', children: [{ type: 'text', value: '转义' + literal }] },
+        { type: 'table' },
+      ])
+      expect(formattedSpans(root.children.at(-1)!)).toEqual([['strong', '「场景」']])
+    }
+    expect(model.citations).toEqual([{ id: 'c1', messageIds: ['1'] }])
+    expect(stored.children.at(-1)).toMatchObject({ children: [expect.anything(), { children: [{ children: [
+      { type: 'text', value: '中文' }, { type: 'strong', children: [{ type: 'link', url: 'whomi-cite:c1' }] },
+      { type: 'text', value: '中文' },
+    ] }] }] })
+    expect(parseStoredInsightMarkdown(String.raw`历史\*\*原文。\*\*后面`).children).toMatchObject([
+      { type: 'paragraph', children: [{ type: 'text', value: '历史**原文。**后面' }] },
+    ])
+  })
+})
+
 describe('四维文案与章节', () => {
   test('读者标题与顶栏各只出现一次倾向强度', () => {
-    expect(formatInsightDimensionHeading('EI', 'I', 'mild')).toBe('精力来源 · I · 温和内向')
-    expect(formatInsightDimensionHeading('SN', 'N', 'clear')).toBe('理解信息 · N · 明显直觉')
-    expect(formatInsightDimensionHeading('TF', 'F', 'clear')).toBe('做决定 · F · 明显情感')
-    expect(formatInsightDimensionHeading('JP', null, 'insufficient')).toBe('安排方式 · 线索不足')
-    expect(formatInsightDirectionLabel('EI', 'E', 'clear')).toBe('E · 明显外向')
-    expect(formatInsightDirectionLabel('SN', 'S', 'mild')).toBe('S · 温和实感')
-    expect(formatInsightDirectionLabel('TF', 'T', 'mild')).toBe('T · 温和思考')
-    expect(formatInsightDirectionLabel('JP', 'J', 'clear')).toBe('J · 明显判断')
-    expect(formatInsightDirectionLabel('JP', 'P', 'mild')).toBe('P · 温和感知')
+    expect(formatInsightDimensionHeading('EI', 'I', 'mild')).toBe('社交倾向 · I · 温和倾向')
+    expect(formatInsightDimensionHeading('SN', 'N', 'clear')).toBe('感知方式 · N · 明显倾向')
+    expect(formatInsightDimensionHeading('TF', 'F', 'clear')).toBe('处事风格 · F · 明显倾向')
+    expect(formatInsightDimensionHeading('JP', null, 'insufficient')).toBe('统筹习惯 · 线索不足')
+    expect(formatInsightDirectionLabel('EI', 'E', 'clear')).toBe('E · 明显倾向')
+    expect(formatInsightDirectionLabel('SN', 'S', 'mild')).toBe('S · 温和倾向')
+    expect(formatInsightDirectionLabel('TF', 'T', 'mild')).toBe('T · 温和倾向')
+    expect(formatInsightDirectionLabel('JP', 'J', 'clear')).toBe('J · 明显倾向')
+    expect(formatInsightDirectionLabel('JP', 'P', 'mild')).toBe('P · 温和倾向')
     expect(formatInsightDirectionLabel('JP', null, 'insufficient')).toBe('J / P · 线索不足')
   })
 
@@ -114,7 +450,7 @@ describe('四维文案与章节', () => {
     const heading = '### MBTI 人格倾向'
     const beforeDimensions = (subheading: string) => report.replace('## 关于你', '## 关于你\n\n' + subheading)
     expectInvalid(beforeDimensions(heading + '\n\n' + heading), 'duplicateHeading')
-    expectInvalid(report.replace('### SN · 理解信息', heading + '\n\n### SN · 理解信息'))
+    expectInvalid(report.replace('### SN · 感知方式', heading + '\n\n### SN · 感知方式'))
     expectInvalid(metadata + '\n\n' + heading + '\n\n' + body)
     expectInvalid(beforeDimensions('### [MBTI 人格倾向](cite:66)'), 'headingCitation')
   })
@@ -134,15 +470,15 @@ describe('四维文案与章节', () => {
     ['缺头', body], ['缺头部结束行', metadata.slice(0, -3) + '\n' + body],
     ['头后截断', metadata], ['引用中途截断', report + '\n[补充](cite:101,'],
     ['截去末章', report.split('## 你们的相处')[0]], ['缺观察小节', report.replace('### 个人观察', '### 其他')],
-    ['缺维度', report.replace('#### JP · 安排方式', '#### 其他线索')],
+    ['缺维度', report.replace('#### JP · 统筹习惯', '#### 其他线索')],
     ['维度无内容', report.replace('临时决定时间。', '')], ['观察无内容', report.replace('你会留出空闲。', '')],
     ['末章无内容', report.replace('双方轮流确认时间。', '')],
-    ['重复维度', report.replace('### 个人观察', '#### EI · 精力来源\n\n另一面。\n\n### 个人观察')],
+    ['重复维度', report.replace('### 个人观察', '#### EI · 社交倾向\n\n另一面。\n\n### 个人观察')],
     ['重复一级标题', metadata + '\n\n# 会话洞察\n\n' + body],
     ['重复二级标题', report + '\n\n## 你们的相处\n\n再次确认。'],
     ['章节倒序', [metadata, '## 你们的相处', '确认时间。', body.split('## 你们的相处')[0]].join('\n\n')],
     ['独立类型汇总', report.replace('散步后再回复。', '散步后再回复。\n\nMBTI：INTP')],
-    ['类型和四维同列的汇总行', report + '\n\nINTP　I · 温和内向　N · 明显直觉　T · 温和思考　P · 温和感知'],
+    ['类型和四维同列的汇总行', report + '\n\nINTP　I · 温和倾向　N · 明显倾向　T · 温和倾向　P · 温和倾向'],
     ['围栏缺尾', '```markdown\n' + report], ['围栏错误语言', '```json\n' + report + '\n```'],
     ['多出单独的结束围栏', report + '\n\n```'],
     ['围栏尾行有多余文字', '```markdown\n' + report + '\n```多余'],
@@ -313,7 +649,7 @@ describe('独立导出与对话文本', () => {
   test('保留阅读标题、风险提示、四维汇总和场景格式，清除文件中的链接和图片地址', () => {
     const result = parseModelInsightMarkdown(metadata + '\n\n> **风险提示**：先核对。\n\n' + body
       .replace('## 关于你', '## 关于你\n\n### MBTI 人格倾向')
-      .replace('### SN · 理解信息', '#### SN · 理解信息')
+      .replace('### SN · 感知方式', '#### SN · 感知方式')
       .replace('散步后再回复。', '[**先核对时间**](cite:101)，再看[**日程**](https://example.test/a)。')
       .replace('双方轮流确认时间。', '参考![手写日历](https://example.test/image.png)和[纸条][外链]。\n\n[外链]: https://example.test/b'))
     expect(extractInsightVisibleDocument(result).introduction ?? []).toEqual([])
@@ -322,9 +658,9 @@ describe('独立导出与对话文本', () => {
     expect(exported.children[0]).toMatchObject({ type: 'heading', depth: 1, children: [{ type: 'text', value: labels.title }] })
     const ordered = [
       '对话范围：十月聊天', '生成时间：示例日期', '报告编号：42', '> **风险提示**：先核对。',
-      '在这段关系里的 MBTI 倾向', 'IN?P', 'I · 温和内向　　N · 明显直觉　　P · 温和感知', '## 关于你', '### MBTI 人格倾向',
-      '#### 精力来源 · I · 温和内向', '#### 理解信息 · N · 明显直觉', '#### 做决定 · 线索不足',
-      '#### 安排方式 · P · 温和感知', '### 个人观察', '## 你们的相处',
+      '在这段关系里的 MBTI 倾向', 'IN?P', 'I · 温和倾向　　N · 明显倾向　　P · 温和倾向', '## 关于你', '### MBTI 人格倾向',
+      '#### 社交倾向 · I · 温和倾向', '#### 感知方式 · N · 明显倾向', '#### 处事风格 · 线索不足',
+      '#### 统筹习惯 · P · 温和倾向', '### 个人观察', '## 你们的相处',
     ]
     let previous = -1
     for (const fragment of ordered) {
@@ -379,7 +715,7 @@ describe('独立导出与对话文本', () => {
       .replace('双方轮流确认时间。', '> 对方发来![日历](https://example.test/img)。')].join('\n\n')
     const result = extractInsightVisibleDocument(parseModelInsightMarkdown(raw))
     expect(result.riskNotice).toBe('确认后再分享。')
-    expect(result.dimensions.EI).toMatchObject({ heading: '精力来源 · I · 温和内向', label: 'I · 温和内向' })
+    expect(result.dimensions.EI).toMatchObject({ heading: '社交倾向 · I · 温和倾向', label: 'I · 温和倾向' })
     const [paragraph] = result.dimensions.EI.paragraphs
     expect(paragraph.segments).toEqual(['密', '码', '是示例', '。'])
     expect(paragraph.segments.join('')).toBe(paragraph.text)

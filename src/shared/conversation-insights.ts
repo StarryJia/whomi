@@ -70,7 +70,7 @@ export type InsightSnapshot = {
   createdAtMs: number
 }
 
-export type InsightCitationInput = { taskId: string; citationId: string }
+export type InsightCitationInput = { taskId: string; citationId: string; messageId?: string }
 export type InsightCitationWindow =
   | (Extract<SourceWindow, { status: 'available' }> & { highlightIds: string[] })
   | { status: 'expired' }

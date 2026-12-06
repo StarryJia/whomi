@@ -43,7 +43,7 @@ it('只按固定顺序接受结构标题，允许省略人格倾向和增加小�
   expect(parseModelInsightMarkdown(sections).markdown).toContain('#### 周五改期')
   for (const reordered of [
     raw.replace('#### SN', '#### 临时').replace('#### TF', '#### SN').replace('#### 临时', '#### TF'),
-    raw.replace('#### EI · 精力来源', '### 个人观察').replace('### 个人观察\n\n#### 周五', '#### EI · 精力来源\n\n#### 周五'),
+    raw.replace('#### EI · 社交倾向', '### 个人观察').replace('### 个人观察\n\n#### 周五', '#### EI · 社交倾向\n\n#### 周五'),
   ]) expect(() => parseModelInsightMarkdown(reordered)).toThrow(expect.objectContaining({ rule: 'headingOrder' }))
 })
 
@@ -51,7 +51,7 @@ it('只替换结构维度标题，导出保留引用块标题中的场景文字'
   const report = parseModelInsightMarkdown(modelInsightMarkdown({ relationship: '> #### EI [核对周五安排](cite:2)\n>\n> 双方商量日期。' }))
   expect(report.relationshipCitationIds).toEqual(['c1'])
   const output = formatExportInsightMarkdown({ ...report, ...exportDetails })
-  expect(output).toContain('#### 精力来源 · 线索不足')
+  expect(output).toContain('#### 社交倾向 · 线索不足')
   expect(output).toContain('> #### EI 核对周五安排')
   expect(output).not.toContain('cite:')
 })

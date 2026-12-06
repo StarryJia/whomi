@@ -2,8 +2,8 @@ import { Fragment } from 'react'
 import type { MessageView } from '../../shared/desktop-api'
 import { ChatMessageContent, messageDay } from '../chat-message-content'
 
-export function ReadOnlyMessages({ messages, highlightIds, replyTargetId, onOpenReply, replyBusy }: {
-  messages: readonly MessageView[]; highlightIds: readonly string[]; replyTargetId?: string
+export function ReadOnlyMessages({ messages, highlightIds, activeCitationId, replyTargetId, onOpenReply, replyBusy }: {
+  messages: readonly MessageView[]; highlightIds: readonly string[]; activeCitationId?: string; replyTargetId?: string
   onOpenReply?: (targetId: string, originId: string) => void; replyBusy?: boolean
 }) {
   const evidence = new Set(highlightIds)
@@ -14,11 +14,14 @@ export function ReadOnlyMessages({ messages, highlightIds, replyTargetId, onOpen
     const startsDay = day !== previousDay
     previousDay = day
     const highlighted = evidence.has(message.id)
+    const active = highlighted && message.id === activeCitationId
     const replyId = message.reply?.targetMessageId
     return <Fragment key={message.id}>
       {startsDay && <li className="insight-message-date" role="presentation">{day}</li>}
       <li data-message-id={message.id} data-citation={highlighted} tabIndex={-1}
+        data-citation-active={active || undefined} aria-current={active || undefined}
         className={['message', message.isSelf && 'message-self', highlighted && 'message-source',
+          active && 'message-source-active',
           message.id === replyTargetId && 'message-reference-target'].filter(Boolean).join(' ')}>
         <ChatMessageContent message={message}
           replyTarget={replyId ? byId.get(replyId) : undefined} replyBusy={replyBusy}

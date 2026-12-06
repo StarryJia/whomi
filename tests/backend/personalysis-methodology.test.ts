@@ -166,7 +166,7 @@ test('风险提示限定对象、时效和严重性，正文使用固定小节�
   const { instructions } = createMethodologySnapshot('insight').hostAdapter
   for (const rule of ['近期出现或跨时段反复出现', '自伤、自杀、身体暴力、虐待、可信威胁或强制控制',
     '> 风险提示：', '第三方传闻', '建议或热线', '稳定恢复', 'EI: I / mild', 'null / insufficient',
-    '## 关于你', '### MBTI 人格倾向', '#### EI · 精力来源', '#### SN · 理解信息', '#### TF · 做决定', '#### JP · 安排方式',
+    '## 关于你', '### MBTI 人格倾向', '#### EI · 社交倾向', '#### SN · 感知方式', '#### TF · 处事风格', '#### JP · 统筹习惯',
     '### 个人观察', '## 你们的相处', '[场景短语](cite:101,102)', '至少一条所引消息须为本人发言', '用自己的话概括场景']) {
     expect(instructions).toContain(rule)
   }

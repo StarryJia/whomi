@@ -40,6 +40,4 @@ node docs/fixtures/lvbu/build-fixtures.mjs
 
 后续实测将版本、输入校验值、模型配置、结果和首次失败记录保存在本机忽略目录；公开材料按[项目隐私约定](../../../AGENTS.md#仓库隐私与正式安装包)处理。
 
-使用指南保留 0.1.11 的[导入结果](../../readme/screenshots/sample-import.png)、[引用提问](../../readme/screenshots/conversation-question.png)和[消息处理设置](../../readme/screenshots/message-privacy.png)。只有实际运行并核对后才替换展示图。
-
 完整生成与核验过程见[历史记录](https://github.com/StarryJia/whomi/tree/fb67913ad26e50bd99b2bb61664e181dc50a46c8/docs/fixtures/lvbu/results)。

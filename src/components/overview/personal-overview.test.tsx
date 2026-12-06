@@ -76,10 +76,10 @@ describe('个人总览', () => {
     const unknown = screen.getByRole('group', { name: '实感 S / 直觉 N' })
     expect(within(unknown).getByText('尚待了解')).toBeVisible()
     expect(within(unknown).queryByRole('img')).not.toBeInTheDocument()
-    expect(screen.getByRole('heading', {name:'精力来源'})).toBeInTheDocument()
-    expect(screen.getByRole('heading', {name:'理解信息'})).toBeInTheDocument()
-    expect(screen.getByRole('heading', {name:'做决定'})).toBeInTheDocument()
-    expect(screen.getByRole('heading', {name:'安排方式'})).toBeInTheDocument()
+    expect(screen.getByRole('heading', {name:'社交倾向'})).toBeInTheDocument()
+    expect(screen.getByRole('heading', {name:'感知方式'})).toBeInTheDocument()
+    expect(screen.getByRole('heading', {name:'处事风格'})).toBeInTheDocument()
+    expect(screen.getByRole('heading', {name:'统筹习惯'})).toBeInTheDocument()
   })
 
   it('两段关系方向相反且平票时显示较均衡和两段情境，汇总对应位仍为问号', () => {

@@ -11,7 +11,7 @@ type Options = {
 }
 
 export function modelInsightMarkdown(options: Options = {}) {
-  const headings = { EI: '精力来源', SN: '理解信息', TF: '做决定', JP: '安排方式' }
+  const headings = { EI: '社交倾向', SN: '感知方式', TF: '处事风格', JP: '统筹习惯' }
   const lines = ['---', ...dimensionKeys.map(axis => axis + ': ' + (options.dimensions?.[axis] ?? 'null / insufficient')), '---']
   if (options.riskNotice) lines.push('> 风险提示：' + options.riskNotice, '')
   lines.push('## 关于你', '', '### MBTI 人格倾向', '')

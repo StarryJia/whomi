@@ -93,7 +93,7 @@ const missingEvidence = {
 
 export function markdownInsightDraft({ dimensions = {}, observations = {},
   personal = '缺少本人在具体场景中的选择。', relationship = '现有材料不足以判断双方的互动方式。', riskNotice } = {}) {
-  const headings = { EI: '精力来源', SN: '理解信息', TF: '做决定', JP: '安排方式' }
+  const headings = { EI: '社交倾向', SN: '感知方式', TF: '处事风格', JP: '统筹习惯' }
   const axes = Object.keys(headings)
   const metadata = ['---', ...axes.map(axis => axis + ': ' + (dimensions[axis] ?? 'null / insufficient')), '---'].join('\n')
   return [

@@ -41,7 +41,7 @@ React 页面负责交互，Electron 主进程管理窗口、授权和任务协�
 
 只有成功请求覆盖的完整消息计入「已提交分析」，重复读取不重复计数；排队与暂停不计运行耗时。范围覆盖、报告结构及引用校验通过并保存后才完成。示例：已读 8/8 条但成稿失败时保留失败与继续入口，不伪造完成报告。[进度与任务](../electron/main/ai-service.ts) · [洞察契约](../src/shared/conversation-insights.ts)
 
-报告与提示词格式标识为 `conversation-insights-markdown-v1`。模型在两行 `---` 之间填写迈尔斯–布里格斯性格类型指标（MBTI）的四个键：精力来源（EI）、理解信息（SN）、做决定（TF）、安排方式（JP）。例如 `EI: E / mild` 表示温和外向，材料不足时填 `null / insufficient`。正文先写「关于你」，内含四维小节与「个人观察」，再写「你们的相处」。维度有方向或有引用时，该维度至少引用一条本人发言。共享 Markdown 抽象语法树（MDAST）引擎解析结构，将正文中的消息编号归一化为报告内的场景引用，并为阅读和导出生成一致的四维汇总与小节标题。[共享解析与导出格式](../src/shared/insight-markdown.ts) · [成稿校验](../electron/main/pi-insight-generation.ts)
+报告与提示词格式标识为 `conversation-insights-markdown-v1`。模型在两行 `---` 之间填写迈尔斯–布里格斯性格类型指标（MBTI）的四个键：社交倾向（EI）、感知方式（SN）、处事风格（TF）、统筹习惯（JP）。例如 `EI: E / mild` 表示温和倾向，材料不足时填 `null / insufficient`。正文先写「关于你」，内含四维小节与「个人观察」，再写「你们的相处」。维度有方向或有引用时，该维度至少引用一条本人发言。共享 Markdown 抽象语法树（MDAST）引擎解析结构，将正文中的消息编号归一化为报告内的场景引用，并为阅读和导出生成一致的四维汇总与小节标题。[共享解析与导出格式](../src/shared/insight-markdown.ts) · [成稿校验](../electron/main/pi-insight-generation.ts)
 
 任务列表、任务详情和事件快照只携带报告摘要 `reportSummary`。打开阅读页时通过 `getReport(taskId)` 按需加载完整报告。组件按语法树生成只读静态内容，丢弃原始超文本标记语言（HTML）节点，外链图片只显示说明文字，普通外部链接只显示标签。例如打开含外链图片的报告，阅读页不会请求该图片。点击场景短语时核对报告、会话和来源修订，再标出关联消息。合成示例中，`[核对安排](cite:1,3)` 打开的弹窗同时标出消息 1 和 3，消息 2 只作上下文。阶段证据卡的逐字摘录须同时命中原文与提供给模型的片段。[报告读取](../electron/data/ai/repository.ts) · [静态渲染](../src/components/insights/insight-markdown-view.tsx) · [原文核验](../electron/data/ai/insight-sources.ts) · [证据卡校验](../electron/main/insight-evidence-card.ts)
 

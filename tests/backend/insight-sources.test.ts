@@ -691,6 +691,35 @@ test('保存后引用只高亮实际证据，报告删除和整会话删除撤�
   expect(store.reader.pragma('foreign_key_check')).toEqual([])
 })
 
+test('按当前引用中的消息读取前后文，保留完整证据顺序与首尾边界', async () => {
+  const { repository, store } = await setup()
+  store.writer.exec(`WITH RECURSIVE sample(n) AS (VALUES(100) UNION ALL SELECT n+1 FROM sample WHERE n<449)
+    INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms)
+    SELECT n,1,1,'member','本人','text','合成消息 ' || n,n,${start} + n*1000 FROM sample`)
+  const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example' })
+  const task = await repository.confirmAnalysis({ token: preparation.token, requestId: 'cited-message-window' })
+  const { sources } = repository.analysisContext(task.id).snapshot
+  await repository.saveInsightCheckpoint(task.id, 'read', sources.map(source => source.messageId))
+  await repository.completeAnalysis(task.id, fixtureInsightReport({
+    personal: '[三次核对安排](cite:380,150,350)。', relationship: '[另一次商量](cite:250)。',
+  }, sources))
+
+  const input = { taskId: task.id, citationId: 'c1' }
+  for (const [anchor, firstId] of [[{}, 130], [{ messageId: '350' }, 330]] as const) {
+    const result = await repository.readInsightCitation({ ...input, ...anchor })
+    expect(result).toMatchObject({ status: 'available', startMessageId: '150', endMessageId: '380', highlightIds: ['150', '350', '380'] })
+    expect(() => validateAiResult('readInsightCitation', result)).not.toThrow()
+    if (result.status !== 'available') throw Error('缺少测试原文')
+    expect(result.page.items.map(message => message.id)).toEqual(Array.from({ length: 100 }, (_, i) => String(firstId + i)))
+  }
+
+  expect(await repository.readInsightCitation({ ...input, citationId: 'c2', messageId: '250' }))
+    .toMatchObject({ status: 'available', highlightIds: ['250'] })
+  for (const messageId of ['250', '351']) {
+    expect(await repository.readInsightCitation({ ...input, messageId })).toEqual({ status: 'unavailable' })
+  }
+})
+
 test('保存时拒绝章节缺失、无主引用、维度外证据与仅有对方发言的维度', async () => {
   const { repository, store } = await setup()
   const prep = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })

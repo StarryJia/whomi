@@ -7,7 +7,7 @@ import { completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-in
 
 const scene = '核对安排与分工'
 const risk = '这段聊天中，你提到过自伤想法。'
-const headings = ['精力来源 · E · 温和外向', '理解信息 · 线索不足', '做决定 · T · 明显思考', '安排方式 · 线索不足']
+const headings = ['社交倾向 · E · 温和倾向', '感知方式 · 线索不足', '处事风格 · T · 明显倾向', '统筹习惯 · 线索不足']
 
 async function listen(server) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
@@ -29,8 +29,10 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     dimensions: { EI: 'E / mild', TF: 'T / clear' },
     observations: { EI: '你提到[讨论后恢复精神](cite:1)。', TF: '你会[先列出安排再作决定](cite:1)。' },
     riskNotice: risk,
-    personal: '你提出[逐项确认时间](cite:1)。\n\n- 列出待办\n- 商量时间\n\n> 各自留出休息的时间。',
-    relationship: '[核对安排与分工](cite:1,3)。\n\n| 项目 | 约定 |\n| --- | --- |\n| 场地 | 周五确认 |\n\n' +
+    personal: '你提出[逐项确认时间](cite:1)。\n\n- 列出待办\n- 商量时间\n\n> 各自留出休息的时间。\n\n' +
+      '例句：**F 是最一致、最清楚的倾向。**你做取舍时会先商量。',
+    relationship: '[核对安排与分工](cite:1,3)。\n\n你在**「主动确认时间」**上很稳定。\n\n' +
+      '双方用[**「核对安排与分工」**](cite:1,3)概括这次讨论。\n\n| 项目 | 约定 |\n| --- | --- |\n| 场地 | 周五确认 |\n\n' +
       '![外链图说明](' + origin + '/md.png)\n\n[参考外链](https://example.invalid/doc)',
   })
   const drafts = []
@@ -107,6 +109,16 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     await expect(save).toHaveCount(1)
     await expect(save).toBeEnabled()
     const article = page.getByRole('article')
+    for (const [bold, sentence] of [
+      ['F 是最一致、最清楚的倾向。', '例句：F 是最一致、最清楚的倾向。你做取舍时会先商量。'],
+      ['「主动确认时间」', '你在「主动确认时间」上很稳定。'],
+      ['「核对安排与分工」', '双方用「核对安排与分工」概括这次讨论。'],
+    ]) {
+      const paragraph = article.locator('p').filter({ hasText: sentence })
+      await expect(paragraph).toHaveText(sentence)
+      await expect(paragraph.locator('strong')).toHaveText(bold)
+    }
+    await expect(article.getByRole('button', { name: '「核对安排与分工」', exact: true }).locator('strong')).toBeVisible()
     await expect(article.locator('img, a, script')).toHaveCount(0)
     for (const label of ['外链图说明', '参考外链']) await expect(article.getByText(label, { exact: true })).toBeVisible()
     await expect(article.getByRole('table').getByRole('cell')).toHaveText(['场地', '周五确认'])
@@ -117,7 +129,7 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     const prediction = article.locator('.insight-prediction')
     await expect(prediction.locator('.insight-prediction-letters')).toHaveText('E?T?')
     expect((await notice.boundingBox()).y + (await notice.boundingBox()).height).toBeLessThanOrEqual((await prediction.boundingBox()).y)
-    await expect(prediction.locator('.insight-prediction-meaning')).toHaveText('E · 温和外向 T · 明显思考')
+    await expect(prediction.locator('.insight-prediction-meaning')).toHaveText('E · 温和倾向 T · 明显倾向')
     await expect(article.getByRole('heading', { level: 4 })).toHaveText(headings)
     const link = article.getByRole('button', { name: scene, exact: true })
     for (const [width, height] of [[960, 640], [480, 760]]) {
@@ -157,9 +169,13 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     await expect.poll(() => readFile(saved, 'utf8').catch(() => '')).toContain(scene)
     const markdown = await readFile(saved, 'utf8')
     expect(markdown.split(/\r?\n/)[0]).toBe('# ' + title)
-    for (const expected of [...meta, '在这段关系里的 MBTI 倾向', 'E?T?', 'E · 温和外向', 'T · 明显思考',
+    for (const expected of [...meta, '在这段关系里的 MBTI 倾向', 'E?T?', 'E · 温和倾向', 'T · 明显倾向',
       ...headings.map(text => '#### ' + text), scene, '外链图说明', '参考外链']) expect(markdown).toContain(expected)
     expect(markdown).toContain('> **风险提示**：' + risk)
+    expect(markdown).toContain('例句：**F 是最一致、最清楚的倾向。** 你做取舍时会先商量。')
+    expect(markdown).toContain('你在 **「主动确认时间」** 上很稳定。')
+    expect(markdown).toContain('双方用 **「核对安排与分工」** 概括这次讨论。')
+    expect(markdown).not.toMatch(/&#x[\da-f]+;/i)
     expect(markdown).not.toMatch(/^---\s*$|(?:whomi-)?cite:|<script|onerror|\[核对安排与分工\]/im)
     const existing = join(files, 'existing.md'), sentinel = '保留这份合成原件。'
     await writeFile(existing, sentinel)
