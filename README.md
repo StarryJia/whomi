@@ -2,22 +2,23 @@
   <img src="build/icon.png" width="112" height="112" alt="Whomi 的笑脸放大镜标志">
 </p>
 <h1 align="center">Whomi</h1>
-<p align="center"><strong>从会话中发现自己</strong></p>
+<p align="center"><strong>言为心声　见微知著</strong></p>
 
 <p align="center">
   <a href="package.json"><img src="https://img.shields.io/github/package-json/v/StarryJia/whomi?label=version&amp;style=classic" alt="主分支源码版本"></a>
-  <a href="#安装包启动"><img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=classic" alt="Windows x64"></a>
+  <a href="#快速开始"><img src="https://img.shields.io/badge/platform-Windows%20x64-0078D4?style=classic" alt="Windows x64"></a>
   <a href="#开源许可"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue?style=classic" alt="License AGPL-3.0"></a>
 </p>
 
 <p align="center">
-  Whomi 以观察者视角陪你重读聊天，从具体经历中梳理行为与人格线索。<br>
-  你可以从报告引用回到原话，结合当时的情境核对模型给出的解释。
+  <a href="https://whomi.fun/"><strong>官网</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/StarryJia/whomi/releases"><strong>下载安装包</strong></a>
+  &nbsp;·&nbsp;
+  <a href="docs/getting-started.md"><strong>使用指南</strong></a>
 </p>
 
-Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别为研究方向，参考[人格证据链（Chain-of-Personality-Evidence，CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架中「具体情境 → 当场表现 → 长期特质」的分析思路。
-
-当前源码的会话洞察与 AI 对话使用 [Personalysis 0.4.0](https://github.com/StarryJia/personalysis-skill/tree/448dd8c695332f9464cdd2ba66ee6b4cd19170f8)。例如长聊天按时段提取证据卡，再综合生成可回查原话的报告。这些改动不属于 `0.1.11` 安装包能力。见[架构与运行约定](docs/architecture.md)及[未完成验收](docs/planning/ideas/004-conversation-insights.md)。
+在大模型眼中，每一个字、每一个词，都带着各自的含义与情感。人亦是如此，我们意识到的念头只是冰山一角，水面之下，那些看不见、说不清的部分一直都在刻画着我们。Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别为研究方向，参考[人格证据链（Chain-of-Personality-Evidence，CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架，按「具体情境 → 当场表现 → 长期特质」的思路分析聊天，并整理成可以描述的人格线索。
 
 ## 支持的会话平台
 
@@ -31,93 +32,65 @@ Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https
   <a href="docs/getting-started.md#instagram"><img src="docs/readme/platforms/instagram.svg" alt="Instagram"></a>
   <a href="docs/getting-started.md#line"><img src="docs/readme/platforms/line.svg" alt="LINE"></a>
 </p>
-## 功能演示
 
-[使用指南](docs/getting-started.md)提供可导入的虚构聊天和引用提问示例；[文档索引](docs/README.md)汇集产品、设计、开发与研究资料。
+## 个人总览
 
-## 数据处理边界
+同一张面孔下往往藏着不同的你——汇总多份报告，让评估更加全面。
 
-Whomi 仅对用户主动提供的聊天文件进行解析、整理和分析，不提供聊天平台数据库解密、平台密钥提取或从聊天平台导出记录的功能。比如，你将一份已取得的聊天文件导入 Whomi 后，可以阅读原文、引用提问或生成会话洞察。
+![个人总览](docs/readme/screenshots/personal-overview.png)
 
-请仅导入你有权获取和处理的数据，并遵守适用法律及平台规则。指南中提及的第三方工具由用户自行选择和运行，Whomi 不调用这些工具获取聊天记录。
+## 会话洞察
 
-聊天记录保存在本机，阅读原文无需连接模型。当前源码版按以下范围向所选模型服务发送材料。
+不靠问卷贴标签，直接从真实聊天里读出你平时没留意的说话习惯与深层动因。
 
-- **提问。** 发送问题、引用和相关对话历史。如果当前会话有对已确认本人仍有效的洞察报告，还会附上一份报告。
-- **会话洞察。** 选择全部记录或指定日期，核对消息数后点「开始洞察」。所选范围内可分析的消息会分批发送，系统消息和空白消息会跳过。
+![会话洞察](docs/readme/screenshots/conversation-insights.png)
 
-Whomi 默认在本机对发送副本启用昵称匿名化和数据脱敏。本地原文仍可逐条查看。
+## AI 对话
 
-- **昵称匿名化。** 将发送者字段中的成员昵称替换为 `U1`、`U2` 等编号。正文中的姓名和昵称会发给模型。例如，虚构消息 `小陈：小陈说明天一起见陈洁` 的发送副本可以是 `U7：小陈说明天一起见陈洁`。
-- **数据脱敏。** 按勾选的规则遮盖邮箱、中国大陆手机号和身份证号、座机号、银行卡和信用卡号、已知格式的接口密钥和授权令牌，以及同一条消息里明确标出的普通密码。例如，虚构文本 `密码：Cedar!42，明早见` 会变为 `密码：[密码]，明早见`。单独发送的密码和短信验证码可能原样发送。网络地址和网址默认保留，可在「设置 → 消息处理」中勾选替换。
+选中几句聊天，补上你当时的想法，与 AI 一起探讨。
 
-新用户默认开启「合并连续发言」，从同一人一段连续文字的第一条起算 180 秒。例如，10:00、10:02、10:04 的三条引用会以两段发送。对话洞察仍逐条阅读。已有用户在「设置 → 消息处理」保存的开关、秒数和规则选择会保留。
+![AI 对话](docs/readme/screenshots/conversation-question.png)
 
-提问时，以上隐私设置也用于问题、引用、对话历史和随问题附上的会话洞察报告。脱敏可能遗漏地址等身份线索，发送前请确认材料适合交给所选模型服务。
+示例演示与虚构聊天文件见[使用指南](docs/getting-started.md)。
+
+## 隐私
+
+聊天记录保存在本机，阅读原文不连接模型。提问和生成洞察时，相关内容会发送给你选择的模型服务；发送前默认将昵称替换为 `U1`、`U2` 等编号，并遮盖手机号、邮箱、证件号等信息，可在「设置 → 消息处理」调整。
+
+Whomi 只读取你主动导入的聊天文件，请仅导入你有权处理的数据。
 
 ## 快速开始
 
-### 安装包启动
+从[发布页](https://github.com/StarryJia/whomi/releases)下载 Windows 安装包。安装后点侧栏「会话」旁的 **＋** 导入聊天文件，在「设置 → 模型服务」添加模型即可开始。各平台导出方法见[导入指引](https://whomi.fun/docs/import)。
 
-Windows 安装包统一放在[发布页](https://github.com/StarryJia/whomi/releases)。页面暂无下载时，请按下节[从源码启动](#源码启动)。已安装 0.1.11 的用户可按以下步骤操作。
+## 路线图
 
-1. **启动。** 在 Windows 开始菜单中打开 Whomi。
-2. **导入。** 点侧栏「会话」旁的 **＋**，选择已准备好的聊天文件，打开会话并选择本人。
-3. **配置模型。** 在「设置 → 模型服务」添加可用的服务和文本模型。
-4. **开始探索。** 选几句原话向模型提问，或点「整理成记忆」生成文稿，在「记忆仓库」重读。
+见 [ROADMAP.md](ROADMAP.md)。
 
-按平台准备聊天文件，请看[官网导入指引](https://whomi.fun/docs/import)。虚构聊天示例和导入后的操作见[使用指南](docs/getting-started.md)。
+## 交流与反馈
+
+- 问题反馈：[提交问题](https://github.com/StarryJia/whomi/issues/new?template=bug_report.md)（提交前请移除私人聊天、姓名和密钥）
+- 功能建议：[提交建议](https://github.com/StarryJia/whomi/issues/new?template=feature_request.md)（提交前请先搜索[已有记录](https://github.com/StarryJia/whomi/issues)）
+- 版本更新：[下载与发布说明](https://github.com/StarryJia/whomi/releases)
+
+## 一起开发
+
+提交代码前请阅读[项目约定](AGENTS.md)，较大的改动先在 [GitHub Issues](https://github.com/StarryJia/whomi/issues) 中讨论。
 
 ### 源码启动
 
-安装 Node.js 24.x 及其自带的包管理工具 npm。在仓库首页选择 **Code → Download ZIP** 下载并解压源码，然后在包含 `package.json` 的目录打开终端，依次运行以下命令。
+需要 Node.js 24.x：
 
 ```sh
+git clone https://github.com/StarryJia/whomi.git
+cd whomi
 npm ci
 npm run native:electron
 npm run desktop:dev
 ```
 
-最后一条命令会打开 Whomi 桌面窗口。Windows PowerShell 若提示禁止运行 `npm.ps1`，将命令中的 `npm` 改为 `npm.cmd`。
-
-如果提示缺少编译工具，安装 Python 和对应系统的构建工具后重试：Windows 使用 Visual Studio Build Tools 的「使用 C++ 的桌面开发」组件，macOS 使用 Xcode 命令行工具，Linux 使用 `make` 和 C++ 编译器。
-
-## 核心特性（Key Features）
-
-- **把聊天留在本机重读。** 导入聊天文件后即可浏览原文，重复导入时跳过已保存的消息。
-- **带着原话提问。** 选中几句聊天，与模型讨论自己没留意到的细节，再从引用回到上下文核对。
-- **重读会话洞察。** 在当前源码版中，打开聊天工具栏的「会话洞察」生成报告。暂停后可以继续，完成后可在侧栏「对话洞察」重读报告，点击引用回到原文。
-- **查看不同关系中的人格倾向。** 「个人总览」汇集对当前本人有效的洞察报告。尚无依据的维度显示「尚待了解」。
-- **自行选择模型与发送设置。** 配置模型服务，调整昵称匿名化与数据脱敏规则。具体发送范围和处理方式见[数据处理边界](#数据处理边界)。
-
-## 路线图（Roadmap）
-
-当前源码已接入会话洞察；人工验收、后续问一问和心事屋的范围见[路线图](ROADMAP.md)与[想法索引](docs/planning/README.md)。
-
-## 参与贡献（Contributing）
-
-欢迎反馈问题、提出功能建议，也欢迎改进代码、文档和示例。
-
-### 提交问题或建议
-
-提交前先搜索已有的 Issue（问题或建议记录），相同问题请补充到原记录。反馈中请移除私人聊天内容、账号密钥等信息。[查看已有记录](https://github.com/StarryJia/whomi/issues)
-
-- **问题反馈**按模板填写 Whomi 版本、操作系统、复现步骤、预期结果和实际结果。例如导入失败时，注明聊天平台与文件格式，附错误提示，必要时提供能复现问题的虚构聊天文件。[问题反馈模板](.github/ISSUE_TEMPLATE/bug_report.md)
-- **功能建议**说明谁在什么情况下想完成什么任务、目前哪里不方便，以及期望看到的结果。例如希望对照朋友与工作中的表现，可以说明要比较哪些经历、希望从对照中理解什么。[功能建议模板](.github/ISSUE_TEMPLATE/feature_request.md)
-
-两个模板都包含「是否愿意提交合并请求」，请选择愿意、需要协助或暂时只反馈，方便安排后续协作。
-
-### 提交代码或文档修改
-
-PR（Pull Request，合并请求）用于提交待审阅的修改。新增功能或较大改动，请先用功能建议记录讨论需求、现成方案与实施范围，确认后再开发。
-
-1. 从最新 `main` 创建工作分支，一次合并请求围绕一个问题。例如修复导入失败时，将相关提示与恢复操作放在同一份修改中。
-2. 按模板说明原来的问题、修改后的行为、验证方式和结果，并关联已有的问题记录。[合并请求模板](.github/pull_request_template.md)
-3. 根据改动范围完成检查。代码修改运行类型检查与相关测试，文档修改检查事实和链接。涉及界面时，核对正常完成、取消、失败重试和窄窗口，并附关键状态截图。具体要求见[项目约定](AGENTS.md)。
-4. 复用外部代码或素材时，在对应模块保留原始版权、许可证和来源记录；随安装包分发的模块同时更新许可证资源清单。
+PowerShell 禁止运行 `npm.ps1` 时，改用 `npm.cmd`。缺少编译工具时，安装 Python 和 Visual Studio Build Tools 的「使用 C++ 的桌面开发」组件。
 
 ## 开源许可
 
-[AGPL-3.0](LICENSE) · [StarryJia/whomi](https://github.com/StarryJia/whomi)
-
-感谢 ChatLab、Cherry Studio 和 Personalysis 的贡献者。[第三方模块的来源与许可](docs/README.md#第三方模块的来源与许可)
+[AGPL-3.0](LICENSE)
