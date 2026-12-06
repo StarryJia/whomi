@@ -14,10 +14,10 @@ import {
 const metadata = ['---', 'EI: I / mild', 'SN: N / clear', 'TF: null / insufficient', 'JP: P / mild', '---'].join('\n')
 const body = [
   '## 关于你',
-  '#### EI · 精力来源', '散步后再回复。',
-  '### SN · 理解信息', '会先猜测行程。',
-  '#### TF · 做决定', '现有发言不足以判断。',
-  '#### JP · 安排方式', '临时决定时间。',
+  '#### EI · 社交倾向', '散步后再回复。',
+  '### SN · 感知方式', '会先猜测行程。',
+  '#### TF · 处事风格', '现有发言不足以判断。',
+  '#### JP · 统筹习惯', '临时决定时间。',
   '### 个人观察', '你会留出空闲。',
   '## 你们的相处', '双方轮流确认时间。',
 ].join('\n\n')
@@ -383,15 +383,15 @@ describe('中文标点相邻的行内格式', () => {
 
 describe('四维文案与章节', () => {
   test('读者标题与顶栏各只出现一次倾向强度', () => {
-    expect(formatInsightDimensionHeading('EI', 'I', 'mild')).toBe('精力来源 · I · 温和内向')
-    expect(formatInsightDimensionHeading('SN', 'N', 'clear')).toBe('理解信息 · N · 明显直觉')
-    expect(formatInsightDimensionHeading('TF', 'F', 'clear')).toBe('做决定 · F · 明显情感')
-    expect(formatInsightDimensionHeading('JP', null, 'insufficient')).toBe('安排方式 · 线索不足')
-    expect(formatInsightDirectionLabel('EI', 'E', 'clear')).toBe('E · 明显外向')
-    expect(formatInsightDirectionLabel('SN', 'S', 'mild')).toBe('S · 温和实感')
-    expect(formatInsightDirectionLabel('TF', 'T', 'mild')).toBe('T · 温和思考')
-    expect(formatInsightDirectionLabel('JP', 'J', 'clear')).toBe('J · 明显判断')
-    expect(formatInsightDirectionLabel('JP', 'P', 'mild')).toBe('P · 温和感知')
+    expect(formatInsightDimensionHeading('EI', 'I', 'mild')).toBe('社交倾向 · I · 温和倾向')
+    expect(formatInsightDimensionHeading('SN', 'N', 'clear')).toBe('感知方式 · N · 明显倾向')
+    expect(formatInsightDimensionHeading('TF', 'F', 'clear')).toBe('处事风格 · F · 明显倾向')
+    expect(formatInsightDimensionHeading('JP', null, 'insufficient')).toBe('统筹习惯 · 线索不足')
+    expect(formatInsightDirectionLabel('EI', 'E', 'clear')).toBe('E · 明显倾向')
+    expect(formatInsightDirectionLabel('SN', 'S', 'mild')).toBe('S · 温和倾向')
+    expect(formatInsightDirectionLabel('TF', 'T', 'mild')).toBe('T · 温和倾向')
+    expect(formatInsightDirectionLabel('JP', 'J', 'clear')).toBe('J · 明显倾向')
+    expect(formatInsightDirectionLabel('JP', 'P', 'mild')).toBe('P · 温和倾向')
     expect(formatInsightDirectionLabel('JP', null, 'insufficient')).toBe('J / P · 线索不足')
   })
 
@@ -450,7 +450,7 @@ describe('四维文案与章节', () => {
     const heading = '### MBTI 人格倾向'
     const beforeDimensions = (subheading: string) => report.replace('## 关于你', '## 关于你\n\n' + subheading)
     expectInvalid(beforeDimensions(heading + '\n\n' + heading), 'duplicateHeading')
-    expectInvalid(report.replace('### SN · 理解信息', heading + '\n\n### SN · 理解信息'))
+    expectInvalid(report.replace('### SN · 感知方式', heading + '\n\n### SN · 感知方式'))
     expectInvalid(metadata + '\n\n' + heading + '\n\n' + body)
     expectInvalid(beforeDimensions('### [MBTI 人格倾向](cite:66)'), 'headingCitation')
   })
@@ -470,15 +470,15 @@ describe('四维文案与章节', () => {
     ['缺头', body], ['缺头部结束行', metadata.slice(0, -3) + '\n' + body],
     ['头后截断', metadata], ['引用中途截断', report + '\n[补充](cite:101,'],
     ['截去末章', report.split('## 你们的相处')[0]], ['缺观察小节', report.replace('### 个人观察', '### 其他')],
-    ['缺维度', report.replace('#### JP · 安排方式', '#### 其他线索')],
+    ['缺维度', report.replace('#### JP · 统筹习惯', '#### 其他线索')],
     ['维度无内容', report.replace('临时决定时间。', '')], ['观察无内容', report.replace('你会留出空闲。', '')],
     ['末章无内容', report.replace('双方轮流确认时间。', '')],
-    ['重复维度', report.replace('### 个人观察', '#### EI · 精力来源\n\n另一面。\n\n### 个人观察')],
+    ['重复维度', report.replace('### 个人观察', '#### EI · 社交倾向\n\n另一面。\n\n### 个人观察')],
     ['重复一级标题', metadata + '\n\n# 会话洞察\n\n' + body],
     ['重复二级标题', report + '\n\n## 你们的相处\n\n再次确认。'],
     ['章节倒序', [metadata, '## 你们的相处', '确认时间。', body.split('## 你们的相处')[0]].join('\n\n')],
     ['独立类型汇总', report.replace('散步后再回复。', '散步后再回复。\n\nMBTI：INTP')],
-    ['类型和四维同列的汇总行', report + '\n\nINTP　I · 温和内向　N · 明显直觉　T · 温和思考　P · 温和感知'],
+    ['类型和四维同列的汇总行', report + '\n\nINTP　I · 温和倾向　N · 明显倾向　T · 温和倾向　P · 温和倾向'],
     ['围栏缺尾', '```markdown\n' + report], ['围栏错误语言', '```json\n' + report + '\n```'],
     ['多出单独的结束围栏', report + '\n\n```'],
     ['围栏尾行有多余文字', '```markdown\n' + report + '\n```多余'],
@@ -649,7 +649,7 @@ describe('独立导出与对话文本', () => {
   test('保留阅读标题、风险提示、四维汇总和场景格式，清除文件中的链接和图片地址', () => {
     const result = parseModelInsightMarkdown(metadata + '\n\n> **风险提示**：先核对。\n\n' + body
       .replace('## 关于你', '## 关于你\n\n### MBTI 人格倾向')
-      .replace('### SN · 理解信息', '#### SN · 理解信息')
+      .replace('### SN · 感知方式', '#### SN · 感知方式')
       .replace('散步后再回复。', '[**先核对时间**](cite:101)，再看[**日程**](https://example.test/a)。')
       .replace('双方轮流确认时间。', '参考![手写日历](https://example.test/image.png)和[纸条][外链]。\n\n[外链]: https://example.test/b'))
     expect(extractInsightVisibleDocument(result).introduction ?? []).toEqual([])
@@ -658,9 +658,9 @@ describe('独立导出与对话文本', () => {
     expect(exported.children[0]).toMatchObject({ type: 'heading', depth: 1, children: [{ type: 'text', value: labels.title }] })
     const ordered = [
       '对话范围：十月聊天', '生成时间：示例日期', '报告编号：42', '> **风险提示**：先核对。',
-      '在这段关系里的 MBTI 倾向', 'IN?P', 'I · 温和内向　　N · 明显直觉　　P · 温和感知', '## 关于你', '### MBTI 人格倾向',
-      '#### 精力来源 · I · 温和内向', '#### 理解信息 · N · 明显直觉', '#### 做决定 · 线索不足',
-      '#### 安排方式 · P · 温和感知', '### 个人观察', '## 你们的相处',
+      '在这段关系里的 MBTI 倾向', 'IN?P', 'I · 温和倾向　　N · 明显倾向　　P · 温和倾向', '## 关于你', '### MBTI 人格倾向',
+      '#### 社交倾向 · I · 温和倾向', '#### 感知方式 · N · 明显倾向', '#### 处事风格 · 线索不足',
+      '#### 统筹习惯 · P · 温和倾向', '### 个人观察', '## 你们的相处',
     ]
     let previous = -1
     for (const fragment of ordered) {
@@ -715,7 +715,7 @@ describe('独立导出与对话文本', () => {
       .replace('双方轮流确认时间。', '> 对方发来![日历](https://example.test/img)。')].join('\n\n')
     const result = extractInsightVisibleDocument(parseModelInsightMarkdown(raw))
     expect(result.riskNotice).toBe('确认后再分享。')
-    expect(result.dimensions.EI).toMatchObject({ heading: '精力来源 · I · 温和内向', label: 'I · 温和内向' })
+    expect(result.dimensions.EI).toMatchObject({ heading: '社交倾向 · I · 温和倾向', label: 'I · 温和倾向' })
     const [paragraph] = result.dimensions.EI.paragraphs
     expect(paragraph.segments).toEqual(['密', '码', '是示例', '。'])
     expect(paragraph.segments.join('')).toBe(paragraph.text)

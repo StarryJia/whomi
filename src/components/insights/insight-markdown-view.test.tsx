@@ -35,11 +35,11 @@ it('按风险提示、人格大字和正文的顺序阅读，分项显示明确�
   expect(prediction).toHaveTextContent('在这段关系里的 MBTI 倾向')
   const letters = prediction.querySelector('.insight-prediction-letters')!
   expect(letters.textContent).toBe('IN?P')
-  expect(letters).toHaveAttribute('aria-label', expect.stringMatching(/I · 温和内向.*N · 明显直觉.*T \/ F · 线索不足.*P · 温和感知/))
+  expect(letters).toHaveAttribute('aria-label', expect.stringMatching(/I · 温和倾向.*N · 明显倾向.*T \/ F · 线索不足.*P · 温和倾向/))
   expect([...letters.querySelectorAll('.insight-prediction-mild')].map(item => item.textContent)).toEqual(['I', 'P'])
   expect(letters.querySelector('.insight-prediction-unknown')).toHaveTextContent('?')
   const meanings = prediction.querySelector('.insight-prediction-meaning')!
-  const labels = ['I · 温和内向', 'N · 明显直觉', 'P · 温和感知']
+  const labels = ['I · 温和倾向', 'N · 明显倾向', 'P · 温和倾向']
   expect([...meanings.querySelectorAll('span')].map(item => item.textContent)).toEqual(labels)
   expect(meanings.textContent).toBe(labels.join(' '))
   const body = article.querySelector('.insight-markdown-body')!
@@ -62,8 +62,8 @@ it('四维线索都不足时逐字显示问号，无风险提示时不占用提�
 it('用对应维度的方向和强度替换占位标题，保留其标题级别', () => {
   render(<InsightMarkdownView dimensions={{ ...dimensions, JP: unknown }}
     markdown={reportBody('双方商量日期。')} />)
-  expect(screen.getByRole('heading', { level: 3, name: '精力来源 · I · 温和内向' })).toBeVisible()
-  expect(screen.getByRole('heading', { level: 4, name: '安排方式 · 线索不足' })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 3, name: '社交倾向 · I · 温和倾向' })).toBeVisible()
+  expect(screen.getByRole('heading', { level: 4, name: '统筹习惯 · 线索不足' })).toBeVisible()
   expect(screen.queryByText(/占位标题/)).toBeNull()
 })
 
@@ -243,7 +243,7 @@ it('引用块内的同名维度标题保留场景文字，回车和空格均可�
   const markdown = reportBody('> #### EI [核对周五安排](whomi-cite:c1)\n>\n> 双方商量日期。')
   render(<InsightMarkdownView dimensions={{ EI: unknown, SN: unknown, TF: unknown, JP: unknown }}
     markdown={markdown} conversationId="1" citations={[citation]} onOpenCitation={open} />)
-  expect(screen.getByRole('heading', { name: '精力来源 · 线索不足' })).toBeVisible()
+  expect(screen.getByRole('heading', { name: '社交倾向 · 线索不足' })).toBeVisible()
   const heading = screen.getByRole('heading', { level: 4, name: 'EI 核对周五安排' })
   const trigger = within(heading).getByRole('button', { name: '核对周五安排' })
   await user.tab()

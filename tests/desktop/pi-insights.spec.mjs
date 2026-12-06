@@ -176,7 +176,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       await expect(article.getByRole('heading', { level: 2 })).toHaveText(['关于你', '你们的相处'])
       await expect(article.getByRole('heading', { level: 3 })).toHaveText(['MBTI 人格倾向', '个人观察'])
       await expect(article.getByRole('heading', { level: 4 })).toHaveText([
-        '精力来源 · E · 温和外向', '理解信息 · S · 温和实感', '做决定 · 线索不足', '安排方式 · 线索不足',
+        '社交倾向 · E · 温和倾向', '感知方式 · S · 温和倾向', '处事风格 · 线索不足', '统筹习惯 · 线索不足',
       ])
       await expect(page.getByRole('button', { name: /打开完整会话|回到开头/ })).toHaveCount(0)
       await expect(article.getByRole('complementary', { name: '分析依据限制' })).toHaveCount(0)
@@ -193,14 +193,14 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       expect(placement.height).toBeGreaterThan(48)
       expect(placement.gaps).toHaveLength(3)
       expect(Math.min(...placement.gaps)).toBeGreaterThan(0)
-      await article.getByRole('heading', { level: 4, name: '理解信息 · S · 温和实感' }).scrollIntoViewIfNeeded()
+      await article.getByRole('heading', { level: 4, name: '感知方式 · S · 温和倾向' }).scrollIntoViewIfNeeded()
       await shot('03-personality')
       if (checkLayout) {
         for (const [width, height] of [[1280, 800], [960, 640]]) {
           await app.evaluate(({ BrowserWindow }, [w, h]) => BrowserWindow.getAllWindows()[0].setContentSize(w, h), [width, height])
           await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
           const meaning = article.locator('.insight-prediction-meaning')
-          await expect(meaning.locator('span')).toHaveText(['E · 温和外向', 'S · 温和实感'])
+          await expect(meaning.locator('span')).toHaveText(['E · 温和倾向', 'S · 温和倾向'])
           const summary = await meaning.evaluate(row => {
             const [first, second] = Array.from(row.children, item => item.getBoundingClientRect())
             const range = document.createRange()
@@ -210,7 +210,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
             return { text, gap: second.left - first.right, lineOffset: second.top - first.top,
               leftMargin: first.left - bounds.left, rightMargin: bounds.right - second.right }
           })
-          expect(summary.text).toBe('E · 温和外向 S · 温和实感')
+          expect(summary.text).toBe('E · 温和倾向 S · 温和倾向')
           expect(summary.gap).toBeGreaterThanOrEqual(16)
           expect(Math.abs(summary.lineOffset)).toBeLessThan(1)
           expect(Math.abs(summary.leftMargin - summary.rightMargin)).toBeLessThan(2)

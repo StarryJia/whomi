@@ -25,12 +25,11 @@ export type InsightDocumentOptions = {
   riskNotice?: string
 }
 
-const axisNames = { EI: '精力来源', SN: '理解信息', TF: '做决定', JP: '安排方式' } as const
-const directionNames = { E: '外向', I: '内向', S: '实感', N: '直觉', T: '思考', F: '情感', J: '判断', P: '感知' } as const
+const axisNames = { EI: '社交倾向', SN: '感知方式', TF: '处事风格', JP: '统筹习惯' } as const
 
 export function formatInsightDirectionLabel(axis: InsightAxis, direction: Direction, confidence: InsightJudgmentConfidence) {
   if (direction === null) return axis.split('').join(' / ') + ' · 线索不足'
-  return direction + ' · ' + (confidence === 'clear' ? '明显' : '温和') + directionNames[direction]
+  return direction + ' · ' + (confidence === 'clear' ? '明显倾向' : '温和倾向')
 }
 
 export function formatInsightDimensionHeading(axis: InsightAxis, direction: Direction, confidence: InsightJudgmentConfidence) {
@@ -394,7 +393,7 @@ const sectionTitles = { ...axisNames, aboutYou: '关于你', personality: 'MBTI 
 const sectionOrder: readonly ReportHeading[] = ['aboutYou', 'personality', ...dimensionKeys, 'aboutYouPersonal', 'relationship']
 const summaryPrefix = /^(?:MBTI(?:\s*(?:汇总行?|人格倾向|类型))?|人格类型)\s*[:：]?\s*/i
 const summaryType = /^[EI?][SN?][TF?][JP?](?=$|[\s、，,|｜·])/i
-const summaryItem = '(?:[EISNTFJP]\\s*·\\s*(?:温和|明显)(?:外向|内向|实感|直觉|思考|情感|判断|感知)|[ESTJ]\\s*/\\s*[INFP]\\s*·\\s*线索不足)'
+const summaryItem = '(?:[EISNTFJP]\\s*·\\s*(?:温和|明显)(?:倾向|外向|内向|实感|直觉|思考|情感|判断|感知)|[ESTJ]\\s*/\\s*[INFP]\\s*·\\s*线索不足)'
 const summaryItems = new RegExp('^(?:' + summaryItem + '[\\s、，,|｜·]*){4}$')
 
 function standaloneSummary(line: string) {
@@ -436,7 +435,7 @@ export function sectionBlocks(root: Root, { strictOrder = true } = {}) {
           (section === 'personality' && dimensionKeys.some(axis => headings.has(axis)))
         if (outOfOrder) {
           throw new InsightMarkdownParseError('headingOrder', nodePath(node), sectionTitles[sectionOrder[lastHeadingIndex] ?? 'aboutYou'], sectionTitles[section],
-            '在「关于你」中依次写精力来源、理解信息、做决定、安排方式和个人观察，最后写「你们的相处」。')
+            '在「关于你」中依次写社交倾向、感知方式、处事风格、统筹习惯和个人观察，最后写「你们的相处」。')
         }
         if ([...descendants(node)].some(child => child.type === 'link' && insightCitationId(child.url))) {
           throw new InsightMarkdownParseError('headingCitation', nodePath(node), '正文中的场景引用', '标题引用',

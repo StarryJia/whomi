@@ -205,7 +205,7 @@ test('八千窗口压缩长报告时仍保留完整场景句子与方向强度',
   await service.idle()
   expect(ai.getThread(thread.id).turns[0].state).toBe('completed')
   const prompt = requests.at(-1)!.systemPrompt
-  for (const text of [personal, relationship, '温和判断']) expect(prompt).toContain(text)
+  for (const text of [personal, relationship, '温和倾向']) expect(prompt).toContain(text)
   expect(prompt).not.toContain(personal.repeat(2))
   expect(prompt).not.toContain('whomi-cite:')
 })

@@ -17,7 +17,7 @@ const { format, dimensions } = report
 const insightTask: AnalysisTask = { id: '1', conversationId: '1', conversationTitle: '周末', title: '周末的安排', modelId: 'm', state: 'completed',
   analyzedMessages: 2, totalMessages: 2, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3, reportSummary: { format, dimensions } }
 
-it('两段关系在安排方式上平票时并列列出关系，其他维度保持未知', async () => {
+it('两段关系在统筹习惯上平票时并列列出关系，其他维度保持未知', async () => {
   const opposite = { ...insightTask, id: '2', conversationId: '2', conversationTitle: '我和装修进度', counterpartName: '貂蝉',
     reportSummary: { format, dimensions: { ...dimensions, JP: { ...dimensions.JP, direction: 'P' as const } } } }
   const group = { ...insightTask, conversationTitle: '我和同学们' }

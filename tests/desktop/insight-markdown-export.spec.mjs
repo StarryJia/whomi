@@ -7,7 +7,7 @@ import { completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-in
 
 const scene = '核对安排与分工'
 const risk = '这段聊天中，你提到过自伤想法。'
-const headings = ['精力来源 · E · 温和外向', '理解信息 · 线索不足', '做决定 · T · 明显思考', '安排方式 · 线索不足']
+const headings = ['社交倾向 · E · 温和倾向', '感知方式 · 线索不足', '处事风格 · T · 明显倾向', '统筹习惯 · 线索不足']
 
 async function listen(server) {
   await new Promise((resolve, reject) => server.once('error', reject).listen(0, '127.0.0.1', resolve))
@@ -129,7 +129,7 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     const prediction = article.locator('.insight-prediction')
     await expect(prediction.locator('.insight-prediction-letters')).toHaveText('E?T?')
     expect((await notice.boundingBox()).y + (await notice.boundingBox()).height).toBeLessThanOrEqual((await prediction.boundingBox()).y)
-    await expect(prediction.locator('.insight-prediction-meaning')).toHaveText('E · 温和外向 T · 明显思考')
+    await expect(prediction.locator('.insight-prediction-meaning')).toHaveText('E · 温和倾向 T · 明显倾向')
     await expect(article.getByRole('heading', { level: 4 })).toHaveText(headings)
     const link = article.getByRole('button', { name: scene, exact: true })
     for (const [width, height] of [[960, 640], [480, 760]]) {
@@ -169,7 +169,7 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     await expect.poll(() => readFile(saved, 'utf8').catch(() => '')).toContain(scene)
     const markdown = await readFile(saved, 'utf8')
     expect(markdown.split(/\r?\n/)[0]).toBe('# ' + title)
-    for (const expected of [...meta, '在这段关系里的 MBTI 倾向', 'E?T?', 'E · 温和外向', 'T · 明显思考',
+    for (const expected of [...meta, '在这段关系里的 MBTI 倾向', 'E?T?', 'E · 温和倾向', 'T · 明显倾向',
       ...headings.map(text => '#### ' + text), scene, '外链图说明', '参考外链']) expect(markdown).toContain(expected)
     expect(markdown).toContain('> **风险提示**：' + risk)
     expect(markdown).toContain('例句：**F 是最一致、最清楚的倾向。** 你做取舍时会先商量。')
