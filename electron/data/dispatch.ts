@@ -22,7 +22,7 @@ const aiStorageArity = {
   readInsightSources: [1, 1], readInsightCitation: [1, 1], saveInsightCheckpoint: [3, 6], saveInsightElapsed: [2, 2],
   listInsightEvidenceCards: [1, 1],
   analysisContext: [1, 1], saveAnalysis: [2, 3], completeAnalysis: [2, 3], resumeAnalysis: [1, 2],
-  openThread: [1, 1], listThreads: [1, 1], createThread: [1, 1], getThread: [1, 1], arrangeThread: [2, 2], deleteThread: [2, 2], createTurn: [1, 1], turnContext: [1, 2], saveTurn: [2, 2], beginRetryTurn: [1, 1],
+  openThread: [1, 1], listThreads: [1, 1], createThread: [1, 1], getThread: [1, 1], arrangeThread: [2, 2], deleteThread: [2, 2], createTurn: [1, 1], getTurn: [1, 1], turnContext: [1, 2], saveTurn: [2, 2], beginRetryTurn: [1, 1],
   recordUsage: [1, 1], recover: [0, 0],
 } as const satisfies Record<keyof AiRepository, readonly [number, number]>
 

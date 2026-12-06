@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { cp, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { meetingChat, completeModel, readTurns, sampleJudgments } from './fixtures/pi-insight-model.mjs'
+import { meetingChat, completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-insight-model.mjs'
 
 test('失败任务重启后连续补读多页，沿用原断点完成并打开报告', async ({}, info) => {
   test.setTimeout(120_000)
@@ -36,9 +36,10 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
         const id = page.messages[0].id
         trace.push({ action: 'page', id })
         if (id === '8') {
-          const section = [{ content: [{ text: 'ta 路过活动室时顺手关窗', citationId: 'c' }, { text: '。' }] }]
-          completeModel(response, { text: JSON.stringify({ aboutYou: section, relationship: section,
-            citations: [{ id: 'c', messageIds: ['1'] }], judgments: sampleJudgments() }) })
+          completeModel(response, { text: markdownInsightDraft({
+            personal: '你[提到这次张罗聚会有些累](cite:2)。',
+            relationship: '[ta 路过活动室时顺手关窗](cite:1)。',
+          }) })
         } else {
           earlyStops++
           completeModel(response, { text: '本页阅读完成，继续读取剩余聊天。' })

@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
-import { ArrowLeft, ChevronDown, FileText, LoaderCircle, Pencil } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, FileText, LoaderCircle, Pencil } from 'lucide-react'
 import type { AiApi, AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
 import type { InsightCitation, InsightReport } from '../../shared/conversation-insights'
@@ -15,38 +15,39 @@ import './insights.css'
 
 type CitationTarget = {
   taskId: string; citationId: string; phrase: string; conversationTitle: string
-  quote?: string; quoteMessageId?: string
 }
 export type RenderInsightSource = (target: CitationTarget & { onClose: () => void; returnFocus: RefObject<HTMLElement | null> }) => ReactNode
 
-function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, getReport }: {
-  task: AnalysisTask; report: InsightReport; onBack: () => void; rename?: RenameReport
+function ReportPage({ task, onBack, rename, onRenameBusy, renderSource, getReport, exportReport }: {
+  task: AnalysisTask; onBack: () => void; rename?: RenameReport
   onRenameBusy: (busy: boolean) => void; renderSource?: RenderInsightSource
   getReport?: AiApi['getReport']
+  exportReport?: AiApi['exportReport']
 }) {
   const [editing, setEditing] = useState(false)
   const [saving, setSaving] = useState(false)
   const [citation, setCitation] = useState<CitationTarget>()
   const [citationErrorAttempt, setCitationErrorAttempt] = useState(0)
-  const [detail, setDetail] = useState<InsightReport | 'failed'>()
+  const [detail, setDetail] = useState<InsightReport | string>()
   const [readAttempt, setReadAttempt] = useState(0)
-  const hasSources = report.citations.length > 0 ||
-    report.judgments?.some(item => item.supportingSources.length > 0 || item.counterexampleSources.length > 0)
-  const verifiedReport = detail === 'failed' ? undefined : detail
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState('')
+  const verifiedReport = typeof detail === 'string' ? undefined : detail
   const heading = useRef<HTMLHeadingElement>(null)
   const edit = useRef<HTMLButtonElement>(null)
   const sourceTrigger = useRef<HTMLElement>(null)
   const title = insightTaskTitle(task)
   useEffect(() => {
-    if (!hasSources || !getReport) return
+    setDetail(undefined)
+    if (!getReport) return
     let active = true
     void getReport(task.id).then(value => {
       if (active) setDetail(value)
-    }, () => {
-      if (active) setDetail('failed')
+    }, error => {
+      if (active) setDetail(actionError(error))
     })
     return () => { active = false }
-  }, [task.id, getReport, hasSources, readAttempt])
+  }, [task.id, getReport, readAttempt])
   useLayoutEffect(() => {
     heading.current?.focus({ preventScroll: true })
     return () => { sourceTrigger.current = null }
@@ -55,7 +56,15 @@ function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, 
     setEditing(false)
     requestAnimationFrame(() => edit.current?.focus({ preventScroll: true }))
   }
-  function openCitation(reference: InsightCitation | undefined, trigger: HTMLElement, quote?: string, quoteMessageId?: string) {
+  async function saveMarkdown() {
+    if (!exportReport || !verifiedReport || exporting) return
+    setExporting(true)
+    setExportError('')
+    try { await exportReport(task.id) }
+    catch (error) { setExportError(actionError(error)) }
+    finally { setExporting(false) }
+  }
+  function openCitation(reference: InsightCitation | undefined, trigger: HTMLElement) {
     if (!reference) {
       setCitationErrorAttempt(attempt => attempt + 1)
       return
@@ -63,8 +72,8 @@ function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, 
     setCitationErrorAttempt(0)
     sourceTrigger.current = trigger
     setCitation({
-      taskId: task.id, citationId: reference.id, quote, quoteMessageId,
-      phrase: quote ?? trigger.getAttribute('aria-label') ?? trigger.textContent ?? '',
+      taskId: task.id, citationId: reference.id,
+      phrase: trigger.getAttribute('aria-label') ?? trigger.textContent ?? '',
       conversationTitle: task.conversationTitle ?? '会话',
     })
   }
@@ -76,24 +85,27 @@ function ReportPage({ task, report, onBack, rename, onRenameBusy, renderSource, 
           onBusy={value => { setSaving(value); onRenameBusy(value) }} /> :
           <div className="insight-reader-title"><h1 ref={heading} tabIndex={-1}>{title}</h1>
             {rename && <button ref={edit} className="analysis-link" type="button" onClick={() => setEditing(true)}><Pencil aria-hidden="true" />重命名</button>}
+            {exportReport && <button className="analysis-link" type="button" disabled={!verifiedReport || exporting}
+              onClick={() => void saveMarkdown()}><Download aria-hidden="true" />导出 Markdown</button>}
           </div>}
+        {exportError && <p className="insight-error" role="alert">导出失败。{exportError}
+          <button type="button" className="analysis-link" onClick={() => void saveMarkdown()}>重试导出</button></p>}
         <dl className="insight-reader-meta">
           <div><dt>对话范围</dt><dd>{insightReportRange(task)}</dd></div>
           <div><dt>生成时间</dt><dd>{insightCompletedAt(task.completedAtMs)}</dd></div>
           <div><dt>报告编号</dt><dd>{insightTaskNumber(task)}</dd></div>
         </dl>
       </header>
-      <InsightArticle report={verifiedReport ?? report} allowSourceExcerpts={!!verifiedReport} conversationId={task.conversationId}
-        citationsLoading={!!(hasSources && getReport && !verifiedReport)} onOpenCitation={renderSource && openCitation} />
+      {verifiedReport && <InsightArticle report={verifiedReport} conversationId={task.conversationId}
+        onOpenCitation={renderSource && openCitation} />}
       {citationErrorAttempt > 0 && <ExceptionNotice key={citationErrorAttempt} title="无法定位这处引用的原文。" />}
-      {detail === 'failed' && <>
-        <ExceptionNotice title="报告引文读取失败" />
-        <button className="analysis-link" type="button" onClick={() => {
+      {(!getReport || typeof detail === 'string') && <div className="insight-error" role="alert">报告读取失败。{typeof detail === 'string' && detail}
+        {getReport && <button className="analysis-link" type="button" onClick={() => {
           setDetail(undefined)
           setReadAttempt(value => value + 1)
-        }}>重新读取引文</button>
-      </>}
-      {hasSources && getReport && !detail && <p role="status">正在读取引文…</p>}
+        }}>重新读取报告</button>}
+      </div>}
+      {getReport && !detail && <p role="status">正在读取报告…</p>}
     </div>
     {citation && renderSource?.({ ...citation, onClose: () => setCitation(undefined), returnFocus: sourceTrigger })}
   </section>
@@ -176,7 +188,7 @@ function visibleTaskRows(list: HTMLElement | null) {
 }
 
 export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, onReturn, onTask, onConversations, loading, error, retry, arrange, rename,
-  remove, onStop, onContinue, onRenameBusy, renderSource, getReport, models = [], reloadModels }: {
+  remove, onStop, onContinue, onRenameBusy, renderSource, getReport, exportReport, models = [], reloadModels }: {
   models?: readonly ModelOption[]
   reloadModels?: () => Promise<readonly ModelOption[]>
   tasks: readonly AnalysisTask[]
@@ -197,6 +209,7 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
   onRenameBusy: (busy: boolean) => void
   renderSource?: RenderInsightSource
   getReport?: AiApi['getReport']
+  exportReport?: AiApi['exportReport']
 }) {
   const id = useId()
   const [collapsed, setCollapsed] = useState(() => new Set<string>())
@@ -207,12 +220,10 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
   const listPosition = useRef<number | undefined>(undefined)
   const retryPressed = useRef(false)
   const deleteFocus = useRef<{ taskId: string; nearbyIds: string[] } | undefined>(undefined)
-  const selected = tasks.find(task => task.id === selectedId && task.state === 'completed' && task.report)
-  const selectedReport = selected?.report
-  const readingReport = !!selectedReport
+  const selected = tasks.find(task => task.id === selectedId && task.state === 'completed' && task.reportSummary)
+  const readingReport = !!selected
   const groups = new Map<string, { title: string; pinned: boolean; tasks: AnalysisTask[] }>()
   for (const task of tasks) {
-    if (task.state === 'completed' && !task.report) continue
     const conversation = conversations.find(item => item.id === task.conversationId)
     const group = groups.get(task.conversationId) ?? {
       title: conversation?.title ?? task.conversationTitle ?? `会话 ${task.conversationId}`,
@@ -330,17 +341,17 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
             <h2><button type="button" className="insight-group-toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(groupId)}>
               <ChevronDown aria-hidden="true" /><span title={group.title}>{group.title}（{formatInsightNumber(group.tasks.length)}）</span>
             </button></h2>
-            <ExceptionNoticeScope active={open}><ul id={listId} hidden={!open}>{group.tasks.map(task => task.state === 'completed' && task.report
-              ? <InsightReportRow key={task.id} task={task} conversationTitle={group.title} onOpen={() => locate(task)}
-                onRename={rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
-                disabled={savingTitle} arrange={arrange} remove={remove && (() => removeTask(task))} />
+            <ExceptionNoticeScope active={open}><ul id={listId} hidden={!open}>{group.tasks.map(task => task.state === 'completed'
+              ? <InsightReportRow key={task.id} task={task} conversationTitle={group.title} onOpen={task.reportSummary && (() => locate(task))}
+                onRename={task.reportSummary && rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
+                disabled={savingTitle} arrange={task.reportSummary && arrange} remove={remove && (() => removeTask(task))} />
               : <TaskRow key={task.id} task={task} models={models} reloadModels={reloadModels} onOpen={() => { if (!savingTitle) onTask(task.conversationId, task.id) }} onContinue={onContinue} onStop={onStop} />)}</ul></ExceptionNoticeScope>
           </section>
         })}
       </>}
     </section></ExceptionNoticeScope>
-    {selected && selectedReport && <ReportPage key={selected.id + ':' + (selected.insightContentRevision ?? '')}
-      task={selected} report={selectedReport} onBack={onReturn} getReport={getReport}
+    {selected && <ReportPage key={selected.id + ':' + (selected.insightContentRevision ?? '')}
+      task={selected} onBack={onReturn} getReport={getReport} exportReport={exportReport}
       rename={rename} onRenameBusy={onRenameBusy} renderSource={renderSource} />}
   </>
 }

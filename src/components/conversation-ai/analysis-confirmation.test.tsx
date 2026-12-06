@@ -1,3 +1,5 @@
+import { fixtureInsightReport } from '../../../tests/backend/insight-report-fixture'
+import { INSIGHT_REPORT_FORMAT } from '../../shared/conversation-insights'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Profiler } from 'react'
@@ -224,7 +226,7 @@ describe('会话洞察确认与任务用量', () => {
       scope: { kind: 'dates', startDate: '2026-09-01', endDate: '2026-09-30', timezone: 'Asia/Shanghai' },
       ...(state === 'completed' && {
         analyzedMessages: 24,
-        report: { format: 'conversation-insights-v1', aboutYou: [], relationship: [], citations: [], limitations: [] },
+        reportSummary: { format: INSIGHT_REPORT_FORMAT, dimensions: fixtureInsightReport().dimensions },
       }),
     }
     const adapter: ConversationAiAdapter = {

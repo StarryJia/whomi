@@ -2,35 +2,33 @@ import { test, expect, _electron as electron } from '@playwright/test'
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
+import { fixtureInsightReport } from '../backend/insight-report-fixture.ts'
 
 const ending = '合成报告末段：两人确认了新的见面地点。'
-const limitation = '这份示例只记录了这次见面前的安排。'
 
 for (const longName of [false, true]) test(`insight report with a ${longName ? 'long' : 'short'} conversation name resizes, scrolls, and returns focus`, async ({}, info) => {
   test.setTimeout(60_000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-feedback-report-'))
   const conversationName = '虚构报告会话' + (longName ? '测'.repeat(2000) : '')
-  const reports = [{
-    format: 'conversation-insights-v1',
-    aboutYou: Array.from({ length: 12 }, () => ({ content: [{ text: '两人先核对安排，讨论了往返方案和需要提前准备的材料。'.repeat(8) }] })),
-    relationship: [{ content: [{ text: ending }] }], citations: [], limitations: [limitation],
-  }, {
-    format: 'conversation-insights-v1',
-    aboutYou: [{ content: [{ text: '示例正文。' }] }], relationship: [], citations: [], limitations: [],
-  }]
+  const reports = [fixtureInsightReport({
+    personal: Array(12).fill('两人先核对安排，讨论了往返方案和需要提前准备的材料。'.repeat(8)).join('\n\n'),
+    relationship: ending,
+  }), fixtureInsightReport({ personal: '示例正文。' })]
   await writeFile(join(directory, 'probe.cjs'), `module.exports = writer => async method => {
-    if (method !== 'probe.feedbackReports') throw Error('Unsupported synthetic report probe')
-    const reports = ${JSON.stringify(reports)}
-    writer.prepare("INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,?,'direct',0)").run(${JSON.stringify(conversationName)})
-    writer.exec(\`INSERT INTO ai_models(id,version,data) VALUES('report-model',1,'{}');
-      INSERT INTO ai_model_versions(model_id,version,data) VALUES('report-model',1,'{"model":"report","label":"合成模型"}');\`)
-    reports.forEach((report, index) => {
-      const id = index + 1, token = 'report-fixture-' + id
-      writer.prepare("INSERT INTO ai_preparations(token,conversation_id,data,self_fingerprint,model_version,expires_at_ms) VALUES(?,1,'{}','fixture',1,0)").run(token)
-      writer.prepare("INSERT INTO ai_analysis_tasks(id,conversation_id,request_id,preparation_token,model_id,model_version,prompt_version,self_fingerprint,snapshot_max_id,state,total_messages,skipped_messages) VALUES(?,1,?,?,'report-model',1,?,'fixture',0,'completed',12,0)").run(id, token, token, report.format)
-      writer.prepare("INSERT INTO ai_reports(task_id,data) VALUES(?,?)").run(id, JSON.stringify(report))
-    })
-    return true
+    if (method === 'probe.feedbackReports') {
+      writer.prepare("INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'虚构报告会话','direct',0)").run()
+      writer.exec(\`INSERT INTO source_conversations(id,conversation_id,platform,namespace) VALUES(1,1,'example','report');
+        INSERT INTO memberships(id,conversation_id,source_conversation_id,source_key,display_name) VALUES(1,1,1,'self','合成本人');
+        INSERT INTO self_confirmations(conversation_id,member_id,status,source) VALUES(1,1,'confirmed','user');
+        INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal)
+          VALUES(1,1,1,'member','合成本人','text','我们周五在新地点见。',0);\`)
+      return true
+    }
+    if (method === 'probe.setLongConversationName') {
+      writer.prepare('UPDATE conversations SET title=? WHERE id=1').run(${JSON.stringify(conversationName)})
+      return true
+    }
+    throw Error('Unsupported synthetic report probe')
   }`)
   let app, page
   const widths = []
@@ -39,6 +37,26 @@ for (const longName of [false, true]) test(`insight report with a ${longName ? '
     page = await app.firstWindow()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await app.evaluate(() => globalThis.__whomiRuntimeProbe.request('probe.feedbackReports', null))
+    const model = await page.evaluate(async () => {
+      const service = await window.whomi.settings.saveProvider({ name: '合成服务', baseUrl: 'http://127.0.0.1:1/v1', enabled: true, apiKey: 'synthetic' })
+      return window.whomi.settings.saveModel({ providerId: service.id, label: '合成模型', model: 'report', enabled: true, contextWindow: 16_000, maxTokens: 1_000 })
+    })
+    // 由数据进程冻结方法和来源，并对实际写入的报告计算修订号。
+    for (const [index, report] of reports.entries()) {
+      const preparation = await page.evaluate(modelId => window.whomi.ai.prepareAnalysis({ conversationId: '1', modelId }), model.id)
+      await app.evaluate(async (_, { token, requestId, report }) => {
+        const storage = (method, ...args) => globalThis.__whomiRuntimeProbe.request('aiStorage', [method, args])
+        const { id } = await storage('confirmAnalysis', { token, requestId })
+        const { processing } = await storage('analysisContext', id)
+        await storage('saveInsightCheckpoint', id, JSON.stringify({ version: 'pi-insight-v1', taskId: id, processing,
+          coverage: { coveredMessageIds: ['1'], partial: {} }, requests: 1, input: 40, output: 20, stalled: 0, checkpoint: null }), ['1'])
+        await storage('completeAnalysis', id, report)
+      }, { token: preparation.token, requestId: 'feedback-report-' + index, report })
+    }
+    if (longName) await app.evaluate(() => globalThis.__whomiRuntimeProbe.request('probe.setLongConversationName', null))
+    await page.reload()
+    await expect(page.locator('.hello-cover')).toBeAttached({ timeout: 15_000 })
+    await expect(page.locator('.startup-intro')).toHaveCount(0)
     const workArea = await app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea)
     const resize = async width => {
       await app.evaluate(({ BrowserWindow }, [width, workArea]) => {
@@ -54,6 +72,7 @@ for (const longName of [false, true]) test(`insight report with a ${longName ? '
     const report = page.getByRole('button', { name: /虚构报告会话.*会话洞察.*#1/ })
     await report.click()
     const reader = page.locator('.insight-reader-content')
+    await expect(reader.getByText(ending, { exact: true })).toBeAttached()
     const measure = async label => {
       const { width } = await reader.boundingBox()
       const viewport = await page.evaluate(() => innerWidth)
@@ -71,9 +90,8 @@ for (const longName of [false, true]) test(`insight report with a ${longName ? '
     expect(await measure('03-narrow-report')).toBeCloseTo(initial, 0)
     await page.locator('.insights-home').evaluate(element => element.scrollTop = element.scrollHeight)
     await expect(reader.getByText(ending)).toBeInViewport({ ratio: 1 })
-    await expect(reader.getByText(limitation)).toBeInViewport({ ratio: 1 })
     await expect(reader.getByText('阅读完毕', { exact: true })).toHaveCount(0)
-    const extraSpaceBelowText = await reader.getByText(limitation).evaluate(paragraph => {
+    const extraSpaceBelowText = await reader.getByText(ending).evaluate(paragraph => {
       const scroller = paragraph.closest('.insights-home')
       const viewportBottom = scroller.getBoundingClientRect().top + scroller.clientTop + scroller.clientHeight
       const bottomPadding = parseFloat(getComputedStyle(scroller).paddingBottom)

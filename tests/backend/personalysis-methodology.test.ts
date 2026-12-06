@@ -104,14 +104,14 @@ test('方法快照完整往返，字段顺序不影响身份，所有字段损�
   expect(() => parseMethodologySnapshot(JSON.stringify(snapshot), 'dialogue')).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
 })
 
-test('恢复第 4 版洞察快照时使用已保存的阅读约定', async () => {
+test.each(['insight', 'dialogue'] as const)('拒绝过期或未知的 %s 宿主版本，即使其指纹正确', async mode => {
   const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot } = await import('../../electron/data/ai/methodology')
-  const current = createMethodologySnapshot('insight')
-  const instructions = current.hostAdapter.instructions.replace(/^阅读与交付。.*$/m,
-    '阅读与交付。用 read_messages 通读 Whomi 指定会话的全部所选记录，按需回查，再用保留的 nextCursor 继续顺读。isSelf 标记用户本人。压缩时只写阅读笔记，保留游标、消息编号、反例和未决事项，禁止输出报告 JSON。最终交付或修正报告时只返回一个合法的 JSON 对象，不向读者追问。')
-  const old = { ...current, hostAdapter: { mode: current.hostAdapter.mode, instructions, version: '4' } }
-  old.fingerprint = methodologyFingerprint(old)
-  expect(parseMethodologySnapshot(JSON.stringify(old), 'insight')).toEqual(old)
+  const current = createMethodologySnapshot(mode)
+  for (const version of mode === 'insight' ? ['1', '2', '3', '4', '5', '6', '7', '8', '10'] : ['1', '3']) {
+    const other = { ...current, hostAdapter: { ...current.hostAdapter, version } }
+    other.fingerprint = methodologyFingerprint(other)
+    expect(() => parseMethodologySnapshot(JSON.stringify(other))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
+  }
 })
 
 test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务的方法，宿主边界高于可编辑偏好', async mode => {
@@ -131,11 +131,10 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   expect(prompt).toContain(mode === 'insight' ? materialHeading : dialogueHeading)
   expect(prompt).not.toContain(mode === 'insight' ? dialogueHeading : materialHeading)
   if (mode === 'insight') {
-    expect(snapshot.hostAdapter.version).toBe('8')
-    expect(host).toContain('citations:[{id,messageIds:[]}]')
-    expect(host).toContain('citations[].messageIds')
-    expect(host).toContain('未提供阶段证据卡时，用 read_messages 通读全部所选记录')
-    expect(host).toContain('已提供全部阶段证据卡时，基于全部证据卡成稿，仅在核实具体原话或上下文时按 messageId 局部回查')
+    expect(snapshot.hostAdapter.version).toBe('9')
+    expect(host).toContain('完整 Markdown 报告')
+    expect(host).toContain('通读授权记录')
+    expect(host).toContain('按 messageId 核实具体场景')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
   } else {
     expect(snapshot.hostAdapter.version).toBe('2')
@@ -144,8 +143,8 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   }
 })
 
-test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版逐字沿用原契约', async () => {
-  const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot, frozenSegmentInstructions, supportsSegmentPlanning } =
+test('新分段请求使用冻结且经过指纹校验的阶段指令', async () => {
+  const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot } =
     await import('../../electron/data/ai/methodology')
   const { segmentEvidenceSystemPrompt } = await import('../../electron/main/segmented-insight-generation')
   const snapshot = createMethodologySnapshot('insight')
@@ -160,57 +159,18 @@ test('新分段请求使用冻结且经过指纹校验的阶段指令，旧版�
   expect(system).not.toContain(adapter.segmentInstructions)
   expect(() => parseMethodologySnapshot(JSON.stringify({ ...frozen, fingerprint: snapshot.fingerprint }))).toThrow(
     expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
-  const { mode, instructions } = adapter
-  for (const version of ['6', '7', '8']) {
-    const stored = { ...frozen, hostAdapter: { ...frozen.hostAdapter, version } }
-    stored.fingerprint = methodologyFingerprint(stored)
-    const restored = parseMethodologySnapshot(JSON.stringify(stored), 'insight')
-    expect(supportsSegmentPlanning(restored)).toBe(true)
-    expect(frozenSegmentInstructions(restored)).toBe('示例旧提取要求')
-    const incomplete = { ...snapshot, hostAdapter: { mode, instructions, version } }
-    incomplete.fingerprint = methodologyFingerprint(incomplete)
-    expect(() => parseMethodologySnapshot(JSON.stringify(incomplete))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
-  }
-  const previous = { ...snapshot, hostAdapter: { mode, instructions, version: '6' } }
-  expect(sha256(frozenSegmentInstructions(previous))).toBe('5c9b4965338784ef9cea0a457509522d1c767d7dac1301fe04de0f087ee4408f')
-  // 来自 7c87552 和 343217e，覆盖含边界说明的完整第一层。
-  for (const [version, hash] of [
-    ['4', '9f5a8c2de79b2c9f49d72d100b37b274332af7fb36f0cee44f7fd6dfac93e36f'],
-    ['5', '7cc4f98554d4cf8383f22e7e323ed5e2e34f4a719f56bca48c8026fe8676dbd4'],
-  ]) {
-    const legacy = { ...snapshot, hostAdapter: { mode, instructions, version } }
-    legacy.fingerprint = methodologyFingerprint(legacy)
-    expect(sha256(frozenSegmentInstructions(parseMethodologySnapshot(JSON.stringify(legacy))))).toBe(hash)
-  }
 })
 
-test('风险提示限定对象、时效和严重性，只陈述记录中的风险事实', async () => {
+test('风险提示限定对象、时效和严重性，正文使用固定小节与授权场景', async () => {
   const { createMethodologySnapshot } = await import('../../electron/data/ai/methodology')
-  const { instructions, segmentInstructions } = createMethodologySnapshot('insight').hostAdapter
-  for (const prompt of [instructions, segmentInstructions]) {
-    for (const rule of ['发生在用户与 ta 之间', '自伤、自杀、身体暴力、虐待、可信威胁或强制控制',
-      '网络俚语', '第三方传闻', 'ta 与第三方无关本人的私下冲突', '感冒药头晕', '轻微磕碰', '稳定恢复']) expect(prompt).toContain(rule)
+  const { instructions } = createMethodologySnapshot('insight').hostAdapter
+  for (const rule of ['近期出现或跨时段反复出现', '自伤、自杀、身体暴力、虐待、可信威胁或强制控制',
+    '> 风险提示：', '第三方传闻', '建议或热线', '稳定恢复', 'EI: I / mild', 'null / insufficient',
+    '## 关于你', '### MBTI 人格倾向', '#### EI · 精力来源', '#### SN · 理解信息', '#### TF · 做决定', '#### JP · 安排方式',
+    '### 个人观察', '## 你们的相处', '[场景短语](cite:101,102)', '至少一条所引消息须为本人发言', '用自己的话概括场景']) {
+    expect(instructions).toContain(rule)
   }
-  for (const rule of ['近期出现或跨时段反复出现', '点明记录中的风险事实', '不推测未记录的安全状况',
-    '不写建议、安全措施、脱身步骤、热线、紧急服务、求助入口或链接', '省略 safetyNotice']) expect(instructions).toContain(rule)
-  expect(instructions).not.toContain('safetyLead')
-})
-
-test('成稿约定每段绑定场景，四维分析引用本人发言，并区分三档把握度', async () => {
-  const { createMethodologySnapshot } = await import('../../electron/data/ai/methodology')
-  const host = createMethodologySnapshot('insight').hostAdapter.instructions
-  for (const rule of [
-    '早期、中期和晚期', '关键阶段、转折点与具体故事', '段落可写一级小标题 heading', '短对话可省略',
-    'aboutYou 和 relationship 每段至少绑定一个 citationId', '概括具体场景的短语上，不加引号',
-    '不直接照抄聊天原话', 'citations[].messageIds 只填该场景对应的授权消息编号', '静默核对反例与情境解释', '具体角度或实际想法',
-    '在这段关系里你呈现出的 MBTI 倾向', 'EI 精力来源、SN 理解信息、TF 做决定、JP 安排方式各写一项',
-    'clear 表示多个场景反复出现一致线索', 'mild 表示较温和、混合或局限于特定情境的方向线索，仍给出字母',
-    'insufficient 仅用于几乎没有相关线索的维度，此时 direction 为 null',
-    'judgments:[{dimension,direction,confidence,content:[{text,citationId?}]}]', 'content 用第二人称',
-    '仅当另一面或情境差异能补充理解时', '每处引用都要有分析内容',
-    'direction 非 null 或 content 含引用时，该项所引消息中至少有一条 isSelf 为 true 的本人发言',
-  ]) expect(host).toContain(rule)
-  expect(host).not.toMatch(/supportingIds|counterexampleIds|excerpts|alternativeExplanations|limitations/)
+  expect(instructions).not.toMatch(/JSON|judgments|fragments|citationId|aboutYou/)
 })
 
 test('默认洞察偏好留空', () => {

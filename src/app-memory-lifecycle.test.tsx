@@ -1,6 +1,7 @@
 import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, expect, it, vi } from 'vitest'
+import { fixtureInsightReport } from '../tests/backend/insight-report-fixture'
 import App from './App'
 import type { AiEvent, AnalysisTask } from './shared/ai-contract'
 import type { DesktopApi } from './shared/desktop-api'
@@ -9,16 +10,16 @@ import { clearFixtureDrafts, expectComposerText, pasteComposerText } from './tes
 
 beforeEach(() => clearFixtureDrafts('1'))
 
-const judgment = { dimension: 'JP' as const, direction: 'J' as const, text: '你会提前安排。',
-  supportingSources: [{ messageId: '1', revision: 'revision-1' }], counterexampleSources: [], alternativeExplanations: [], limitations: [] }
-const report = { format: 'conversation-insights-v1' as const, aboutYou: [],
-  relationship: [{ content: [{ text: '你们会一起商量。' }] }], judgments: [judgment], citations: [], limitations: [] }
+const report = fixtureInsightReport({
+  dimensions: { JP: 'J / mild' }, observations: { JP: '你[提前安排见面](cite:1)。' }, relationship: '你们会一起商量。',
+}, [{ messageId: '1', revision: 'a'.repeat(64) }])
+const { format, dimensions } = report
 const insightTask: AnalysisTask = { id: '1', conversationId: '1', conversationTitle: '周末', title: '周末的安排', modelId: 'm', state: 'completed',
-  analyzedMessages: 2, totalMessages: 2, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3, report }
+  analyzedMessages: 2, totalMessages: 2, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3, reportSummary: { format, dimensions } }
 
 it('两段关系在安排方式上平票时并列列出关系，其他维度保持未知', async () => {
   const opposite = { ...insightTask, id: '2', conversationId: '2', conversationTitle: '我和装修进度', counterpartName: '貂蝉',
-    report: { ...report, judgments: [{ ...judgment, direction: 'P' as const }] } }
+    reportSummary: { format, dimensions: { ...dimensions, JP: { ...dimensions.JP, direction: 'P' as const } } } }
   const group = { ...insightTask, conversationTitle: '我和同学们' }
   const api = {
     listConversations: async () => ({ items: [
@@ -51,7 +52,7 @@ it('后台更新列表失败时仍能读完原文并回到对应的报告条目'
   const user = userEvent.setup()
   let listener: ((event: AiEvent) => void) | undefined
   const list = vi.fn(async () => [insightTask])
-  const api = { ai: { listAnalyses: list, onEvent: (cb: typeof listener) => { listener = cb; return () => { listener = undefined } } } } as unknown as DesktopApi
+  const api = { ai: { getReport: async () => report, listAnalyses: list, onEvent: (cb: typeof listener) => { listener = cb; return () => { listener = undefined } } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
   await user.click(screen.getByRole('button', { name: '对话洞察' }))
   const row = await screen.findByRole('button', { name: /周末的安排.*#1/ })
@@ -76,7 +77,7 @@ it('更正本人后只撤回该会话的贡献并重读暂停任务，保留对�
     ai: { listAnalyses: async () => changed ? new Promise<AnalysisTask[]>(() => {}) : [insightTask, unrelated], onEvent: () => () => {} },
   } as unknown as DesktopApi
   const adapter: ConversationAiAdapter = { models: [], skills: [], respond: vi.fn(), analyze: vi.fn(), continueAnalysis: vi.fn(),
-    watchAnalysis: async (_id, update) => update({ ...insightTask, id: '3', report: undefined, state: 'stopped', valid: !changed }),
+    watchAnalysis: async (_id, update) => update({ ...insightTask, id: '3', reportSummary: undefined, state: 'stopped', valid: !changed }),
   }
   render(<App conversations={[{ id: '1', title: '周末', messages: [] }]} importApi={api} conversationAiAdapter={adapter} />)
   await user.click(screen.getByRole('button', { name: '个人总览' }))
@@ -132,7 +133,7 @@ it('空列表导航到会话，选择会话后由工具栏打开范围，取消�
 it('总览只打开当前本人的报告，删除最后一份有效报告后仍可从列表重读旧报告', async () => {
   const user = userEvent.setup()
   const previous = { ...insightTask, valid: false }
-  const current = { ...insightTask, id: '2', title: '更正本人的洞察', report: { ...report, judgments: [] } }
+  const current = { ...insightTask, id: '2', title: '更正本人的洞察', reportSummary: { format, dimensions: fixtureInsightReport().dimensions } }
   let onEvent!: (event: AiEvent) => void
   const api = { ai: {
     listAnalyses: async () => [previous, current],
@@ -155,14 +156,17 @@ it('总览只打开当前本人的报告，删除最后一份有效报告后仍�
 
 it('一段关系已可判断时显示对应维度的关系数并能阅读来源', async () => {
   const user = userEvent.setup()
-  const api = { ai:{ listAnalyses: async () => [insightTask], onEvent: () => () => {} } } as unknown as DesktopApi
+  const getReport = vi.fn(async () => report)
+  const api = { ai: { getReport, listAnalyses: async () => [insightTask], onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
   await user.click(screen.getByRole('button', { name:'个人总览' }))
   const approach = await screen.findByRole('group', { name:'判断 J / 感知 P' })
   await waitFor(() => expect(approach).toHaveTextContent('再有一段关系'))
   expect(approach.querySelector('[role=img]')).toBeNull()
+  expect(getReport).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', {name:/在「周末」这段聊天中.*你的倾向.*\?\?\?J/}))
   expect(await screen.findByRole('article')).toHaveTextContent('你们会一起商量。')
+  expect(getReport).toHaveBeenCalledExactlyOnceWith('1')
 })
 
 it('Hello 悬停预览不挂载私人的会话标题或发现内容', async () => {
@@ -194,7 +198,7 @@ it('启动时预读一次，读取中进入总览不会误报空库或重新请�
 it('初读与运行进度交错时保留最新版本和删除结果', async () => {
   let listener!: (event: AiEvent) => void
   let loaded!: (tasks: AnalysisTask[]) => void
-  const partial: AnalysisTask = { ...insightTask, id: '10', state: 'running', totalMessages: 12, report: undefined }
+  const partial: AnalysisTask = { ...insightTask, id: '10', state: 'running', totalMessages: 12, reportSummary: undefined }
   const api = { ai: { listAnalyses: () => new Promise<AnalysisTask[]>(resolve => { loaded = resolve }),
     onEvent: (callback: typeof listener) => { listener = callback; return () => {} } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
@@ -212,7 +216,7 @@ it('运行进度更新保留同一会话的置顶和手动排列顺序', async (
   let listener!: (event: AiEvent) => void
   const pinned = { ...insightTask, id: '23', pinned: true }
   const first = { ...insightTask, id: '21' }
-  const running: AnalysisTask = { ...insightTask, id: '24', state: 'running', totalMessages: 12, report: undefined }
+  const running: AnalysisTask = { ...insightTask, id: '24', state: 'running', totalMessages: 12, reportSummary: undefined }
   const last = { ...insightTask, id: '22' }
   const api = { ai: { listAnalyses: async () => [pinned, first, running, last],
     onEvent: (callback: typeof listener) => { listener = callback; return () => {} } } } as unknown as DesktopApi
@@ -235,9 +239,9 @@ it('新任务到达及生成完成后仍排在同会话的置顶报告后面', a
   const pinned = { ...insightTask, id: '23', pinned: true }
   const first = { ...insightTask, id: '21' }
   const last = { ...insightTask, id: '22' }
-  const running: AnalysisTask = { ...insightTask, id: '24', state: 'running', totalMessages: 12, report: undefined }
+  const running: AnalysisTask = { ...insightTask, id: '24', state: 'running', totalMessages: 12, reportSummary: undefined }
   let stored = [pinned, first, last]
-  const api = { ai: { listAnalyses: async () => stored,
+  const api = { ai: { getReport: async () => report, listAnalyses: async () => stored,
     onEvent: (callback: typeof listener) => { listener = callback; return () => {} } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
   await userEvent.click(screen.getByRole('button', { name: '对话洞察' }))
@@ -248,7 +252,7 @@ it('新任务到达及生成完成后仍排在同会话的置顶报告后面', a
   expect(screen.getAllByRole('button', { name: /#2[1-4]/ })).toEqual([
     pinnedRow, screen.getByRole('button', { name: /#24/ }), firstRow, lastRow,
   ])
-  const completed: AnalysisTask = { ...running, state: 'completed', analyzedMessages: 12, eventSequence: 4, report: insightTask.report }
+  const completed: AnalysisTask = { ...running, state: 'completed', analyzedMessages: 12, eventSequence: 4, reportSummary: insightTask.reportSummary }
   stored = [pinned, completed, first, last]
   await act(async () => listener({ kind: 'analysis', snapshot: completed }))
   expect(screen.getAllByRole('button', { name: /#2[1-4]/ })).toEqual([
@@ -262,7 +266,7 @@ it('置顶与取消置顶后的新顺序在后续进度更新中保持生效', a
   const user = userEvent.setup()
   let listener!: (event: AiEvent) => void
   const report = { ...insightTask, id: '23' }
-  const running: AnalysisTask = { ...insightTask, id: '24', state: 'running', totalMessages: 12, report: undefined }
+  const running: AnalysisTask = { ...insightTask, id: '24', state: 'running', totalMessages: 12, reportSummary: undefined }
   let stored = [running, report]
   const api = { ai: {
     listAnalyses: async () => stored,

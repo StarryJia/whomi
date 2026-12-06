@@ -24,7 +24,8 @@ import { createChatgptAuth } from './chatgpt-auth'
 import { createCodexQuota } from './codex-quota'
 import { createChatgptRunner } from './chatgpt-responses'
 import { createSettingsService } from './settings-service'
-import { createStorageLocationService, resolveStorageSelection } from './storage-location'
+import { confirmStorageDatabase, createStorageLocationService, resolveStorageSelection, selectFreshStorageDirectory } from './storage-location'
+import { finishFailedStartup } from './older-database-recovery'
 import { settingsChannel, type SettingsApi, type SettingsSnapshot } from '../../src/shared/settings-contract'
 import { validateSettingsResult } from './settings-ipc'
 import { settingsMethods } from '../../src/data/settings-client'
@@ -77,6 +78,10 @@ else {
   const workerLogging = { installDirectory, bootId: journal.bootId, ingestChildRecord: journal.ingestChildRecord, log }
   const operations = createJournalOperations(journal)
   const startup = operations.begin('startup', 'launch')
+  const userDataPath = app.getPath('userData')
+  const blockedDirectories = app.isPackaged ? [dirname(process.execPath)] : []
+  let startupDirectory = userDataPath
+  let pendingFreshDirectory = false
   operations.event(startup, 'startup')
   let previousMigration: string | undefined
   async function finishReopen(success: boolean, code?: string) {
@@ -104,7 +109,6 @@ else {
   let importDrain: (() => Promise<unknown>) | undefined
   app.on('will-quit', () => journal.shutdownSync())
   app.whenReady().then(async () => {
-    const userDataPath = app.getPath('userData')
     const requestData: DataHost['request'] = <T>(method: string, args: unknown, opId?: string) =>
       dataHost!.request<T>(method, args, opId ?? operationContext.getStore()?.opId)
     const importDiagnostics = createJournalImportDiagnostics(journal, path => shell.openPath(path),
@@ -163,6 +167,12 @@ else {
             : accounts[provider].access(accountId, signal)
         },
         changed: (event, confirmationToken) => publishAi(event, confirmationToken),
+        selectReportExportPath: async defaultPath => {
+          if (window.isDestroyed()) throw new BoundaryError('INVALID_OWNER', '请重新打开对应会话。')
+          const selected = await dialog.showSaveDialog(window, { title: '导出 Markdown', defaultPath,
+            filters: [{ name: 'Markdown', extensions: ['md'] }] })
+          return selected.canceled ? null : selected.filePath
+        },
         processing: async conversationId => {
           const [settings, members] = await Promise.all([requestData<SettingsSnapshot>('settingsStorage', ['get', []]), requestData<ProcessingMember[]>('listMembers', [conversationId])])
           return { settings: settings.processing, members }
@@ -171,14 +181,23 @@ else {
     }
     operations.event(startup, 'databaseOpen')
     await operationContext.run({ opId: startup }, async () => {
-      const selection = await resolveStorageSelection(userDataPath, id => { previousMigration = id }, log)
+      const selection = await resolveStorageSelection(userDataPath, id => { previousMigration = id }, log, path => {
+        startupDirectory = path
+        pendingFreshDirectory = true
+      })
+      startupDirectory = selection.path
+      pendingFreshDirectory = selection.needsDatabaseConfirmation
       await startServices(selection.path, startup)
+      if (pendingFreshDirectory) {
+        await confirmStorageDatabase(userDataPath, selection.path, log)
+        pendingFreshDirectory = false
+      }
       await finishReopen(true).catch(() => {})
       await importDiagnostics.flush()
     })
     const aiRouter = createAiRouter(new Proxy({} as AiMethods, { get: (_target, method: keyof AiMethods) => (...args: unknown[]) => (aiService![method] as (...values: unknown[]) => Promise<unknown>)(...args) }), log)
     publishAi = aiRouter.publish
-    const locations = createStorageLocationService({ log, userDataPath, blockedDirectories: app.isPackaged ? [dirname(process.execPath)] : [],
+    const locations = createStorageLocationService({ log, userDataPath, blockedDirectories,
       async stopServices() {
         suspended = true
         const state = await requestData<{ importActive: boolean }>('storageState', null)
@@ -451,13 +470,17 @@ else {
     await finishReopen(false, code).catch(() => {})
     const logDirectory = logged ? join(installDirectory, 'logs') : undefined
     const detail = presentDiagnosticFailure(error)
-    if (probeEnabled) console.error('Whomi test startup failed:', serializableError(error).code, logDirectory ?? 'ERROR_LOG_UNWRITABLE')
-    else dialog.showErrorBox('Whomi 无法启动', detail + (logDirectory
-      ? `\n打开 ${logDirectory} 查看错误日志。`
-      : `\n请检查日志目录的写入权限和磁盘可用空间。`))
-    await Promise.allSettled([agentHost?.close(), dataHost?.close()])
-    journal.shutdownSync()
-    app.exit(1)
+    await finishFailedStartup(error, { probeEnabled, allowFreshDirectoryRecovery: pendingFreshDirectory, dialog,
+      selectDirectory: targetDirectory => selectFreshStorageDirectory({ userDataPath, currentDirectory: startupDirectory, targetDirectory, blockedDirectories, log }),
+      showFailure() {
+        if (probeEnabled) console.error('Whomi test startup failed:', serializableError(error).code, logDirectory ?? 'ERROR_LOG_UNWRITABLE')
+        else dialog.showErrorBox('Whomi 无法启动', detail + (logDirectory
+          ? `\n打开 ${logDirectory} 查看错误日志。`
+          : `\n请检查日志目录的写入权限和磁盘可用空间。`))
+      },
+      async stopServices() { await Promise.allSettled([agentHost?.close(), dataHost?.close()]) },
+      flushJournal: () => journal.shutdownSync(), relaunch: () => app.relaunch(), exit: code => app.exit(code),
+    })
   })
   app.on('window-all-closed', () => app.quit())
   let servicesStopped = false

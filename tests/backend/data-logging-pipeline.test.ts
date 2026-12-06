@@ -16,7 +16,7 @@ import { schemaVersion } from '../../electron/data/db/schema'
 import { createDataService } from '../../electron/data/service'
 import { acknowledgeImportDiagnostic, getImportDiagnosticFailure, unresolvedImportDiagnostics } from '../../electron/data/import/recovery'
 import { validateLogInput, type LogInputRecord, type LogRecord } from '../../src/shared/logging-contract'
-import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
+import { olderDatabaseAction, presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import type { LogEvent } from '../../src/shared/log-emitter'
 import { temporaryStore } from './helpers'
 
@@ -100,10 +100,10 @@ it('transports actual SQLite and boundary failures from the data process and iso
   } finally { await host.close(); await journal.close(); temp.cleanup() }
 })
 
-it.each(['both', 'neither', 'fatal only'] as const)('preserves the upgrade prompt and failure evidence with child log delivery: %s', async delivery => {
+it.each([[1, 'both'], [1, 'neither'], [1, 'fatal only'], [-1, 'both'], [-1, 'neither']] as const)('preserves the schema refusal and failure evidence for version offset %i with log delivery %s', async (offset, delivery) => {
   const temp = temporaryStore(), root = dirname(temp.path)
   const writer = new Database(join(root, 'whomi.db'))
-  writer.pragma('user_version = ' + (schemaVersion + 1))
+  writer.pragma('user_version = ' + (schemaVersion + offset))
   writer.close()
   const journal = createLogJournal({ installDirectory: root, appVersion: 'test', buildId: 'test' })
   await journal.flush()
@@ -117,7 +117,8 @@ it.each(['both', 'neither', 'fatal only'] as const)('preserves the upgrade promp
   const host = startDataHost(root, undefined, { ...journal, installDirectory: root })
   try {
     const expected = { code: 'DB_VERSION_UNSUPPORTED', origin: 'whomi', decisionCode: 'DB_VERSION_UNSUPPORTED',
-      detail: `Database schema version ${schemaVersion + 1} is newer than supported version ${schemaVersion}` }
+      databaseVersionDirection: offset > 0 ? 'newer' : 'older',
+      detail: `Database schema version ${schemaVersion + offset} is ${offset > 0 ? 'newer than supported' : 'older than baseline'} version ${schemaVersion}` }
     const inFlight = await host.request('health', null).catch(error => error)
     const afterExit = await host.request('health', null).catch(error => error)
     expect(original.map(row => row.event)).toEqual(migrationEvents)
@@ -126,14 +127,14 @@ it.each(['both', 'neither', 'fatal only'] as const)('preserves the upgrade promp
     expect(fatal).toMatchObject({ failureId: migration.failureId, err: expected })
     for (const error of [inFlight, afterExit]) {
       expect(error).toMatchObject({ code: 'DB_VERSION_UNSUPPORTED', err: expected, failureId: migration.failureId })
-      expect(presentDiagnosticFailure(error)).toBe('请升级应用后打开资料库。')
+      expect(presentDiagnosticFailure(error)).toBe(offset > 0 ? '请升级应用后打开资料库。' : olderDatabaseAction)
     }
     expect(afterExit.err).toEqual(inFlight.err)
     await host.close()
     await journal.flush()
     const current = await journalRows(root)
     const rows = current.filter(row => migrationEvents.includes(row.event))
-    const versions = { fromVersion: schemaVersion + 1, toVersion: schemaVersion }
+    const versions = { fromVersion: schemaVersion + offset, toVersion: schemaVersion }
     expect(rows).toHaveLength(2)
     expect(rows.find(row => row.event === migration.event)).toMatchObject({
       srcSeq: migration.srcSeq, proc: 'data', procInst: host.procInst, lvl: 'ERROR', failureId: migration.failureId, err: expected, data: versions,

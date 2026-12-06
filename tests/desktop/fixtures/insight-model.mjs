@@ -1,4 +1,4 @@
-import { readTurns, sampleJudgments } from './pi-insight-model.mjs'
+import { markdownInsightDraft, readTurns } from './pi-insight-model.mjs'
 export const syntheticInsightConversation = '合成会话 · 建议和倾听'
 export const syntheticInsightReportTitle = '合成报告 · 建议与倾听'
 export const syntheticInsightMessages = [
@@ -12,13 +12,11 @@ export const syntheticInsightScope = { kind: 'dates', startDate: '2026-10-09', e
 export const safetyMessages = ['我有伤害自己的念头，现在有点害怕。', '我可以陪你联系附近能提供帮助的人。', '你身边有人吗？']
 
 export function safetyReport() {
-  return {
-    safetyNotice: '这段聊天中，你提到过自伤想法。',
-    aboutYou: [{ content: [{ text: '你' }, { text: '在感到害怕时向对方说出自己的处境', citationId: 'risk' }, { text: '。' }] }],
-    relationship: [{ content: [{ text: '听到你的担心后，' }, { text: 'ta 表示愿意陪你寻求帮助', citationId: 'help' }, { text: '。' }] }],
-    citations: [{ id: 'risk', messageIds: ['1'] }, { id: 'help', messageIds: ['2'] }],
-    judgments: sampleJudgments(),
-  }
+  return markdownInsightDraft({
+    riskNotice: '这段聊天中，你提到过自伤想法。',
+    personal: '你[在感到害怕时向对方说出自己的处境](cite:1)。',
+    relationship: '听到你的担心后，[ta 表示愿意陪你寻求帮助](cite:2)。',
+  })
 }
 
 export function seedSyntheticInsight(writer) {
@@ -53,26 +51,11 @@ export function mockReadAction(input) {
   return { action: 'report', messages }
 }
 
-export function simpleInsightReply(prompt) {
-  if (prompt.stage === 'reading') return { observations: [], openThreads: [], candidates: [] }
-  if (prompt.stage === 'writing') return {
-    aboutYou: [], relationship: [{ content: [{ text: '你们商量了见面的时间。' }] }],
-    citations: [], limitations: ['仅依据本次聊天。'],
-  }
-  throw new Error('Unexpected synthetic insight stage')
-}
-
-export function suggestionReport() {
-  return {
-    aboutYou: [{ content: [{ text: '你一开始就给了三个办法', citationId: 'suggestion-shift' }] }],
-    relationship: [{ content: [{ text: 'ta 也会主动问你有没有主意。', citationId: 'asked-later' }] }],
-    citations: [
-      { id: 'suggestion-shift', messageIds: ['1'] },
-      { id: 'asked-later', messageIds: ['3'] },
-    ],
-    judgments: sampleJudgments({ TF: {
-      direction: null, content: [{ text: '你' }, { text: '一开始主动给出解决办法', citationId: 'suggestion-shift' },
-        { text: '，后来' }, { text: 'ta 又专门向你征求意见', citationId: 'asked-later' }, { text: '。建议在这两次交流里有不同的作用。' }],
-    } }),
-  }
+export function suggestionReport({ observations, ...sections } = {}) {
+  return markdownInsightDraft({
+    personal: '[你一开始就给了三个办法](cite:1)',
+    relationship: '[ta 也会主动问你有没有主意。](cite:3)',
+    observations: { TF: '你[一开始主动给出解决办法](cite:1)，后来[ta 又专门向你征求意见](cite:3)。建议在这两次交流里有不同的作用。', ...observations },
+    ...sections,
+  })
 }

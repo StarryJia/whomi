@@ -5,11 +5,11 @@ import { PiRuntime } from '../../electron/agent/runtime'
 import { openStore } from '../../electron/data/db/open'
 import { createSettingsRepository } from '../../electron/data/settings/repository'
 import { createAiRepository } from '../../electron/data/ai/repository'
-import { legacyPrompts, priorInsightDefaults } from '../../electron/data/ai/legacy-prompts'
+import { modelInsightMarkdown } from './insight-report-fixture'
 import { defaultPrompts, maxPromptLength } from '../../src/shared/system-prompts'
 import { temporaryStore } from './helpers'
 import { createAiService } from '../../electron/main/ai-service'
-import { completeModel, readTurns, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { completeModel, readTurns } from '../desktop/fixtures/pi-insight-model.mjs'
 
 const cleanup: (() => void | Promise<void>)[] = []
 afterEach(async () => { for (const close of cleanup.splice(0).reverse()) await close() })
@@ -50,31 +50,6 @@ test('提示词逐项保存和恢复默认，清空洞察偏好后重启仍为�
   await restored.savePrompt('dialogue', defaults.dialogue)
   await restored.savePrompt('insight', defaults.insight)
   expect(restored.getPrompts()).toEqual(defaults)
-})
-
-test.each([legacyPrompts, priorInsightDefaults])('旧版三个洞察默认值迁移为空偏好', async oldDefaults => {
-  const { settings, store } = await setup()
-  store.writer.prepare('INSERT OR REPLACE INTO app_settings(key,data) VALUES(?,?)')
-    .run('systemPrompts', JSON.stringify({ ...oldDefaults, dialogue: '保留我的对话设置。' }))
-  expect(settings.getPrompts()).toEqual({ dialogue: '保留我的对话设置。', insight: '' })
-})
-
-test('按阅读、核查、成稿的顺序合并自定义内容，保存洞察偏好后清除旧键', async () => {
-  const { settings, store } = await setup()
-  const write = store.writer.prepare('INSERT OR REPLACE INTO app_settings(key,data) VALUES(?,?)')
-  const old = { insightWriting: '保留措辞。', dialogue: '简短回答。', insightChecking: '关注变化。', insightReading: '关注细节。' }
-  write.run('systemPrompts', JSON.stringify(old))
-  expect(settings.getPrompts().insight).toBe('关注细节。\n\n关注变化。\n\n保留措辞。')
-  write.run('systemPrompts', JSON.stringify({ ...old, insightChecking: priorInsightDefaults.insightChecking }))
-  const merged = '关注细节。\n\n保留措辞。'
-  expect(settings.getPrompts().insight).toBe(merged)
-  for (const insight of [merged, defaultPrompts.insight]) {
-    write.run('systemPrompts', JSON.stringify({ ...old, insight: '' }))
-    expect(settings.getPrompts().insight).toBe('')
-    await settings.savePrompt('insight', insight)
-    const row = store.reader.prepare("SELECT data FROM app_settings WHERE key='systemPrompts'").get() as { data: string }
-    expect(JSON.parse(row.data)).toEqual(insight === defaultPrompts.insight ? { dialogue: old.dialogue } : { dialogue: old.dialogue, insight })
-  }
 })
 
 test('洞察任务创建时冻结提示词，续跑和重启不会读取后来的设置', async () => {
@@ -125,10 +100,7 @@ async function setupModel() {
     if (!input.tools?.length) return completeModel(response, { text: 'OK' })
     const turns = readTurns(input)
     if (!turns.length) return completeModel(response, { read: {} })
-    const section = [{ content: [{ text: '约周末散步', citationId: 'walk' }] }]
-    const report = { aboutYou: section, relationship: section, limitations: [], judgments: sampleJudgments(),
-      citations: [{ id: 'walk', messageIds: ['1'] }] }
-    completeModel(response, { text: JSON.stringify(report) })
+    completeModel(response, { text: modelInsightMarkdown({ personal: '[约周末散步](cite:1)', relationship: '[发出邀约](cite:1)' }) })
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
   cleanup.push(async () => {
@@ -192,25 +164,5 @@ test.each(['首次使用', '恢复默认'])('%s的洞察请求省略可选偏好
     expect(system).toContain('[Layer 2:')
     expect(system).not.toContain('[Layer 3:')
     expect(system).not.toContain('我的自定义偏好。')
-  }
-}, 30000)
-
-test('恢复旧版已暂停的方法任务时逐字发送三个冻结提示词', async () => {
-  const { requests, settings, ai, service, store } = await setupModel()
-  const prep = await ai.prepareAnalysis({ conversationId: '1', modelId: 'm' })
-  const task = await ai.confirmAnalysis({ token: prep.token, requestId: 'legacy' })
-  await ai.saveAnalysis(task.id, { state: 'stopped' })
-  const frozen = { dialogue: '旧对话', insightWriting: '成稿保留细节。', insightChecking: priorInsightDefaults.insightChecking, insightReading: '  旧阅读\n第二行。' }
-  store.writer.prepare('UPDATE ai_analysis_tasks SET prompt_snapshot=? WHERE id=?').run(JSON.stringify(frozen), task.id)
-  await settings.savePrompt('insight', '新的洞察偏好。')
-  await service.continueAnalysis(task.id)
-  await service.idle()
-  expect(ai.getAnalysis(task.id).state).toBe('completed')
-  expect(ai.analysisContext(task.id).systemPrompts).toEqual(frozen)
-  expect(requests).toHaveLength(2)
-  for (const request of requests) {
-    const system = request.messages.find(message => message.role === 'system')?.content
-    expect(system).toContain(`[Layer 3: Whomi editable preferences]\n\n${frozen.insightReading}\n${frozen.insightChecking}\n${frozen.insightWriting}`)
-    expect(system).not.toContain('新的洞察偏好。')
   }
 }, 30000)

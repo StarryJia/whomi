@@ -1,3 +1,4 @@
+import { modelInsightMarkdown } from './insight-report-fixture'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { expect, onTestFinished, test, vi } from 'vitest'
@@ -9,8 +10,7 @@ import type { LogEvent } from '../../src/shared/log-emitter'
 import type { LogInputRecord, LogRecord } from '../../src/shared/logging-contract'
 import { presentJournalFailure } from '../../electron/main/insight-diagnostics'
 import type { InsightEvidenceCard, InsightEvidenceCardRecord } from '../../electron/data/ai/insight-evidence-card'
-import { assembleMethodologyPrompt, createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
-import { legacySegmentInstructions } from '../../electron/data/ai/segment-instructions'
+import { assembleMethodologyPrompt, createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
@@ -22,9 +22,7 @@ import { createAiService } from '../../electron/main/ai-service'
 import { createLogJournal } from '../../electron/main/logging/journal'
 import { createJournalOperations, operationContext } from '../../electron/main/logging/operations'
 import type { InsightRuntimeCallbacks } from '../../electron/agent/protocol'
-import { legacySampleJudgments, sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
 import { temporaryStore } from './helpers'
-import legacySnapshots from './fixtures/personalysis-0.2.0.json'
 
 const originals = ['这周我来约。', '周三可以。', '先看时间，再定。', '再不答应，我就把私聊发出去。', '这次交给你来约。', '那我来联系。']
 const preference = '分清每次是谁联系。'
@@ -46,17 +44,15 @@ function evidence(index: number): InsightEvidenceCard {
 }
 
 function draft(early: boolean) {
-  const ids = early ? ['1', '5'] : ['5']
-  const cited = ids.map(id => ({ text: id === '1' ? '你先接下邀约的分工。' : '后来你请 ta 联系。', citationId: 'c' + id }))
-  return { aboutYou: [{ content: cited }], relationship: [{ content: [{ text: '这次你把联系的事交给了 ta。', citationId: 'c5' }] }],
-    citations: ids.map(id => ({ id: 'c' + id, messageIds: [id] })), judgments: sampleJudgments() }
+  const personal = early ? '[你先接下邀约](cite:1)，[后来请 ta 联系](cite:5)。' : '[后来请 ta 联系](cite:5)。'
+  return modelInsightMarkdown({ personal, relationship: '[你将联络交给了 ta](cite:5)。' })
 }
 
 async function reply(io: InsightRuntimeCallbacks, requestId: string, body: unknown) {
   const usage = { inputTokens: 60, outputTokens: 10 }
   await io.record({ type: 'requestStart', kind: 'inference', requestId })
   await io.record({ type: 'request', kind: 'inference', requestId, success: true, spans: [], usage, checkpoint: requestId })
-  return { text: JSON.stringify(body), usage, checkpoint: requestId }
+  return { text: typeof body === 'string' ? body : JSON.stringify(body), usage, checkpoint: requestId }
 }
 
 async function setup(messageTexts = originals, { replacementWindow = 16_000, segmentBudget, estimatedTotalTokens }: {
@@ -144,7 +140,7 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
     expect(input.systemPrompt).toBe(assembleMethodologyPrompt(options.methodology, preference))
     if (drafts === 1) {
       expect(input.prompt).toContain('按 messageId 局部回查')
-      expect(input.prompt).toContain('用 citations[].messageIds 关联对应事件的消息编号')
+      expect(input.prompt).toContain('[场景短语](cite:101,102)')
       expect(input.prompt).not.toContain('events[].excerpts')
       expect(input.prompt).toContain(JSON.stringify(f.commits.map(({ card }) => card)))
       expect(input.prompt).toContain('会话跨度与事件密度')
@@ -155,9 +151,7 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
       const earlier = await io.read({ messageId: '1', before: 0, after: 0 }, 1000)
       expect(earlier.page).toMatchObject({ status: 'ok', nextCursor: null, transcript: expect.stringContaining(originals[0]) })
     }
-    const output = draft(drafts === 2)
-    return reply(io, 'draft-' + drafts, drafts === 1
-      ? { ...output, relationship: [...output.relationship, { content: [{ text: '本段还缺引用。' }] }] } : output)
+    return reply(io, 'draft-' + drafts, draft(drafts === 2))
   } })
   expect(requests).toEqual([0, 1, 1, 2, 2])
   const [zero, one, oneRetry, two, twoRetry] = prompts
@@ -171,8 +165,8 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
   expect(drafts).toBe(2)
   expect(f.records.filter(row => row.event === 'insight.segment.committed')).toHaveLength(3)
   expect(f.records.filter(row => row.data?.site === 'initialTimeCoverage' || row.data?.site === 'finalTimeCoverage'))
-    .toMatchObject([{ data: { site: 'initialTimeCoverage', action: 'correct', timeCorrection: true, paragraphCitationCorrection: true } },
-      { data: { site: 'finalTimeCoverage', action: 'accept', timeCorrection: false, paragraphCitationCorrection: false } }])
+    .toMatchObject([{ data: { site: 'initialTimeCoverage', action: 'correct', timeCorrection: true } },
+      { data: { site: 'finalTimeCoverage', action: 'accept', timeCorrection: false } }])
   expect(JSON.stringify(f.records)).not.toContain(originals[0])
   expect(f.commits.map(c => [c.coverage, c.card.segmentIndex, c.receiptId])).toEqual([[2, 0, 'extract-1'], [4, 1, 'extract-3'], [6, 2, 'extract-5']])
   expect(f.db().listInsightEvidenceCards(f.taskId).map(c => c.data)).toEqual(cards)
@@ -184,20 +178,8 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
       final: { segmentCitationCounts: [1, 0, 1] } } })
 })
 
-test.each(['0.2.0', '4', '5', '6', '7', '8'])('分段断点 %s 首段提交后重开资料库并换模型，复用旧卡、提取指令和授权阅读工具', async version => {
+test('首段提交后重开资料库并换模型，复用证据卡、提取指令和授权阅读工具', async () => {
   const f = await setup()
-  if (version === '0.2.0') {
-    const { schemaVersion, methodology, insight } = legacySnapshots
-    f.store().writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?')
-      .run(JSON.stringify({ schemaVersion, methodology, ...insight }), f.taskId)
-  } else if (version !== '8') {
-    const frozen = f.options().methodology
-    const { mode, instructions } = frozen.hostAdapter
-    frozen.hostAdapter = { mode, instructions, version,
-      ...(['6', '7'].includes(version) && { segmentInstructions: legacySegmentInstructions['6'] }) }
-    frozen.fingerprint = methodologyFingerprint(frozen)
-    f.store().writer.prepare('UPDATE ai_analysis_tasks SET methodology_snapshot=? WHERE id=?').run(JSON.stringify(frozen), f.taskId)
-  }
   const controller = new AbortController()
   const first = f.options()
   let extractionPrompt = ''
@@ -222,12 +204,11 @@ test.each(['0.2.0', '4', '5', '6', '7', '8'])('分段断点 %s 首段提交后�
   const report = await generateSegmentedInsight({ ...resumed, run: async (input, io) => {
     expect(input.model.id).toBe('replacement')
     if (input.insightSession?.mode !== 'segment') {
-      const paged = version === '4' || version === '0.2.0'
-      expect(input.insightSession?.mode).toBe(paged ? 'legacy-synthesis' : 'synthesis')
-      expect((await io.read({}, 4000)).page.status).toBe(paged ? 'ok' : 'invalid_request')
+      expect(input.insightSession?.mode).toBe('synthesis')
+      expect((await io.read({}, 4000)).page.status).toBe('invalid_request')
       expect((await io.read({ messageId: '999' }, 4000)).page.status).toBe('out_of_scope')
       const report = draft(true)
-      return reply(io, 'resumed-report', version === '8' ? report : { ...report, judgments: legacySampleJudgments() })
+      return reply(io, 'resumed-report', report)
     }
     expect(input.systemPrompt).toBe(extractionPrompt)
     const index = Number(input.prompt.match(/segmentIndex: (\d+)/)![1])
@@ -312,57 +293,6 @@ test('超窗原文逐片提取，暂停后换小模型从原偏移继续，尾�
   expect(saved.endMessageId).toBe('3')
   expect(saved.data.events.map(event => event.summary)).toEqual(starts.map(offset => '片段 ' + offset))
   expect(await f.db().completeAnalysis(f.taskId, report)).toMatchObject({ analyzedMessages: 6, usage: { inputTokens: calls * 60 } })
-})
-
-test('续跑时保留旧卡和分片进度，只移除在原文中找不到的脱敏摘录', async () => {
-  const address = 'sample@example.invalid'
-  const text = '邮件发给 ' + address + '。明天见。'
-  const f = await setup([text, text + '周'.repeat(32_000)], { segmentBudget: 1 })
-  const first = f.options()
-  const readSegment = async (ids: readonly string[]) => {
-    const originals = await first.read(ids)
-    return { originals, sources: originals.map(source => ({ ...source, text: source.text.replaceAll(address, '[邮箱]') })) }
-  }
-  const visiblePrefix = text.replace(address, '[邮箱]')
-  const legacyCard = (messageId: string): InsightEvidenceCard => ({
-    period: '约定见面', selfSignals: [], revisions: [], openThreads: [], riskSignals: [],
-    events: [{ summary: '已约时间', options: '', selfChoice: '', counterpartResponse: '', messageIds: [messageId],
-      excerpts: ['邮件发给 [邮箱]', '明天见。'].map(text => ({ messageId, text })) }],
-  })
-  const state: SegmentedInsightCheckpoint = { version: 'segmented-insight-v1', taskId: f.taskId, checkpoint: null,
-    coverage: { coveredMessageIds: ['1'], partial: {} }, segments: first.segments, processing: defaultProcessing,
-    requests: 2, input: 120, output: 20, stalled: 0,
-    fragment: { messageId: '2', length: visiblePrefix.length + 32_000, offset: visiblePrefix.length, data: legacyCard('2') } }
-  const { index, startMessageId, endMessageId, startTimeMs, endTimeMs } = first.segments[0]
-  await first.save(state, undefined, { segmentIndex: index, startMessageId, endMessageId, startTimeMs, endTimeMs, data: legacyCard('1') })
-  const segmentPrompts: string[] = []
-  const synthesisLeaves: (string | null)[] = []
-  let calls = 0
-  const run: Parameters<typeof generateSegmentedInsight>[0]['run'] = async (input, io) => {
-    expect(input.prompt).not.toContain('邮件发给 [邮箱]')
-    if (input.insightSession?.mode === 'segment') {
-      segmentPrompts.push(input.prompt)
-      return reply(io, 'restored-' + ++calls, { period: '约定见面', events: [], selfSignals: [] })
-    }
-    synthesisLeaves.push(input.checkpoint)
-    if (!input.checkpoint) {
-      for (const id of ['1', '2']) expect(input.prompt).toContain(JSON.stringify([{ messageId: id, text: '明天见。' }]))
-    }
-    const section = [{ content: [{ text: '双方约定次日见面', citationId: 'c' }] }]
-    return reply(io, 'synthesis-' + ++calls, { aboutYou: section, relationship: section,
-      citations: [{ id: 'c', messageIds: ['1', '2'] }], judgments: sampleJudgments() })
-  }
-  await generateSegmentedInsight({ ...f.options(), readSegment, run })
-  expect(segmentPrompts[0]).toContain('[片段 ' + visiblePrefix.length + '-')
-  expect(f.db().listInsightEvidenceCards(f.taskId)[1].data.events).toMatchObject([{ summary: '已约时间', excerpts: [{ messageId: '2', text: '明天见。' }] }])
-  const finished = f.options().checkpoint!
-  for (const [leaf, legacyExcerptSegments] of [['旧模型会话', undefined], ['已修正的模型会话', [0]]] as const) {
-    const checkpoint = { ...finished, report: undefined, checkpoint: leaf, legacyExcerptSegments: legacyExcerptSegments && [...legacyExcerptSegments] }
-    await generateSegmentedInsight({ ...f.options(), checkpoint, readSegment, run })
-  }
-  expect(synthesisLeaves).toEqual([null, null, '已修正的模型会话'])
-  expect(f.records.filter(row => row.event === 'insight.excerpts.restored').map(row => row.data))
-    .toContainEqual(expect.objectContaining({ checkedCards: 2, changedCards: 1, removedExcerpts: 1, checkpointReset: true }))
 })
 
 test('同段多条反斜杠原文按序列化容量重新拆分后全部送阅', async () => {
@@ -616,7 +546,7 @@ test.each([true, false])('成稿历史超出容量时仅重建一次全部证据
     if (!fits) throw new BoundaryError('MODEL_CONTEXT_LIMIT', '证据卡超出容量。')
     return reply(io, 'complete', draft(true))
   } })
-  if (fits) await expect(run).resolves.toMatchObject({ citations: [{ id: 'c1' }, { id: 'c5' }] })
+  if (fits) await expect(run).resolves.toMatchObject({ citations: [{ id: 'c1', sources: [{ messageId: '1' }] }, { id: 'c2', sources: [{ messageId: '5' }] }, { id: 'c3', sources: [{ messageId: '5' }] }] })
   else await expect(run).rejects.toHaveProperty('code', 'MODEL_CONTEXT_LIMIT')
   expect(leaves).toEqual([null, 'late-only', null])
   const primary = f.records.findIndex(row => row.event === 'insight.runtime.failed')

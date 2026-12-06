@@ -30,7 +30,7 @@ export function createAiRouter(service: AiMethods, log?: LogSink) {
         if (method === 'sendTurn') requireOwner('thread', (input[0] as { threadId: string }).threadId, owner)
         if (method === 'retryTurn' || method === 'stopTurn') requireOwner('turn', input[0] as string, owner)
         if (method === 'continueAnalysis' || method === 'stopAnalysis') requireOwner('analysis', input[0] as string, owner)
-        if (method === 'deleteAnalysis') requireOwner('analysis', input[0] as string, owner)
+        if (method === 'deleteAnalysis' || method === 'exportReport') requireOwner('analysis', input[0] as string, owner)
         if (method === 'arrangeAnalysis') requireOwner('analysis', (input[0] as { id: string }).id, owner)
         if (method === 'renameAnalysis' || method === 'readInsightCitation') requireOwner('analysis', (input[0] as { taskId: string }).taskId, owner)
         if (method === 'getAnalysis' || method === 'getReport') claim('analysis', input[0] as string, owner)

@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { cp, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { meetingChat, meetingModel, excerptCaption } from './fixtures/pi-insight-model.mjs'
+import { meetingChat, meetingModel, meetingScenes } from './fixtures/pi-insight-model.mjs'
 
 test('额度失败后取消换模、拒绝无效模型，重启后跨服务商接续原报告', async ({}, info) => {
   test.setTimeout(150_000)
@@ -133,7 +133,7 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
     await expect(page.getByRole('heading', { name: '关于你' })).toBeVisible()
     await expect(page.locator('.insight-reader-meta')).not.toContainText('模型')
     await shot('04-report')
-    await button(excerptCaption[0]).click()
+    await button(meetingScenes.early).click()
     await expect(page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')).toBeVisible()
     await shot('05-source')
     await button('关闭原文').click()

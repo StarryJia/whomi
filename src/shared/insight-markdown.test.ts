@@ -1,0 +1,403 @@
+import type { Root } from 'mdast'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified } from 'unified'
+import { visit } from 'unist-util-visit'
+import { describe, expect, test } from 'vitest'
+import {
+  extractInsightVisibleDocument, formatExportInsightMarkdown, formatInsightDimensionHeading,
+  formatInsightDirectionLabel, insightCitationId, insightDimensionFromHeading,
+  InsightMarkdownParseError, parseModelInsightMarkdown, parseStoredInsightMarkdown,
+} from './insight-markdown'
+
+// 合成报告使用虚构消息编号，覆盖短聊和多段长聊共用的文档格式。
+const metadata = ['---', 'EI: I / mild', 'SN: N / clear', 'TF: null / insufficient', 'JP: P / mild', '---'].join('\n')
+const body = [
+  '## 关于你',
+  '#### EI · 精力来源', '散步后再回复。',
+  '### SN · 理解信息', '会先猜测行程。',
+  '#### TF · 做决定', '现有发言不足以判断。',
+  '#### JP · 安排方式', '临时决定时间。',
+  '### 个人观察', '你会留出空闲。',
+  '## 你们的相处', '双方轮流确认时间。',
+].join('\n\n')
+const report = metadata + '\n\n' + body
+const labels = { title: '周末 *安排*', rangeLabel: '十月聊天', completedAtLabel: '示例日期', reportNumber: '42' }
+
+function expectInvalid(raw: string, rule?: string) {
+  try {
+    parseModelInsightMarkdown(raw)
+  } catch (error) {
+    expect(error).toBeInstanceOf(InsightMarkdownParseError)
+    expect(error).toMatchObject({
+      rule: rule ?? expect.stringMatching(/\S/), fieldPath: expect.stringMatching(/\S/), action: expect.stringMatching(/\S/),
+    })
+    expect(error).toHaveProperty('expected')
+    expect(error).toHaveProperty('observed')
+    return
+  }
+  expect.unreachable('应返回结构化校验错误')
+}
+
+function nodeTypes(root: Root) {
+  const types: string[] = []
+  visit(root, node => { types.push(node.type) })
+  return types
+}
+
+describe('四维文案与章节', () => {
+  test('读者标题与顶栏各只出现一次倾向强度', () => {
+    expect(formatInsightDimensionHeading('EI', 'I', 'mild')).toBe('精力来源 · I · 温和内向')
+    expect(formatInsightDimensionHeading('SN', 'N', 'clear')).toBe('理解信息 · N · 明显直觉')
+    expect(formatInsightDimensionHeading('TF', 'F', 'clear')).toBe('做决定 · F · 明显情感')
+    expect(formatInsightDimensionHeading('JP', null, 'insufficient')).toBe('安排方式 · 线索不足')
+    expect(formatInsightDirectionLabel('EI', 'E', 'clear')).toBe('E · 明显外向')
+    expect(formatInsightDirectionLabel('SN', 'S', 'mild')).toBe('S · 温和实感')
+    expect(formatInsightDirectionLabel('TF', 'T', 'mild')).toBe('T · 温和思考')
+    expect(formatInsightDirectionLabel('JP', 'J', 'clear')).toBe('J · 明显判断')
+    expect(formatInsightDirectionLabel('JP', 'P', 'mild')).toBe('P · 温和感知')
+    expect(formatInsightDirectionLabel('JP', null, 'insufficient')).toBe('J / P · 线索不足')
+  })
+
+  test('短聊报告按行内顺序编号，各节分别归集，跨节只去重消息编号', () => {
+    const largestId = '9223372036854775807'
+    const raw = report.replace('散步后再回复。', `倾向于[散步](CiTe:${largestId},101,${largestId})，然后[回复](cite:101,102)。`)
+      .replace('临时决定时间。', '[决定时间](cite:103)。')
+      .replace('你会留出空闲。', '会[留出空闲](cite:102,104)。')
+      .replace('## 关于你', '> 风险提示：还有一项等待确认。\n\n## 关于你')
+      .replace('双方轮流确认时间。', '> 双方[轮流确认](cite:103,105)。')
+    const result = parseModelInsightMarkdown('  \n```markdown\n' + raw.replaceAll('\n', '\r\n') + '\n```\n ')
+    expect(result.riskNotice).toBe('还有一项等待确认。')
+    expect(result).not.toHaveProperty('riskNoticeCitationIds')
+    expect(result.citations).toEqual([
+      { id: 'c1', messageIds: [largestId, '101'] }, { id: 'c2', messageIds: ['101', '102'] },
+      { id: 'c3', messageIds: ['103'] }, { id: 'c4', messageIds: ['102', '104'] },
+      { id: 'c5', messageIds: ['103', '105'] },
+    ])
+    expect(result.dimensions.EI).toMatchObject({
+      direction: 'I', confidence: 'mild', citationIds: ['c1', 'c2'], messageIds: [largestId, '101', '102'],
+    })
+    expect(result.dimensions.JP).toMatchObject({ citationIds: ['c3'], messageIds: ['103'] })
+    expect(result.dimensions.TF).toMatchObject({ direction: null, confidence: 'insufficient', citationIds: [], messageIds: [] })
+    expect(result.aboutYouPersonalCitationIds).toEqual(['c4'])
+    expect(result.relationshipCitationIds).toEqual(['c5'])
+    expect(result.allCitedMessageIds).toEqual([largestId, '101', '102', '103', '104', '105'])
+    expect(result.markdown).not.toContain('EI: I')
+    expect(result.markdown).not.toContain(largestId)
+    const ast = parseStoredInsightMarkdown(result.markdown)
+    const urls: string[] = []
+    const axes: string[] = []
+    visit(ast, 'link', node => { urls.push(node.url) })
+    visit(ast, 'heading', node => {
+      const axis = insightDimensionFromHeading(node)
+      if (axis) axes.push(axis)
+    })
+    expect(urls).toEqual(['c1', 'c2', 'c3', 'c4', 'c5'].map(id => 'whomi-cite:' + id))
+    expect(urls.map(insightCitationId)).toEqual(result.citations.map(citation => citation.id))
+    expect(insightCitationId('https://example.test/whomi-cite:c1')).toBeUndefined()
+    expect(insightCitationId('whomi-cite:')).toBeUndefined()
+    expect(axes).toEqual(['EI', 'SN', 'TF', 'JP'])
+  })
+
+  test('仅有对方发言时允许四维全部线索不足，无须虚构本人依据', () => {
+    const header = ['---', ...['TF', 'JP', 'SN', 'EI'].map(axis => axis + ': null / insufficient'), '---'].join('\n')
+    const result = parseModelInsightMarkdown(header + '\n' + body.replace('双方轮流确认时间。', '对方[发来可选时间](cite:88)。'))
+    for (const dimension of Object.values(result.dimensions)) {
+      expect(dimension).toMatchObject({ direction: null, confidence: 'insufficient', citationIds: [], messageIds: [] })
+    }
+    expect(result.relationshipCitationIds).toEqual(['c1'])
+    const output = formatExportInsightMarkdown({ ...result, ...labels })
+    expect(output).toContain('在这段关系里的 MBTI 倾向\n\n????\n\n## 关于你')
+  })
+
+  test('人格倾向子章只可在关于你的首个维度之前出现一次，标题内禁止引用', () => {
+    const heading = '### MBTI 人格倾向'
+    const beforeDimensions = (subheading: string) => report.replace('## 关于你', '## 关于你\n\n' + subheading)
+    expectInvalid(beforeDimensions(heading + '\n\n' + heading), 'duplicateHeading')
+    expectInvalid(report.replace('### SN · 理解信息', heading + '\n\n### SN · 理解信息'))
+    expectInvalid(metadata + '\n\n' + heading + '\n\n' + body)
+    expectInvalid(beforeDimensions('### [MBTI 人格倾向](cite:66)'), 'headingCitation')
+  })
+
+  test.each([
+    ['缺键', 'TF: null / insufficient', ''], ['重键', 'TF: null / insufficient', 'EI: I / clear'],
+    ['未知键', 'JP: P / mild', 'XY: X / clear'], ['跨维度字母', 'EI: I', 'EI: N'],
+    ['缺方向', 'EI: I / mild', 'EI: null / mild'], ['方向与不足不符', 'SN: N / clear', 'SN: N / insufficient'],
+    ['未知强度', 'P / mild', 'P / strong'], ['别名', 'I / mild', '*saved / mild'],
+    ['锚点', 'I / mild', '&saved I / mild'], ['注释', 'I / mild', 'I / mild # 备注'],
+    ['多行值', 'I / mild', '|\n  I / mild'],
+  ])('%s 元数据返回可修正的错误', (_name, original, invalid) => {
+    expectInvalid(report.replace(original, invalid))
+  })
+
+  test.each([
+    ['缺头', body], ['缺头部结束行', metadata.slice(0, -3) + '\n' + body],
+    ['头后截断', metadata], ['引用中途截断', report + '\n[补充](cite:101,'],
+    ['截去末章', report.split('## 你们的相处')[0]], ['缺观察小节', report.replace('### 个人观察', '### 其他')],
+    ['缺维度', report.replace('#### JP · 安排方式', '#### 其他线索')],
+    ['维度无内容', report.replace('临时决定时间。', '')], ['观察无内容', report.replace('你会留出空闲。', '')],
+    ['末章无内容', report.replace('双方轮流确认时间。', '')],
+    ['重复维度', report.replace('### 个人观察', '#### EI · 精力来源\n\n另一面。\n\n### 个人观察')],
+    ['重复一级标题', metadata + '\n\n# 会话洞察\n\n' + body],
+    ['重复二级标题', report + '\n\n## 你们的相处\n\n再次确认。'],
+    ['章节倒序', [metadata, '## 你们的相处', '确认时间。', body.split('## 你们的相处')[0]].join('\n\n')],
+    ['独立类型汇总', report.replace('散步后再回复。', '散步后再回复。\n\nMBTI：INTP')],
+    ['类型和四维同列的汇总行', report + '\n\nINTP　I · 温和内向　N · 明显直觉　T · 温和思考　P · 温和感知'],
+    ['围栏缺尾', '```markdown\n' + report], ['围栏错误语言', '```json\n' + report + '\n```'],
+    ['多出单独的结束围栏', report + '\n\n```'],
+    ['围栏尾行有多余文字', '```markdown\n' + report + '\n```多余'],
+    ['外层围栏已提前关闭', '```markdown\n' + report + '\n```\n多余说明\n```'],
+  ])('%s 时拒收报告', (_name, raw) => {
+    expectInvalid(raw)
+  })
+
+  test('分析段落中提及四字母类型时保留原文', () => {
+    const result = parseModelInsightMarkdown(report + '\n\n你们把 INTP 作为一个待讨论的假设。')
+    expect(result.markdown).toContain('你们把 INTP 作为一个待讨论的假设。')
+  })
+})
+
+describe('行内场景引用与文档界限', () => {
+  test('嵌套在列表和表格单元格内的引用按阅读顺序归集', () => {
+    const raw = report.replace('临时决定时间。', '- 临时[商量出发](cite:81)。\n\n| 备选 |\n| --- |\n| ~~晚些~~[提前](cite:82) |')
+    const result = parseModelInsightMarkdown(raw)
+    expect(result.dimensions.JP).toMatchObject({ citationIds: ['c1', 'c2'], messageIds: ['81', '82'] })
+    const types = nodeTypes(parseStoredInsightMarkdown(result.markdown))
+    expect(types).toEqual(expect.arrayContaining(['list', 'table', 'tableCell', 'delete']))
+  })
+
+  test.each([
+    ['全角括号', '[改期]（cite:101）'], ['全角逗号', '[改期](cite:101，102)'],
+    ['未闭合', '[改期](cite:101,102'], ['断裂', '[改期]\n(cite:101)'],
+    ['残留宿主标记', '[改期](whomi-cite:c1)'], ['行内代码', '`cite:101`'],
+    ['跨行内格式的残留标记', 'who**mi-ci**te:c1'],
+    ['普通链接地址', '[说明](https://example.test/cite:101)'], ['链接文字', '[whomi-cite:c1](https://example.test)'],
+    ['链接标题', '[说明](https://example.test "cite:101")'], ['图片地址', '![示意](cite:101)'],
+    ['图片说明', '![cite:101](https://example.test/x.png)'], ['定义节点', '[说明]: cite:101'],
+    ['无文字', '[](cite:101)'], ['空编号', '[改期](cite:)'], ['空编号项', '[改期](cite:101,,102)'],
+    ['零', '[改期](cite:0)'], ['前导零', '[改期](cite:001)'], ['负数', '[改期](cite:-1)'],
+    ['小数', '[改期](cite:1.1)'], ['指数', '[改期](cite:1e2)'], ['超出编号上界', '[改期](cite:9223372036854775808)'],
+  ])('拦截%s', (_name, malformed) => {
+    expectInvalid(report + '\n\n' + malformed)
+  })
+
+  test('单处接受 50 条消息，超过时即使编号重复也拒收', () => {
+    const ids = Array.from({ length: 50 }, (_, i) => String(i + 1))
+    const citation = (items: string[]) => report + '\n\n[确认时间](cite:' + items.join(',') + ')'
+    expect(parseModelInsightMarkdown(citation(ids)).allCitedMessageIds).toEqual(ids)
+    expectInvalid(citation([...ids, '1']))
+  })
+
+  test('长聊的 200 处场景引用保持独立且按段落归集，第 201 处拒收', () => {
+    const observed = '[先确认时间](cite:101)。'
+    const raw = report + '\n\n' + Array(200).fill(observed).join('\n\n')
+    const result = parseModelInsightMarkdown(raw)
+    expect(result.relationshipCitationIds).toHaveLength(200)
+    expect(result.relationshipCitationIds.at(-1)).toBe('c200')
+    expect(result.allCitedMessageIds).toEqual(['101'])
+    expectInvalid(raw + '\n\n' + observed)
+  })
+
+  test('全篇接受 2000 个不同编号，跨处重复不占额度', () => {
+    const groups = Array.from({ length: 40 }, (_, group) => {
+      const ids = Array.from({ length: 50 }, (_, i) => group * 50 + i + 1)
+      return '[核对时间](cite:' + ids.join(',') + ')'
+    })
+    const raw = [report, ...groups, '[另外确认](cite:1,2000)'].join('\n\n')
+    const result = parseModelInsightMarkdown(raw)
+    expect(result.allCitedMessageIds).toHaveLength(2000)
+    expect(result.allCitedMessageIds.at(-1)).toBe('2000')
+    expectInvalid(raw + '与[最后补充](cite:2001)')
+  })
+
+  test('原稿上限包含外层空白，不能先裁剪再计数', () => {
+    const raw = report.padEnd(200_000, ' ')
+    expect(parseModelInsightMarkdown(raw).markdown).toContain('双方轮流确认时间。')
+    expectInvalid(raw + ' ')
+  })
+
+  test('接受恰好 10000 个语法树节点，多一个节点即拒收', () => {
+    // 用单节点分隔线对齐偶数预算，以完整段落填满上限。
+    const prefix = body + '\n\n---'
+    const remaining = 10_000 - nodeTypes(parseStoredInsightMarkdown(prefix)).length
+    expect(remaining % 2).toBe(0)
+    const raw = metadata + '\n\n' + prefix + '\n\n追加段。'.repeat(remaining / 2)
+    expect(parseModelInsightMarkdown(raw).markdown).toContain('追加段。')
+    expectInvalid(raw + '\n\n---')
+  })
+})
+
+describe('风险提示与阅读安全', () => {
+  test.each([
+    '> 风险提示：请核对时间。', '> 风险提示: 请核对时间。', '> **风险提示**：请核对时间。',
+    '> [!IMPORTANT]\n> 风险提示：请核对时间。',
+  ])('提取文首引用块 %s', lead => {
+    const result = parseModelInsightMarkdown(metadata + '\n\n' + lead + '\n\n' + body + '\n\n> 风险提示：这是后文引语。')
+    expect(result.riskNotice).toBe('请核对时间。')
+    expect(result.markdown).not.toContain('请核对时间')
+    expect(result.markdown).toContain('这是后文引语')
+  })
+
+  test('正文中的首个引用块即使使用加粗标签也保持原位', () => {
+    const result = parseModelInsightMarkdown(report + '\n\n> **风险提示**：后文引用。')
+    expect(result.riskNotice).toBeUndefined()
+    expect(result.markdown).toContain('后文引用')
+  })
+
+  test('普通引语与首个维度前的导语保留在外发文本中，第二个引用块也保持原位', () => {
+    const raw = [metadata, '> 从一次改期说起。', '> **风险提示**：这是随后引用的备注。',
+      body.replace('## 关于你', '## 关于你\n\n先[确认范围](cite:81)。')].join('\n\n')
+    const result = parseModelInsightMarkdown(raw)
+    expect(result.riskNotice).toBeUndefined()
+    expect(result.introductionCitationIds).toEqual(['c1'])
+    expect(result.citations).toEqual([{ id: 'c1', messageIds: ['81'] }])
+    expect(result.markdown).toContain('**风险提示**：这是随后引用的备注。')
+    const visible = extractInsightVisibleDocument(result)
+    expect(visible.introduction?.map(p => p.text)).toEqual([
+      '从一次改期说起。', '风险提示：这是随后引用的备注。', '先确认范围。',
+    ])
+    expect(visible.riskNotice).toBeUndefined()
+  })
+
+  test('剔除风险块前校验引用标记与可见文本长度', () => {
+    const withNotice = (notice: string) => [metadata, '> 风险提示：' + notice, body].join('\n\n')
+    expect(parseModelInsightMarkdown(withNotice('字'.repeat(1000))).riskNotice).toHaveLength(1000)
+    expectInvalid(withNotice('字'.repeat(1001)))
+    expectInvalid(withNotice('[联系]（cite:101）'))
+  })
+
+  test.each([
+    '> 风险提示：[联系](cite:66)后再安排。',
+    '> [!IMPORTANT]\n> **风险提示**：先核实。\n>\n> 再[联系](CITE:66)。',
+  ])('拒收顶置风险提示任意段落中的场景引用 %s', lead => {
+    expectInvalid([metadata, lead, body].join('\n\n'), 'riskNoticeCitation')
+  })
+
+  test.each(['<script>unsafe()</script>', '<iframe src="x"></iframe>', '<svg></svg>', '<img src="x">'])(
+    '模型拒绝原始 HTML %s，存档阅读剔除对应节点', html => {
+      expectInvalid(report + '\n\n' + html)
+      expect(nodeTypes(parseStoredInsightMarkdown(body + '\n\n' + html))).not.toContain('html')
+    },
+  )
+
+  test('普通小于号和聊天表情保留在可见文本中', () => {
+    const result = parseModelInsightMarkdown(report + '\n\nA < B，送你 <3。')
+    expect(extractInsightVisibleDocument(result).relationship.at(-1)?.text).toBe('A < B，送你 <3。')
+  })
+
+  test('完整代码块里的示例按可见文本保留', () => {
+    const result = parseModelInsightMarkdown(report + '\n\n```text\n<3\n```')
+    expect(extractInsightVisibleDocument(result).relationship.at(-1)?.text).toBe('<3')
+  })
+
+  test('存档阅读保留图片说明与链接名称，移除可加载图片和危险目的地', () => {
+    const source = [
+      '![手绘日历](https://example.test/a.png) 与 ![手写便签][图]。',
+      '[说明](javascript:example) 或 [其他材料][资料]。',
+      '[图]: https://example.test/b.png', '[资料]: data:text/plain,example',
+    ].join('\n\n')
+    const ast = parseStoredInsightMarkdown(source)
+    const types = nodeTypes(ast)
+    expect(types).not.toContain('image')
+    expect(types).not.toContain('imageReference')
+    const fragments: string[] = []
+    visit(ast, node => {
+      if (node.type === 'text') fragments.push(node.value)
+      if ('url' in node) expect(node.url).not.toMatch(/^(?:javascript:|data:)/i)
+    })
+    expect(fragments.join('')).toBe('手绘日历 与 手写便签。说明 或 其他材料。')
+  })
+})
+
+describe('独立导出与对话文本', () => {
+  test('保留阅读标题、风险提示、四维汇总和场景格式，清除文件中的链接和图片地址', () => {
+    const result = parseModelInsightMarkdown(metadata + '\n\n> **风险提示**：先核对。\n\n' + body
+      .replace('## 关于你', '## 关于你\n\n### MBTI 人格倾向')
+      .replace('### SN · 理解信息', '#### SN · 理解信息')
+      .replace('散步后再回复。', '[**先核对时间**](cite:101)，再看[**日程**](https://example.test/a)。')
+      .replace('双方轮流确认时间。', '参考![手写日历](https://example.test/image.png)和[纸条][外链]。\n\n[外链]: https://example.test/b'))
+    expect(extractInsightVisibleDocument(result).introduction ?? []).toEqual([])
+    const output = formatExportInsightMarkdown({ ...result, ...labels, markdown: result.markdown + '\n\n<img src="https://example.test/bad">' })
+    const exported = unified().use(remarkParse).use(remarkGfm).parse(output)
+    expect(exported.children[0]).toMatchObject({ type: 'heading', depth: 1, children: [{ type: 'text', value: labels.title }] })
+    const ordered = [
+      '对话范围：十月聊天', '生成时间：示例日期', '报告编号：42', '> **风险提示**：先核对。',
+      '在这段关系里的 MBTI 倾向', 'IN?P', 'I · 温和内向　　N · 明显直觉　　P · 温和感知', '## 关于你', '### MBTI 人格倾向',
+      '#### 精力来源 · I · 温和内向', '#### 理解信息 · N · 明显直觉', '#### 做决定 · 线索不足',
+      '#### 安排方式 · P · 温和感知', '### 个人观察', '## 你们的相处',
+    ]
+    let previous = -1
+    for (const fragment of ordered) {
+      const index = output.indexOf(fragment)
+      expect(index, fragment).toBeGreaterThan(previous)
+      previous = index
+    }
+    expect(output.match(/风险提示/g)).toHaveLength(1)
+    expect(output).toContain('**先核对时间**，再看**日程**。')
+    expect(output).toContain('参考手写日历和纸条。')
+    expect(output).not.toMatch(/cite:|example\.test|<img|、|EI: I|#### EI/i)
+    expect(nodeTypes(exported)).not.toEqual(expect.arrayContaining(['link']))
+    expect(nodeTypes(exported)).not.toEqual(expect.arrayContaining(['image']))
+  })
+
+  test('正文与风险提示保留英文词尾的 cite，导出标题保留用户输入的冒号', () => {
+    const text = 'recite: 复述，excite: 鼓舞。'
+    const raw = [metadata, '> 风险提示：' + text, body.replace('散步后再回复。', text)].join('\n\n')
+    const result = parseModelInsightMarkdown(raw)
+    const visible = extractInsightVisibleDocument(result)
+    expect(visible.riskNotice).toBe(text)
+    expect(visible.dimensions.EI.paragraphs[0].text).toBe(text)
+    const title = 'recite: 和 cite: 的区别'
+    const output = formatExportInsightMarkdown({ ...result, ...labels, title })
+    expect(output.split('\n')[0]).toBe('# ' + title)
+    expect(output).toContain(text)
+  })
+
+  test('加粗边界不会将英文单词的后半段误判为引用标记', () => {
+    const result = parseModelInsightMarkdown(report.replace('散步后再回复。', '**re**cite: 复述。'))
+    expect(extractInsightVisibleDocument(result).dimensions.EI.paragraphs[0].text).toBe('recite: 复述。')
+    expect(result.citations).toEqual([])
+  })
+
+  test('同一引用中的斜体、加粗和标点导出后仍属于原段落', () => {
+    const result = parseModelInsightMarkdown(report.replace('散步后再回复。', '你会[先 *散步*，再 **回复**。](cite:101)'))
+    const output = formatExportInsightMarkdown({ ...result, ...labels })
+    expect(output).toContain('你会先 *散步*，再 **回复**。')
+    expect(output).not.toContain('cite:')
+  })
+
+  test('损坏的存档风险提示不能将内部引用地址带入外发文本或导出文件', () => {
+    const result = { ...parseModelInsightMarkdown(report), riskNotice: '核对 whomi-cite:c1' }
+    expect(() => extractInsightVisibleDocument(result)).toThrow(InsightMarkdownParseError)
+    expect(() => formatExportInsightMarkdown({ ...result, ...labels })).toThrow(InsightMarkdownParseError)
+  })
+
+  test('跨粗体与引用的可见片段能无缝拼回整段，外发结构不携带地址', () => {
+    const raw = [metadata, '> 风险提示：确认后再分享。', body
+      .replace('散步后再回复。', '密**码**[是示例](cite:101)。')
+      .replace('你会留出空闲。', '先[查日程](https://example.test/x)，再回复。\n\n第二次同样。')
+      .replace('双方轮流确认时间。', '> 对方发来![日历](https://example.test/img)。')].join('\n\n')
+    const result = extractInsightVisibleDocument(parseModelInsightMarkdown(raw))
+    expect(result.riskNotice).toBe('确认后再分享。')
+    expect(result.dimensions.EI).toMatchObject({ heading: '精力来源 · I · 温和内向', label: 'I · 温和内向' })
+    const [paragraph] = result.dimensions.EI.paragraphs
+    expect(paragraph.segments).toEqual(['密', '码', '是示例', '。'])
+    expect(paragraph.segments.join('')).toBe(paragraph.text)
+    expect(paragraph.text.replace('密码', '已隐去')).toBe('已隐去是示例。')
+    expect(result.aboutYouPersonal.map(p => p.text)).toEqual(['先查日程，再回复。', '第二次同样。'])
+    expect(result.relationship.map(p => p.text)).toEqual(['对方发来日历。'])
+    expect(JSON.stringify(result)).not.toMatch(/cite:|example\.test/)
+  })
+
+  test('存档导出和对话画像均省略阅读页隐藏的脚注和表格多余列', () => {
+    const extra = '\n\n时间已确认[^a]。\n\n[^a]: 脚注内的文字\n\n| 时间 |\n| --- |\n| 周五 | 未显示的列 |'
+    const result = { ...parseModelInsightMarkdown(report), markdown: body + extra }
+    for (const content of [formatExportInsightMarkdown({ ...result, ...labels }),
+      JSON.stringify(extractInsightVisibleDocument(result))]) {
+      expect(content).toContain('周五')
+      expect(content).not.toMatch(/脚注内的文字|未显示的列/)
+    }
+    expect(() => parseStoredInsightMarkdown(body + extra.replace('脚注内的文字', '[隐藏的引用](whomi-cite:c1)')))
+      .toThrow(expect.objectContaining({ rule: 'citationSyntax' }))
+  })
+})

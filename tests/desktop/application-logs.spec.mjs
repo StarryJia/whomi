@@ -10,9 +10,8 @@ import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
 import { DatabaseSync } from 'node:sqlite'
 import { schemaVersion } from '../../electron/data/db/schema.ts'
-import { defaultInsightPrompts } from '../../electron/data/ai/insight-prompts.ts'
-import { createInsightCheckpoint } from '../../electron/main/insight-checkpoint.ts'
-import { defaultInsightRunLimits } from '../../electron/main/insight-policy.ts'
+import { defaultProcessing } from '../../src/shared/settings-contract.ts'
+import { completeModel } from './fixtures/pi-insight-model.mjs'
 
 const invoke = promisify(execFile)
 const explorerScript = fileURLToPath(new URL('./fixtures/windows-explorer.ps1', import.meta.url))
@@ -80,22 +79,21 @@ test('Windows data storage and import use installation logs across data changes 
   const logs = join(install, 'logs')
   const executablePath = packaged ? join(install, basename(packaged)) : undefined
   const privateMarker = 'SYNTHETIC-CHAT-AND-CREDENTIAL'
+  const outputLimit = 32_768
+  let insightRequests = 0
   let app, page, restoreAccess = false, nativeFolderPending = false
   const server = createServer((request, response) => {
     let body = ''
     request.on('data', chunk => { body += chunk })
     request.on('end', () => {
-      const content = JSON.parse(body).messages.at(-1).content
-      const instruction = typeof content === 'string' ? content : content.map(part => part.text ?? '').join('')
-      let payload
-      try { payload = JSON.parse(instruction) } catch { /* Model connection probe uses plain text. */ }
-      if (!payload?.stage) {
+      const input = JSON.parse(body)
+      if (!input.tools?.some(tool => tool.function.name === 'read_messages')) {
         response.writeHead(401, { 'Content-Type': 'application/json' }).end(JSON.stringify({ error: { message: privateMarker } }))
         return
       }
-      response.writeHead(200, { 'Content-Type': 'text/event-stream' })
-      const result = JSON.stringify({ observations: [], openThreads: [], candidates: [] })
-      response.end(`data: ${JSON.stringify({ id: 'log-fixture', choices: [{ index: 0, delta: { content: result }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ id: 'log-fixture', choices: [{ index: 0, delta: {}, finish_reason: 'stop' }], usage: { prompt_tokens: 40, completion_tokens: payload.stage === 'writing' ? 33_000 : 25 } })}\n\ndata: [DONE]\n\n`)
+      insightRequests++
+      completeModel(response, { read: insightRequests === 1 ? {} : { messageId: '1' },
+        usage: { prompt_tokens: 40, completion_tokens: 10 } })
     })
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
@@ -179,12 +177,15 @@ test('Windows data storage and import use installation logs across data changes 
       return (await window.whomi.settings.saveModel({ providerId: service.id, label: '合成错误模型', model: 'test-model', contextWindow: 16000, maxTokens: 1000, enabled: true })).id
     }, { url: `http://127.0.0.1:${server.address().port}/v1`, key: privateMarker })
     await expect(page.evaluate(id => window.whomi.settings.testModel(id), modelId)).rejects.toThrow()
-    // 固定输出预算属于旧版分阶段任务，恢复这种断点才能验证写作超限。
     const preparation = await page.evaluate(modelId => window.whomi.ai.prepareAnalysis({ conversationId: '1', modelId }), modelId)
     const task = await app.evaluate((_, token) => globalThis.__whomiRuntimeProbe.request('aiStorage',
       ['confirmAnalysis', [{ token, requestId: 'insight-budget-log' }]]), preparation.token)
     const taskId = task.id
-    const checkpoint = createInsightCheckpoint(taskId, preparation.model, defaultInsightPrompts, defaultInsightRunLimits)
+    // 两次成功回执用完余下的 20 个输出词元，第三次请求应在外发前停止。
+    const checkpoint = { version: 'pi-insight-v1', taskId, checkpoint: null, processing: defaultProcessing,
+      coverage: { coveredMessageIds: [], partial: {} }, requests: 33, input: 1_320, output: outputLimit - 20, stalled: 0,
+      workload: { capacity: { contextWindow: 16_000, maxInputTokens: 15_000, maxTokens: 1_000,
+        contextSource: 'configured', outputSource: 'configured' }, protection: { requests: 100, input: 1_500_000, output: outputLimit } } }
     await app.evaluate(async (_, checkpoint) => {
       const store = globalThis.__whomiRuntimeProbe
       await store.request('aiStorage', ['saveInsightCheckpoint', [checkpoint.taskId, JSON.stringify(checkpoint), []]])
@@ -200,7 +201,8 @@ test('Windows data storage and import use installation logs across data changes 
       }
     }, taskId)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), taskId), { timeout: 20_000 })
-      .toMatchObject({ state: 'failed', analyzedMessages: 1, error: '本次洞察的输出词元数已达到上限（32768）。请缩短日期范围后重新生成。' })
+      .toMatchObject({ state: 'failed', analyzedMessages: 1, error: `输出 token已达到保护上限（${outputLimit}），请缩短日期范围后重新生成。` })
+    expect(insightRequests).toBe(2)
     await button('导入会话').click()
     await button('选择文件').click()
     const failure = page.getByRole('region', { name: '导入失败' })
@@ -223,9 +225,11 @@ test('Windows data storage and import use installation logs across data changes 
     const insightFailure = records.find(row => row.event === 'insight.failed' && row.taskId === taskId)
     expect([insightFailure?.err?.code, insightFailure?.err?.decisionCode]).toContain('INSIGHT_BUDGET_EXHAUSTED')
     expect(insightFailure.err.stack).toContainEqual(expect.objectContaining({
-      mapState: 'mapped', file: expect.stringMatching(/^electron\/main\/insight-(?:checkpoint|generation)\.ts$/), line: expect.any(Number), column: expect.any(Number),
+      mapState: 'mapped', file: 'electron/main/pi-insight-generation.ts', line: expect.any(Number), column: expect.any(Number),
     }))
-    expect(insightFailure.data).toMatchObject({ phase: 'writing', readCount: 1, budget: 'maxOutputTokens', limit: 32_768 })
+    expect(insightFailure.data).toMatchObject({ phase: 'checking', readCount: 1 })
+    expect(records.find(row => row.opId === insightFailure.opId && row.event === 'op.budget')?.data)
+      .toMatchObject({ phase: 'checking', readCount: 1, budget: 'maxOutputTokens', limit: outputLimit, count: outputLimit })
     expect(JSON.stringify([...records, ...imported])).not.toContain(privateMarker)
     await expect(page.getByText(previousDataLogs, { exact: false })).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('storage-install-logs.png') })
@@ -312,22 +316,25 @@ async function failedStartup(profile, info, label) {
   return result.stderr
 }
 
-test('startup retains the newer database version and its failure ID after the data process exits', async ({}, info) => {
-  const profile = await realpath(await mkdtemp(join(tmpdir(), 'whomi-runtime-newer-database-')))
+for (const [version, reason] of [
+  [schemaVersion + 1, 'newer than supported version'], [schemaVersion - 1, 'older than baseline version'],
+]) test(`startup retains unsupported database version ${version} and its failure ID after the data process exits`, async ({}, info) => {
+  const profile = await realpath(await mkdtemp(join(tmpdir(), 'whomi-runtime-unsupported-database-')))
   try {
     const db = new DatabaseSync(join(profile, 'whomi.db'))
-    try { db.exec(`PRAGMA user_version = ${schemaVersion + 1}`) } finally { db.close() }
+    try { db.exec(`PRAGMA user_version = ${version}`) } finally { db.close() }
     const logs = join(profile, 'logs')
-    expect(await failedStartup(profile, info, 'newer-database')).toContain('Whomi test startup failed: DB_VERSION_UNSUPPORTED ' + logs)
+    expect(await failedStartup(profile, info, 'unsupported-database')).toContain('Whomi test startup failed: DB_VERSION_UNSUPPORTED ' + logs)
     await copyFile(join(logs, 'whomi.jsonl'), info.outputPath('startup.jsonl'))
     const rows = await activeJournal(logs)
     const startup = rows.find(row => row.event === 'app.start_failed')
     expect(startup).toMatchObject({ failureId: expect.any(String), err: { origin: 'whomi', decisionCode: 'DB_VERSION_UNSUPPORTED',
-      detail: `Database schema version ${schemaVersion + 1} is newer than supported version ${schemaVersion}` } })
+      databaseVersionDirection: version < schemaVersion ? 'older' : 'newer',
+      detail: `Database schema version ${version} is ${reason} ${schemaVersion}` } })
     expect(rows.find(row => row.event === 'db.migration.failed')).toMatchObject({ failureId: startup.failureId,
-      data: { fromVersion: schemaVersion + 1, toVersion: schemaVersion } })
+      data: { fromVersion: version, toVersion: schemaVersion } })
   } finally {
-    if (dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('whomi-runtime-newer-database-')) {
+    if (dirname(profile) === await realpath(tmpdir()) && basename(profile).startsWith('whomi-runtime-unsupported-database-')) {
       await rm(profile, { recursive: true, force: true })
     }
   }

@@ -83,25 +83,22 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
           response.end(JSON.stringify({ error: { message: 'Synthetic UI retry fixture', type: 'server_error' } })); return
         }
         if (prompt.read) return completeModel(response, { read: prompt.read })
-        const result = safetyExample ? safetyReport() : suggestionReport()
+        if (safetyExample) return completeModel(response, { text: safetyReport() })
+        const sections = {}
         if (replyExamples) {
-          result.aboutYou[0].content[0].text = '你在谈话开始时提出建议'
-          result.relationship[0].content = [{ text: 'ta 希望先把话讲完', citationId: 'listening' }]
-          result.citations.push({ id: 'listening', messageIds: ['2'] })
+          sections.personal = '[你在谈话开始时提出建议](cite:1)。'
+          sections.relationship = '[ta 希望先把话讲完](cite:2)。'
         }
         if (distinctOverviewJudgments && prompt.messages.some(message => message.id === '4')) {
-          Object.assign(result.judgments.find(item => item.dimension === 'JP'), { direction: 'J', confidence: 'mild',
-            content: [{ text: '你' }, { text: '提前商定了见面的时间', citationId: 'meeting-time' }, { text: '。' }] })
-          result.citations.push({ id: 'meeting-time', messageIds: ['4'] })
+          sections.dimensions = { JP: 'J / mild' }
+          sections.observations = { JP: '你[提前商定了见面的时间](cite:4)。' }
         }
         if (longReport) {
-          result.aboutYou[0].content[0].text = '三个办法'
-          result.aboutYou.push(...Array.from({ length: 10 }, (_, index) => ({ content: [{ text: `合成阅读段落 ${index + 1}：` },
-            { text: '你主动提了建议，ta 后来也主动询问主意', citationId: 'suggestion-shift' },
-            { text: '。这些片段显示不同时间对建议的需要有所变化；仅凭本次聊天，不能把这种表达理解为固定的性格。' }] })))
-          result.citations[0].messageIds = ['1', '3']
+          const paragraphs = Array.from({ length: 10 }, (_, index) =>
+            `合成阅读段落 ${index + 1}：[你主动提了建议，ta 后来也主动询问主意](cite:1,3)。这些片段显示不同时间对建议的需要有所变化；仅凭本次聊天，不能把这种表达理解为固定的性格。`)
+          sections.personal = ['[三个办法](cite:1,3)', ...paragraphs].join('\n\n')
         }
-        completeModel(response, { text: JSON.stringify(result) })
+        completeModel(response, { text: suggestionReport(sections) })
       } catch (error) { fixtureErrors.push(String(error)); response.end() }
     })
   })
@@ -207,7 +204,8 @@ test('风险事实先于人格预测，在宽窗和窄窗均可阅读并打开�
       return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'safety-first-report' })
     }, syntheticInsightScope)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 30_000 })
-      .toMatchObject({ state: 'completed', report: { safetyNotice: safetyReport().safetyNotice } })
+      .toMatchObject({ state: 'completed', reportSummary: { format: 'conversation-insights-markdown-v1' } })
+    expect(await page.evaluate(id => window.whomi.ai.getReport(id), task.id)).toMatchObject({ riskNotice: '这段聊天中，你提到过自伤想法。' })
     await btn('对话洞察').click()
     await btn(`${title} · 会话洞察 #${task.id}`).click()
     const risk = page.getByRole('note', { name: '风险提示' })
@@ -1023,7 +1021,7 @@ for (const resizeDuringReading of [false, true]) test(resizeDuringReading
       ipcMain.handle(channel, async (event, value) => {
         const result = await original(event, value)
         if (value.method !== 'listAnalyses' || value.args[0] !== undefined || !result.ok) return result
-        const saved = result.value.find(task => task.state === 'completed' && task.report)
+        const saved = result.value.find(task => task.state === 'completed' && task.reportSummary)
         if (!saved) return result
         // 只扩充渲染用的列表快照，打开的目标仍是实际保存的报告。
         const filler = Array.from({ length: 24 }, (_, index) => ({ ...saved, id: String(100 + index), title: '合成列表报告 ' + (index + 1) }))
@@ -1096,8 +1094,8 @@ test('real Electron keeps same-name reports independent and rebuilds overview af
     await expect(btn(`会话洞察 #${removed}`)).toBeVisible()
     await expect(observations().getByText('???J', { exact: true })).toBeVisible()
     const report = await page.evaluate(id => window.whomi.ai.getReport(id), removed)
-    expect(report.judgments.find(item => item.dimension === 'JP')).toMatchObject({
-      direction: 'J', supportingSources: [{ messageId: '4', revision: expect.any(String) }],
+    expect(report.dimensions.JP).toMatchObject({
+      direction: 'J', confidence: 'mild', sources: [{ messageId: '4', revision: expect.any(String) }],
     })
     const requestsAfterGeneration = h.requests.length
     const renamed = '合成报告 · 两份同名报告'

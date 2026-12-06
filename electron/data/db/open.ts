@@ -12,11 +12,11 @@ export function openStore(path: string, onUpgrade?: (fromVersion: number, toVers
     const { version } = writer.prepare('SELECT sqlite_version() AS version').get() as {version:string}
     const [major,minor,patch] = version.split('.').map(Number)
     if (major*1000000+minor*1000+patch < 3051003) throw new Error('请升级数据库运行环境。')
-    // Opening a database from a newer schema must leave its journal mode intact.
-    if (currentVersion <= schemaVersion) {
+    // 拒绝不受支持的资料库时保留原日志模式。
+    if (currentVersion === 0 || currentVersion === schemaVersion) {
       writer.pragma('journal_mode = WAL'); writer.pragma('foreign_keys = ON'); writer.pragma('synchronous = FULL'); writer.pragma('busy_timeout = 5000')
     }
-    if (currentVersion < schemaVersion) onUpgrade?.(currentVersion, schemaVersion)
+    if (currentVersion === 0) onUpgrade?.(currentVersion, schemaVersion)
     migrateStore({writer}, log)
     reader = new Database(path, {readonly:true, fileMustExist:true})
     reader.defaultSafeIntegers(true); reader.pragma('foreign_keys = ON'); reader.pragma('busy_timeout = 5000')

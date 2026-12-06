@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
 import { meetingChat, parseReadResult } from './fixtures/pi-insight-model.mjs'
 import { createLogExporter } from '../../electron/main/logging/exporter.ts'
+import { extractInsightVisibleDocument, insightBlockCitationIds, parseStoredInsightMarkdown, sectionBlocks } from '../../src/shared/insight-markdown.ts'
 import { jsonlRecords } from './fixtures/journal.mjs'
 
 const selected = process.env.WHOMI_REAL_INSIGHT_COUNT
@@ -93,7 +94,7 @@ async function snapshotEvidence(directory, target, taskId) {
         turns.push({ kind: 'assistant', at: entry.timestamp, api: message.api, model: message.model,
           stopReason: message.stopReason, httpStatus: reason.match(/^([45]\d\d)\b/)?.[1], feedback, calls })
         const text = message.content.filter(b => b.type === 'text').map(b => b.text).join('')
-        if (['stop', 'length'].includes(message.stopReason) && text.includes('"aboutYou"') && text.includes('"relationship"')) drafts.push(text)
+        if (['stop', 'length'].includes(message.stopReason) && text.includes('## 关于你') && text.includes('## 你们的相处')) drafts.push(text)
       }
       if (message.role === 'toolResult' && message.toolName === 'read_messages') {
         const text = message.content.filter(b => b.type === 'text').map(b => b.text).join('')
@@ -246,33 +247,40 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
     await expect(page.getByRole('heading', { name: '你们的相处' })).toBeVisible()
     await shot('02-report')
     const article = page.getByRole('article')
-    expect(report.judgments.map(judgment => judgment.dimension).sort()).toEqual(['EI', 'JP', 'SN', 'TF'])
-    await expect(article).not.toContainText(/不同的线索见|这项观察可以对照|第 1 条引用消息/)
+    expect(report.format).toBe('conversation-insights-markdown-v1')
+    expect(Object.keys(report.dimensions).sort()).toEqual(['EI', 'JP', 'SN', 'TF'])
+    await expect(article).not.toContainText(/不同的线索\s*见|这项观察可以对照|第\s*\d+\s*条引用消息/)
     const links = []
-    for (const judgment of report.judgments) {
-      const letters = judgment.direction ?? judgment.dimension.split('').join(' / ')
-      const heading = article.getByRole('heading', { level: 4, name: new RegExp('^' + letters + ' ') })
+    const document = extractInsightVisibleDocument(report, (citationId, text) => links.push({ citationId, text }))
+    const sections = sectionBlocks(parseStoredInsightMarkdown(report.markdown))
+    for (const [axis, dimension] of Object.entries(document.dimensions)) {
+      const heading = article.getByRole('heading', { level: 4, name: dimension.heading, exact: true })
       await expect(heading).toBeVisible()
-      const phrases = judgment.content.filter(part => part.citationId)
-      const controls = heading.locator('..').locator('.insight-citation')
-      await expect(controls).toHaveCount(phrases.length)
-      links.push(...phrases.map((part, i) => ({ ...part, control: controls.nth(i) })))
+      const count = await heading.evaluate(element => {
+        let total = 0
+        for (let next = element.nextElementSibling; next && !next.matches('h2,h3,h4'); next = next.nextElementSibling) {
+          total += next.querySelectorAll('.insight-citation').length
+        }
+        return total
+      })
+      expect(count).toBe(insightBlockCitationIds(sections.dimensions[axis]).length)
     }
     await article.getByRole('heading', { level: 3 }).first().scrollIntoViewIfNeeded()
     await shot('03-mbti')
-    const sectionControls = article.locator('.insight-chapter > p .insight-citation, .insight-personal-observations > p .insight-citation')
-    const sectionPhrases = report.aboutYou.concat(report.relationship).flatMap(p => p.content.filter(part => part.citationId))
-    links.push(...sectionPhrases.map((part, i) => ({ ...part, control: sectionControls.nth(i) })))
-    const inspected = new Set()
+    const controls = article.locator('.insight-markdown-body .insight-citation')
+    await expect(controls).toHaveCount(links.length)
+    expect(links.map(link => link.citationId)).toEqual(report.citations.map(citation => citation.id))
     const highlights = []
     for (const [index, link] of links.entries()) {
-      expect(link).not.toHaveProperty('quoteMessageId')
-      if (inspected.has(link.citationId)) continue
-      inspected.add(link.citationId)
-      const citation = report.citations.find(c => c.id === link.citationId)
-      await expect(link.control).toHaveAccessibleName(link.text)
-      await link.control.click()
-      await expect(page.getByRole('dialog')).toContainText('引用：' + link.text)
+      const citation = report.citations[index]
+      expect(citation.id).toBe('c' + (index + 1))
+      expect(citation).not.toHaveProperty('quoteMessageId')
+      const control = controls.nth(index)
+      await expect(control).toHaveAccessibleName(link.text)
+      await control.click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog).toContainText('引用：' + link.text)
+      await expect(dialog.getByRole('button', { name: /^(上一段|下一段)$/ })).toHaveCount(0)
       const region = page.getByRole('region', { name: '引用聊天记录' })
       const ids = citation.sources.map(source => source.messageId)
       const earliest = Math.min(...ids.map(Number))
@@ -293,8 +301,9 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
       await shot('source-' + index)
       highlights.push({ citationId: citation.id, text: link.text, ids })
       await button('关闭原文').click()
+      await expect(control).toBeFocused()
     }
-    expect(inspected.size).toBe(report.citations.length)
+    expect(highlights).toHaveLength(report.citations.length)
     await save('citation-windows', highlights)
   } catch (error) {
     if (page && !page.isClosed()) await shot('failure').catch(() => {})

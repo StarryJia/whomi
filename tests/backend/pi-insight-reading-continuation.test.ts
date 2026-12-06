@@ -6,7 +6,7 @@ import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import type { InsightRuntimeCallbacks } from '../../electron/agent/protocol'
 import type { InsightReadSpan } from '../../src/shared/insight-reader'
 import type { LogEvent } from '../../src/shared/log-emitter'
-import { sampleJudgments } from '../desktop/fixtures/pi-insight-model.mjs'
+import { modelInsightMarkdown } from './insight-report-fixture'
 
 const sources = Array.from({ length: 4 }, (_, index) => ({ id: String(11 + index), revision: 'a'.repeat(64),
   text: '周三一起约。', senderName: '本人', isSelf: true, sentAtMs: index, replyToMessageId: null }))
@@ -17,9 +17,7 @@ const options = { snapshot, conversationId: '2', thinkingLevel: undefined, metho
   model: { id: 'm', model: 'local', label: '本机模拟', baseUrl: 'http://localhost', enabled: true, hasCredential: false,
     version: 1, contextWindow: 16000, maxTokens: 800 },
   read: async (ids: readonly string[]) => sources.filter(source => ids.includes(source.id)) }
-const section = [{ content: [{ text: '一起约', citationId: 'c' }] }]
-const draft = { aboutYou: section, relationship: section, citations: [{ id: 'c', messageIds: ['11'] }],
-  limitations: [], judgments: sampleJudgments() }
+const draft = modelInsightMarkdown({ personal: '[一起约](cite:11)。', relationship: '[商量日期](cite:11)。' })
 const cursorFrom = (prompt: string) => /"resumeCursor":"([^"]+)"/.exec(prompt)![1]
 
 async function infer(io: InsightRuntimeCallbacks, requestId: string, spans: InsightReadSpan[], checkpoint = requestId) {
@@ -47,7 +45,7 @@ test.each([0, 1])('已送阅 %i 条时，多次提前结束仍按新增进度继
       await infer(io, 'read-' + turns, page.spans)
       // 一轮中已有进展，最后一次回复本身可以不带新范围。
       await infer(io, 'stop-' + turns, [])
-      return { text: index === sources.length - 1 ? JSON.stringify(draft) : '继续阅读下一页。',
+      return { text: index === sources.length - 1 ? draft : '继续阅读下一页。',
         checkpoint: 'stop-' + turns, usage: {} }
     } })
   expect(turns).toBe(4 - initial)
@@ -55,9 +53,9 @@ test.each([0, 1])('已送阅 %i 条时，多次提前结束仍按新增进度继
     action: 'advance', coveredBefore: 1 + initial, coveredAfter: 2 + initial, partialAdvanced: false,
     correctedBefore: true, correctedAfter: false, reviewing: false, stalledCount: 0 }))
   expect(events.filter(row => row.data?.site === 'reportValidation').map(row => row.data?.action)).toEqual(Array(turns - 1).fill('correct'))
-  expect(report.aboutYou).toEqual(section)
+  expect(report.markdown).toContain('[一起约](whomi-cite:c1)')
   expect(saved).toMatchObject({ taskId: '7', coverage: { coveredMessageIds: ['11', '12', '13', '14'], partial: {} },
-    requests: (initial ? 5 : 0) + turns * 2, input: (initial ? 100 : 0) + turns * 40, report: { aboutYou: section } })
+    requests: (initial ? 5 : 0) + turns * 2, input: (initial ? 100 : 0) + turns * 40, report })
 })
 
 test('长消息完整条数不变但分片持续送阅时，仍可多次补读至成稿', async () => {
@@ -72,13 +70,13 @@ test('长消息完整条数不变但分片持续送阅时，仍可多次补读�
       expect(page.page.status).toBe('ok')
       await infer(io, 'fragment-' + turns, page.spans)
       progress.push(saved!.coverage.coveredMessageIds.length)
-      return { text: saved!.coverage.coveredMessageIds.length ? JSON.stringify(draft) : '继续读取剩余原文。',
+      return { text: saved!.coverage.coveredMessageIds.length ? draft : '继续读取剩余原文。',
         checkpoint: 'fragment-' + turns, usage: {} }
     } })
   expect(turns).toBeGreaterThan(3)
   expect(progress.slice(0, 3)).toEqual([0, 0, 0])
   expect(saved!.coverage).toEqual({ coveredMessageIds: ['11'], partial: {} })
-  expect(report.aboutYou).toEqual(section)
+  expect(report.markdown).toContain('[一起约](whomi-cite:c1)')
 })
 
 test.each(['repeat', 'compaction'])('补读只有 %s 而没有新增送阅范围时停止并保留断点', async kind => {

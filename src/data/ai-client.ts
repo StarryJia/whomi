@@ -29,7 +29,7 @@ export function createAiClient(transport: { invoke(method: keyof AiMethods, args
     pendingAnalysisControls.set(taskId, { method, signature, request })
     return request
   }
-  const names = ['listModels', 'saveModel', 'testModel', 'listSkills', 'previewInsightScope', 'prepareAnalysis', 'discardAnalysisPreparation', 'confirmAnalysis', 'getAnalysis', 'listAnalyses', 'arrangeAnalysis', 'renameAnalysis', 'deleteAnalysis', 'stopAnalysis', 'continueAnalysis', 'getReport', 'readInsightCitation', 'openThread', 'listThreads', 'createThread', 'getThread', 'arrangeThread', 'deleteThread', 'sendTurn', 'retryTurn', 'stopTurn'] as const
+  const names = ['listModels', 'saveModel', 'testModel', 'listSkills', 'previewInsightScope', 'prepareAnalysis', 'discardAnalysisPreparation', 'confirmAnalysis', 'getAnalysis', 'listAnalyses', 'arrangeAnalysis', 'renameAnalysis', 'deleteAnalysis', 'stopAnalysis', 'continueAnalysis', 'getReport', 'exportReport', 'readInsightCitation', 'openThread', 'listThreads', 'createThread', 'getThread', 'arrangeThread', 'deleteThread', 'sendTurn', 'retryTurn', 'stopTurn'] as const
   const methods = Object.fromEntries(names.map(name => [name, (...args: unknown[]) => call(name, ...args)])) as AiMethods
   return Object.freeze({ ...methods, onEvent(listener) { let active = true; const off = transport.onEvent(event => { if (!active) return; try { validateAiEvent(event) } catch { return }; listener(event) }); return () => { active = false; off() } } })
 }

@@ -32,7 +32,7 @@ export type AgentRunInput = { thinkingLevel?: ThinkingLevel;
   taskId?: string
   reqNo?: number
   purpose?: 'insight'
-  insightSession?: { mode?: 'segment' | 'synthesis' | 'legacy-synthesis'; modelSessionKey?: string; processing: ProcessingSettings; headers?: Record<string, string>; fixedPromptLength?: number }
+  insightSession?: { mode?: 'segment' | 'synthesis'; modelSessionKey?: string; processing: ProcessingSettings; headers?: Record<string, string>; fixedPromptLength?: number }
   key: string
   checkpoint?: string | null
   model: AiModel

@@ -8,7 +8,6 @@ import { attachFailure, captureFailure, createProcessEmitter } from '../../src/s
 import type { LogInputRecord } from '../../src/shared/logging-contract'
 import { agentFailure, fromAgentFailure } from '../../electron/agent/failure-envelope'
 import { InsightValidationError, logInsightFailure, presentJournalFailure } from '../../electron/main/insight-diagnostics'
-import { parseReport } from '../../electron/main/insight-generation'
 
 describe('presentFailure', () => {
   it.each([
@@ -243,23 +242,16 @@ describe('About diagnostics from journal records', () => {
   const row = { sub: 'insight', err: { origin: 'whomi', code: 'INVALID_EVIDENCE' }, data: { ...facts, segmentNo: 2 } } as const
 
   it.each([
-    { site: 'report', rule: 'inlineJudgmentRequired', citation: { id: 'c', messageIds: ['1'] }, issue: '有一项人格分析未按场景分段。' },
-    { site: 'modelOutput', rule: 'flatCitationRequired', citation: { id: 'c', fragments: [{ messageIds: ['1'] }] }, issue: '有一处引用的消息清单格式有误。' },
-  ])('生成失败和日志对 $rule 展示相同的修正结果', ({ site, rule, citation, issue }) => {
-    const section = [{ content: [{ text: '商量见面时间', citationId: 'c' }] }]
-    const text = JSON.stringify({ aboutYou: section, relationship: section, citations: [citation], judgments: [{ dimension: 'JP', direction: null, text: '待核实' }] })
-    const ref = { messageId: '1', revision: 'a'.repeat(64) }, ids = new Set(['1'])
-    try {
-      parseReport({ text, usage: {}, checkpoint: 'done' }, '1', new Map([['1', ref]]), ids, ids, null)
-      expect.fail('格式错误的成稿通过了校验')
-    } catch (failure) {
-      if (!(failure instanceof InsightValidationError)) throw failure
-      expect(failure.validation).toMatchObject({ site, rule })
-      for (const corrected of [false, true]) {
-        const message = '洞察结果' + issue + (corrected ? '修正一次后仍未通过。' : '')
-        expect(failure.atAttempt(corrected).businessDetail).toBe(message)
-        expect(presentJournalFailure({ sub: 'insight', err: { origin: 'whomi', code: failure.code }, data: failure.facts })).toBe(message)
-      }
+    { rule: 'metadataHeader', issue: '缺少完整的四维元数据头。' },
+    { rule: 'citationSyntax', issue: '有一处场景引用格式有误。' },
+  ])('生成失败和日志对 $rule 展示相同的修正结果', ({ rule, issue }) => {
+    const failure = new InsightValidationError('INVALID_INSIGHT_OUTPUT', '请修正报告。', {
+      site: 'report', rule, fieldPath: 'markdown', expected: 1, observed: 0,
+    })
+    for (const corrected of [false, true]) {
+      const message = '洞察结果' + issue + (corrected ? '修正一次后仍未通过。' : '')
+      expect(failure.atAttempt(corrected).businessDetail).toBe(message)
+      expect(presentJournalFailure({ sub: 'insight', err: { origin: 'whomi', code: failure.code }, data: failure.facts })).toBe(message)
     }
   })
 

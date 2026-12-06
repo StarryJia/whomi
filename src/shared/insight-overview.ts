@@ -25,7 +25,6 @@ export function currentOverviewContributions(tasks: readonly AnalysisTask[]): Ov
     const previous = unique.get(task.id)
     if (!previous || task.eventSequence >= previous.eventSequence) unique.set(task.id, task)
   }
-  const valid = [...unique.values()].filter(task => task.valid && task.state === 'completed' && task.report)
   const relations = new Map<string, OverviewContribution & {
     directions: Record<keyof InsightDimensions, Set<string>>
   }>()
@@ -40,12 +39,13 @@ export function currentOverviewContributions(tasks: readonly AnalysisTask[]): Ov
     if (!entry.sourceTaskIds.includes(taskId)) entry.sourceTaskIds.push(taskId)
     return entry
   }
-  for (const task of valid) {
-    for (const judgment of task.report?.judgments ?? []) {
-      if (!judgment.supportingSources.length && (judgment.direction !== null || !judgment.counterexampleSources.length)) continue
+  for (const task of unique.values()) {
+    if (!task.valid || task.state !== 'completed' || !task.reportSummary) continue
+    for (const judgment of Object.values(task.reportSummary.dimensions)) {
+      if (!judgment.sources.length) continue
       const entry = relation(task.conversationId, task.id), axis = judgment.dimension
       if (judgment.direction !== null) entry.directions[axis].add(judgment.direction)
-      for (const source of [...judgment.supportingSources, ...judgment.counterexampleSources]) {
+      for (const source of judgment.sources) {
         if (!entry.evidence[axis].some(existing => existing.messageId === source.messageId && existing.revision === source.revision)) {
           entry.evidence[axis].push({ ...source, conversationId: task.conversationId })
         }

@@ -1,18 +1,18 @@
 import { expect, test } from 'vitest'
 import type { AnalysisTask } from './ai-contract'
-import type { InsightJudgment } from './conversation-insights'
+import { INSIGHT_REPORT_FORMAT, type InsightDimensionJudgment } from './conversation-insights'
+import { fixtureInsightReport } from '../../tests/backend/insight-report-fixture'
 import { currentOverviewContributions } from './insight-overview'
 
 // 以下报告与来源均为虚构样本。
 const ref = (id: string) => ({ messageId: id, revision: `revision-${id}` })
-const judgment = (direction: 'J' | 'P' | null, ids = ['1']): InsightJudgment => ({
-  dimension: 'JP', direction, text: '这段合作中的安排方式', supportingSources: ids.map(ref),
-  counterexampleSources: [], alternativeExplanations: [], limitations: ['仅限本次合作'],
+const judgment = (direction: 'J' | 'P' | null, ids = ['1']): InsightDimensionJudgment<'JP'> => ({
+  dimension: 'JP', direction, confidence: direction === null ? 'insufficient' : 'mild', sources: ids.map(ref),
 })
-const task = (id: string, judgments: InsightJudgment[], overrides: Partial<AnalysisTask> = {}): AnalysisTask => ({
+const task = (id: string, judgments: InsightDimensionJudgment<'JP'>[], overrides: Partial<AnalysisTask> = {}): AnalysisTask => ({
   id, conversationId: '1', modelId: 'm', state: 'completed', valid: true, eventSequence: 3,
   analyzedMessages: 3, totalMessages: 3, skippedMessages: 0, usage: {},
-  report: { format: 'conversation-insights-v1', aboutYou: [], relationship: [], citations: [], limitations: [], judgments },
+  reportSummary: { format: INSIGHT_REPORT_FORMAT, dimensions: { ...fixtureInsightReport().dimensions, JP: judgments[0] ?? judgment(null, []) } },
   ...overrides,
 })
 
@@ -43,7 +43,7 @@ test('失败、无效、未保存报告不贡献，重复完成按报告编号�
   const saved = task('23', [judgment('J')])
   const [relation] = currentOverviewContributions([
     saved, saved, task('24', [judgment('P')], { state: 'failed' }),
-    task('25', [judgment('P')], { valid: false }), task('26', [], { report: undefined }),
+    task('25', [judgment('P')], { valid: false }), task('26', [], { reportSummary: undefined }),
   ])
   expect(relation.sourceTaskIds).toEqual(['23'])
   expect(relation.dimensions.JP).toBe('J')
@@ -65,7 +65,7 @@ test('改名不改变判断，线索不足的报告保留已有倾向', () => {
 
 test('只含反例的报告保留依据，所有报告均无线索时方向为空', () => {
   const initial = task('23', [judgment('J')])
-  const exception = task('24', [{ ...judgment(null, []), counterexampleSources: [ref('2')] }])
+  const exception = task('24', [judgment(null, ['2'])])
   const unsupported = task('25', [judgment(null, [])])
   const [combined] = currentOverviewContributions([initial, exception, unsupported])
   expect(combined.dimensions.JP).toBe('J')

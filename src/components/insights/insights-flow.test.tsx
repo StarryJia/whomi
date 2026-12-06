@@ -3,26 +3,22 @@ import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import App from '../../App'
 import type { AiEvent, AnalysisTask } from '../../shared/ai-contract'
-import { judgmentCitation, type InsightJudgment, type InsightReport } from '../../shared/conversation-insights'
+import { fixtureInsightReport } from '../../../tests/backend/insight-report-fixture'
 import type { DesktopApi } from '../../shared/desktop-api'
 import { ConversationWorkspace } from '../conversation-ai/workspace'
 import type { ConversationAiAdapter } from '../conversation-ai/types'
 import { ConversationReader } from '../conversations'
-import { InsightArticle } from './insight-article'
 import { InsightResumeModel } from './insight-resume-model'
 import { InsightsLibrary } from './insights-library'
 import { ExceptionNoticeProvider } from '../ui/exception-notices'
 
-const report = {
-  format: 'conversation-insights-v1' as const,
-  aboutYou: [{ content: [{ text: '那次改期', citationId: 'citation-1' }] }],
-  relationship: [{ content: [{ text: '你和 ta 一起核对了时间。' }] }],
-  citations: [{ id: 'citation-1', conversationId: '1', sources: [{ messageId: '10', revision: 'source-10' }] }],
-  limitations: [],
-}
+const report = fixtureInsightReport({
+  personal: '你提议[那次改期](cite:10)。', relationship: '你和 ta 一起核对了时间。',
+}, [{ messageId: '10', revision: 'a'.repeat(64) }])
+const reportSummary = { format: report.format, dimensions: report.dimensions }
 const completed: AnalysisTask = {
   id: '24', conversationId: '1', conversationTitle: '小林', modelId: 'm', state: 'completed',
-  analyzedMessages: 12, totalMessages: 12, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3, report,
+  analyzedMessages: 12, totalMessages: 12, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3, reportSummary,
   scope: { kind: 'dates', startDate: '2026-10-01', endDate: '2026-10-31', timezone: 'Asia/Shanghai' },
   sourceStartTimeMs: Date.UTC(2026, 9, 3), sourceEndTimeMs: Date.UTC(2026, 9, 3),
 }
@@ -34,7 +30,7 @@ it('从任务行任意内容打开指定任务，详情和任务控制按钮单�
   let finishPause!: () => void
   const onStop = vi.fn(() => new Promise<void>(resolve => { finishPause = resolve }))
   const onContinue = vi.fn(async () => {})
-  const { report: _report, ...base } = completed
+  const { reportSummary: _summary, ...base } = completed
   const running: AnalysisTask = { ...base, state: 'running', analyzedMessages: 6, elapsedMs: 2500, modelId: '示例模型' }
   render(<InsightsLibrary tasks={[running, { ...running, id: '25', state: 'stopped' }, { ...running, id: '26', state: 'failed' },
     { ...running, id: '27', state: 'queued' }]}
@@ -81,7 +77,7 @@ it('排队期间运行时间冻结，开始生成才递增，失败后保留覆�
   vi.useFakeTimers()
   const startInterval = vi.spyOn(globalThis, 'setInterval')
   try {
-    const running: AnalysisTask = { ...completed, report: undefined, state: 'running',
+    const running: AnalysisTask = { ...completed, reportSummary: undefined, state: 'running',
       analyzedMessages: 6, elapsedMs: 3000, elapsedSampledAtMs: Date.now() }
     const library = (task: AnalysisTask) => <InsightsLibrary tasks={[task]} conversations={[]} loading={false} error=""
       retry={() => {}} onSelect={() => {}} onReturn={() => {}} onTask={() => {}} onConversations={() => {}} onRenameBusy={() => {}} />
@@ -107,190 +103,6 @@ it('排队期间运行时间冻结，开始生成才递增，失败后保留覆�
   }
 })
 
-it('旧报告的全局限制不显示，展开补充说明可阅读各维度的适用范围', async () => {
-  const judgment: InsightJudgment = { dimension: 'JP', direction: null, text: '你和 ta 商量改期。',
-    supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: ['仅凭这次改期无法判断你平时是否喜欢提前安排。'] }
-  render(<InsightArticle report={{ ...report, limitations: ['这份材料只涵盖十月。'], judgments: [judgment] }} />)
-  expect(screen.queryByRole('complementary', { name: '分析依据限制' })).toBeNull()
-  expect(screen.queryByText('这份材料只涵盖十月。')).toBeNull()
-  const dimension = screen.getByRole('heading', { level: 4, name: 'J / P · 暂难判断' }).parentElement!
-  const limitation = within(dimension).getByText(judgment.limitations[0])
-  expect(limitation).not.toBeVisible()
-  await userEvent.click(within(dimension).getByText('补充说明'))
-  expect(limitation).toBeVisible()
-})
-
-it('独立风险提示只展示事实，主题标题跟随章节层级，四维摘要区分三档把握度', () => {
-  const details = { text: '你提议见面。', supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }
-  const saved: InsightReport = { ...report, safetyNotice: '最近的聊天中，你提到 ta 动手打了你。',
-    aboutYou: [{ heading: '主动联络', content: [{ text: '你连续两周提议见面。' }] }],
-    relationship: [{ heading: '开始商量时间', content: [{ text: '你们约定每周碰面。' }] }],
-    judgments: [
-      { ...details, dimension: 'EI', direction: 'E', confidence: 'clear' },
-      { ...details, dimension: 'SN', direction: null, confidence: 'insufficient' },
-      { ...details, dimension: 'TF', direction: 'F', confidence: 'clear' },
-      { ...details, dimension: 'TF', direction: 'F', confidence: 'mild' },
-      { ...details, dimension: 'JP', direction: 'J', confidence: 'clear' },
-      { ...details, dimension: 'JP', direction: 'J' },
-    ] }
-  const { rerender } = render(<InsightArticle report={saved} />)
-  const note = screen.getByRole('note', { name: '风险提示' })
-  expect(note).toBe(screen.getByRole('article').firstElementChild)
-  expect(note.textContent).toBe(saved.safetyNotice)
-  expect(note.querySelector('button, a, [role="button"]')).toBeNull()
-  const region = within(screen.getByRole('region', { name: 'MBTI 人格倾向' }))
-  expect(region.getByTitle('迈尔斯–布里格斯性格类型指标').parentElement).toHaveTextContent('在这段关系里的 MBTI 倾向')
-  const letters = region.getByLabelText(/在这段关系里的 MBTI 倾向.*明显外向.*线索不足.*温和情感.*偏向判断/)
-  expect(letters).toHaveTextContent('E?FJ')
-  expect(letters.children[0]).not.toHaveAttribute('class')
-  expect(letters.children[1]).toHaveClass('insight-prediction-unknown')
-  expect(letters.children[2]).toHaveClass('insight-prediction-mild')
-  expect(letters.children[3]).not.toHaveAttribute('class')
-  const meanings = ['E · 明显外向', 'F · 温和情感', 'J · 偏向判断']
-  const summary = region.getByText(meanings[0]).parentElement!
-  expect([...summary.children].map(item => item.textContent)).toEqual(meanings)
-  expect(summary.textContent).toBe(meanings.join(' '))
-  for (const label of meanings) expect(region.getByText(label)).toBeVisible()
-  for (const name of ['E · 外向 明确倾向', 'S / N · 线索不足', 'F · 情感 温和倾向', 'J · 偏向判断']) {
-    expect(screen.getByRole('heading', { level: 4, name })).toBeVisible()
-  }
-  expect(screen.queryByText('补充说明')).toBeNull()
-  expect(screen.getByRole('heading', { level: 4, name: '主动联络' }).nextElementSibling).toHaveTextContent('你连续两周提议见面。')
-  expect(screen.getByRole('heading', { level: 3, name: '开始商量时间' }).nextElementSibling).toHaveTextContent('你们约定每周碰面。')
-  rerender(<InsightArticle report={{ ...saved, judgments: [] }} />)
-  expect(screen.getByRole('heading', { level: 3, name: '主动联络' })).toBeVisible()
-})
-
-it('旧报告只有全局限制时显示正文空状态', () => {
-  render(<InsightArticle report={{ ...report, aboutYou: [], relationship: [], limitations: ['只有一次改期，暂时不能判断相处习惯。'] }} />)
-  expect(screen.queryByText('只有一次改期，暂时不能判断相处习惯。')).toBeNull()
-  expect(screen.getByText('这份报告没有分析正文。')).toBeVisible()
-  expect(screen.queryAllByRole('heading')).toHaveLength(0)
-})
-
-it('先读本次四维预测，再从判断正文里的原话打开对应依据或反例', async () => {
-  const user = userEvent.setup()
-  const unknown: InsightJudgment = { dimension: 'EI', direction: null, text: '这段对话只谈了见面时间。',
-    supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }
-  const observed: InsightJudgment = { dimension: 'JP', direction: 'J', text: '你先说「我来订票」，还提议「先看早场」，又问「在哪一站集合」。',
-    supportingSources: [{ messageId: '20', revision: 'r20', excerpts: ['我来订票', '先看早场'] }, { messageId: '21', revision: 'r21', excerpts: ['在哪一站集合'] }],
-    counterexampleSources: [{ messageId: '28', revision: 'r28', excerpts: ['到时再定'] }],
-    alternativeExplanations: ['你这次负责订票。'], limitations: ['只涉及这次见面。你也说过「到时再定」。'] }
-  const saved: InsightReport = { ...report, judgments: [observed, unknown] }
-  const readInsightCitation = vi.fn(async () => ({ status: 'expired' }))
-  const api = { ai: { listAnalyses: async () => [{ ...completed, report: saved }], getReport: async () => saved, readInsightCitation, onEvent: () => () => {} } } as unknown as DesktopApi
-  render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
-  await user.click(await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ }))
-  const region = screen.getByRole('region', { name: 'MBTI 人格倾向' })
-  const article = within(screen.getByRole('article'))
-  expect(region).toHaveTextContent('???J')
-  expect(region).toHaveTextContent('J · 偏向判断')
-  expect(region).not.toHaveTextContent('暂难判断')
-  expect(region.compareDocumentPosition(article.getByRole('heading', { name: '关于你' }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(article.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['关于你', '你们的相处'])
-  expect(article.getAllByRole('heading', { level: 3 }).map(h => h.textContent)).toEqual(['MBTI 人格倾向', '个人观察'])
-  expect(article.getAllByRole('heading', { level: 4 }).map(h => h.textContent)).toEqual(['E / I · 暂难判断', 'J · 偏向判断'])
-  expect(article.getByText('你这次负责订票。', { exact: false })).not.toBeVisible()
-  await user.click(article.getByText('补充说明'))
-  expect(article.getByText('你这次负责订票。', { exact: false })).toBeVisible()
-  expect(article.getByText('只涉及这次见面。', { exact: false })).toBeVisible()
-  for (const [kind, sourceIndex, quote] of [
-    ['supporting', 1, '在哪一站集合'], ['counterexample', 0, '到时再定'], ['supporting', 0, '先看早场'], ['supporting', 0, '我来订票'],
-  ] as const) {
-    const button = await article.findByRole('button', { name: new RegExp(quote) })
-    expect(button.tagName).toBe('SPAN')
-    expect(button.textContent).toBe('「' + quote + '」')
-    expect(button.closest('p')).not.toBeNull()
-    await user.click(button)
-    expect(readInsightCitation).toHaveBeenLastCalledWith({ taskId: '24', citationId: 'mbti.0.' + kind + '.' + sourceIndex })
-    expect(screen.getByRole('dialog')).toHaveTextContent(quote)
-    await user.click(screen.getByRole('button', { name: '关闭原文' }))
-    expect(button).toHaveFocus()
-  }
-})
-
-it('旧报告同一维度的相反观察都可阅读，不合成单一倾向', () => {
-  const original: InsightJudgment = { dimension: 'TF', direction: 'T', text: '你先比较了时间成本。',
-    supportingSources: [{ messageId: '10', revision: 'source-10' }], counterexampleSources: [], alternativeExplanations: [], limitations: [] }
-  render(<InsightArticle report={{ ...report, judgments: [original, { ...original, direction: 'F', text: '你先问了对方是否愿意。' }] }} />)
-  const article = within(screen.getByRole('article'))
-  expect(article.getByRole('heading', { level: 4, name: 'T / F · 暂难判断' })).toBeVisible()
-  expect(article.getByText('T · 偏向思考。')).toBeVisible()
-  expect(article.getByText('F · 偏向情感。')).toBeVisible()
-  expect(article.getByRole('region', { name: 'MBTI 人格倾向' })).toHaveTextContent('????')
-})
-
-it('标记的风险事实与原文入口先于人格预测，未标记的首段保留在个人观察中', async () => {
-  const onOpenCitation = vi.fn()
-  const quote = '我有伤害自己的念头'
-  const saved: InsightReport = { ...report, safetyLead: true,
-    aboutYou: [{ content: [{ text: '你说「' }, { text: quote, citationId: 'citation-1', quoteMessageId: '10' },
-      { text: '」，明确表达了当时的自伤想法。' }] }],
-    judgments: [{ dimension: 'EI', direction: null, text: '现有情况无法判断。',
-      supportingSources: [], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] }
-  const { rerender } = render(<InsightArticle report={saved} conversationId="1" onOpenCitation={onOpenCitation} />)
-  const risk = screen.getByText(/明确表达了当时的自伤想法/)
-  const prediction = screen.getByRole('region', { name: 'MBTI 人格倾向' })
-  expect(risk.compareDocumentPosition(prediction)).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(screen.queryByRole('heading', { name: '个人观察' })).toBeNull()
-  const link = screen.getByRole('button', { name: quote })
-  await userEvent.click(link)
-  expect(onOpenCitation).toHaveBeenCalledWith(report.citations[0], link, quote, '10')
-
-  rerender(<InsightArticle report={{ ...saved, safetyLead: undefined }} conversationId="1" />)
-  expect(prediction.compareDocumentPosition(screen.getByText(/明确表达了当时的自伤想法/))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
-  expect(screen.getByRole('heading', { name: '个人观察' })).toBeVisible()
-})
-
-it('旧报告保留长短摘录的引语位置，缺少摘录的反例沿用编号入口', async () => {
-  const onOpenCitation = vi.fn()
-  const text = '一起约是话题。你先说「周三一起约」，对方又说「一起约」。'
-  const saved: InsightReport = { ...report, judgments: [{ dimension: 'EI', direction: null, text,
-    supportingSources: [{ messageId: '11', revision: 'a', excerpts: ['周三一起约'] }],
-    counterexampleSources: [{ messageId: '12', revision: 'b', excerpts: ['一起约'] }, { messageId: '13', revision: 'c', excerpts: [] }],
-    alternativeExplanations: [], limitations: [] }] }
-  render(<InsightArticle report={saved} conversationId="1" onOpenCitation={onOpenCitation} />)
-  const short = screen.getByRole('button', { name: '一起约' })
-  expect(short.previousSibling?.textContent).toBe('，对方又说')
-  expect(short.textContent).toBe('「一起约」')
-  const source = screen.getByRole('button', { name: '第 2 条引用消息' })
-  expect(source.closest('p')).toHaveTextContent('不同的线索见第 2 条引用消息。')
-  await userEvent.click(source)
-  expect(onOpenCitation).toHaveBeenLastCalledWith(judgmentCitation(saved, '1', 0, 'counterexample', 1), source, undefined)
-})
-
-it('正文逐字引文直接定位已核对的消息，未匹配到唯一原句时打开引用', async () => {
-  const onOpenCitation = vi.fn()
-  const reference = { ...report.citations[0], sources: [...report.citations[0].sources,
-    { messageId: '13', revision: 'r13' }, { messageId: '14', revision: 'r14' }] }
-  const saved = { ...report, citations: [reference], relationship: [{ content: [
-    { text: '你先提议“' },
-    { text: '周三见', citationId: reference.id, quoteMessageId: '14' },
-    { text: '”，接着说' },
-    { text: '我再查查', citationId: reference.id },
-  ] }] }
-  const { rerender } = render(<InsightArticle report={saved} citationsLoading conversationId="1" onOpenCitation={onOpenCitation} />)
-  const quote = screen.getByRole('button', { name: '周三见' })
-  expect(quote).toHaveAttribute('aria-disabled', 'true')
-  expect(quote).toHaveAttribute('tabindex', '-1')
-  quote.focus()
-  await userEvent.keyboard('{Enter}')
-  expect(quote.textContent).toBe('“周三见”')
-  expect(onOpenCitation).not.toHaveBeenCalled()
-  rerender(<InsightArticle report={saved} conversationId="1" onOpenCitation={onOpenCitation} />)
-  quote.focus()
-  await userEvent.keyboard('{Enter}')
-  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, quote, '周三见', '14')
-  const oldQuote = screen.getByRole('button', { name: '我再查查' })
-  oldQuote.focus()
-  await userEvent.keyboard(' ')
-  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, oldQuote)
-  const summary = screen.getByRole('button', { name: '那次改期' })
-  await userEvent.click(summary)
-  expect(onOpenCitation).toHaveBeenLastCalledWith(reference, summary)
-})
-
 it.each([
   ['找不到来源', []],
   ['来源为空', [{ ...report.citations[0], sources: [] }]],
@@ -299,7 +111,7 @@ it.each([
   const user = userEvent.setup()
   const readInsightCitation = vi.fn()
   const api = { ai: {
-    listAnalyses: async () => [{ ...completed, report: { ...report, citations } }],
+    listAnalyses: async () => [completed], getReport: async () => ({ ...report, citations }),
     readInsightCitation, onEvent: () => () => {},
   } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
@@ -324,7 +136,7 @@ it('管理正常读取后可浏览同名报告并在原位改名，失败保留�
     .mockRejectedValueOnce(new Error('保存失败'))
     .mockResolvedValueOnce({ ...completed, title: '那次合作', eventSequence: 4 })
   const listAnalyses = vi.fn(async () => [completed, { ...completed, id: '23' }])
-  const api = { ai: { listAnalyses, renameAnalysis, onEvent: () => () => {} } } as unknown as DesktopApi
+  const api = { ai: { listAnalyses, getReport: async () => report, renameAnalysis, onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
   await user.click(screen.getByRole('button', { name: '对话洞察' }))
   const row = await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ })
@@ -459,7 +271,7 @@ it('删除后迟到的报告事件和列表结果都不会恢复已删除的报�
   const api = { ai: { listAnalyses, deleteAnalysis, onEvent: (listener: typeof publish) => { publish = listener; return () => {} } } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
   await user.click(screen.getByRole('button', { name: '对话洞察' }))
-  await act(async () => publish({ kind: 'analysis', snapshot: { ...completed, eventSequence: 2, state: 'running', report: undefined } }))
+  await act(async () => publish({ kind: 'analysis', snapshot: { ...completed, eventSequence: 2, state: 'running', reportSummary: undefined } }))
   await act(async () => resolveList([completed, { ...completed, id: '23' }]))
   await act(async () => publish({ kind: 'analysis', snapshot: completed }))
   expect(listAnalyses).toHaveBeenCalledTimes(2)
@@ -487,6 +299,7 @@ it.each(['报告', '会话'])('原文读取期间删除%s后退出到列表，�
     onConversationDeleted: (listener: typeof conversationDeleted) => { conversationDeleted = listener; return () => {} },
     ai: {
       listAnalyses: async () => [completed, { ...completed, id: '23' }],
+      getReport: async () => report,
       readInsightCitation: async () => {
         await new Promise<void>(resolve => { release = resolve })
         return { status: 'unavailable' }
@@ -548,7 +361,7 @@ it.each(['下一行', '页面标题'])('删除通知先于请求回执时聚焦%
 
 it('指定暂停任务只显示进度，关窗和开窗都不自动续跑，开始原任务后才允许继续', async () => {
   const user = userEvent.setup()
-  const paused: AnalysisTask = { ...completed, state: 'stopped', analyzedMessages: 6, report: undefined,
+  const paused: AnalysisTask = { ...completed, state: 'stopped', analyzedMessages: 6, reportSummary: undefined,
     usage: { totalInputTokens: 100, cacheWriteTokens: 0 } }
   const continueAnalysis = vi.fn(async () => ({ taskId: paused.id, task: paused }))
   const adapter = { ...baseAdapter, continueAnalysis, watchAnalysis: vi.fn(async (_id, update) => update(paused)) } satisfies ConversationAiAdapter
@@ -587,7 +400,7 @@ it('范围日期倒置后直接定位输入错误并阻止开始', async () => {
 
 it('预算耗尽时仍可在原会话选择新范围，重新选择不会续跑耗尽的任务', async () => {
   const user = userEvent.setup()
-  const expired: AnalysisTask = { ...completed, state: 'failed', report: undefined, error: '分析已达用量上限，请缩小范围。' }
+  const expired: AnalysisTask = { ...completed, state: 'failed', reportSummary: undefined, error: '分析已达用量上限，请缩小范围。' }
   const continueAnalysis = vi.fn()
   const adapter = { ...baseAdapter, analyze: vi.fn(), continueAnalysis, watchAnalysis: async (_id, update) => update(expired) } satisfies ConversationAiAdapter
   render(<ConversationWorkspace conversationId="1" title="小林" messageCount={12} references={[]}
@@ -602,7 +415,7 @@ it('预算耗尽时仍可在原会话选择新范围，重新选择不会续跑�
 })
 
 it('洞察异常首屏显示正文，原会话保留进度和恢复操作', async () => {
-  const expired: AnalysisTask = { ...completed, state: 'failed', report: undefined, error: '分析已达用量上限，请缩小范围。' }
+  const expired: AnalysisTask = { ...completed, state: 'failed', reportSummary: undefined, error: '分析已达用量上限，请缩小范围。' }
   const adapter = { ...baseAdapter, watchAnalysis: async (_id, update) => update(expired) } satisfies ConversationAiAdapter
   render(<ExceptionNoticeProvider><ConversationWorkspace conversationId="1" title="小林" messageCount={12} references={[]}
     onClearReferences={() => {}} onJumpReference={() => {}} adapter={adapter} openAnalysisOnEntry initialAnalysisTaskId={expired.id}>
@@ -628,7 +441,7 @@ it('同一任务连续失败时，从提醒打开各自的操作日志，打开�
     operationId: resumeId, failureAtMs: Date.UTC(2026, 10, 24, 4, 32, 57) })
   const openInsightLog = vi.fn().mockRejectedValueOnce({ code: 'LOG_OPEN_FAILED', action: '请检查默认文本查看应用后重试。' }).mockResolvedValue(undefined)
   vi.stubGlobal('whomi', { operationDiagnostics: { openInsightLog } })
-  const failed: AnalysisTask = { ...completed, state: 'failed', report: undefined, error: '模型拒绝了本次参数。' }
+  const failed: AnalysisTask = { ...completed, state: 'failed', reportSummary: undefined, error: '模型拒绝了本次参数。' }
   const library = (failureOperationId: string) => <ExceptionNoticeProvider>
     <InsightsLibrary tasks={[{ ...failed, failureOperationId }]} conversations={[]} loading={false} error=""
       onContinue={resume} retry={() => {}} onSelect={() => {}} onReturn={() => {}} onTask={() => {}} onConversations={() => {}} onRenameBusy={() => {}} />
@@ -653,7 +466,7 @@ it('同一任务连续失败时，从提醒打开各自的操作日志，打开�
 
 it('同一次洞察失败关闭后可折叠和重访列表，任务重试后的失败重新提醒', async () => {
   const user = userEvent.setup()
-  const failed: AnalysisTask = { ...completed, state: 'failed', report: undefined, error: '连接失败，请重试。' }
+  const failed: AnalysisTask = { ...completed, state: 'failed', reportSummary: undefined, error: '连接失败，请重试。' }
   let publish!: (event: AiEvent) => void
   const api = { ai: { listAnalyses: async () => [failed],
     onEvent: (listener: typeof publish) => { publish = listener; return () => {} } } } as unknown as DesktopApi
@@ -715,7 +528,7 @@ it('列表原位改名保存期间阻止取消和打开另一份报告，回执�
 
 it('失败洞察换服务商保留任务编号，取消不提交，切换失败后可继续选择', async () => {
   const user = userEvent.setup()
-  const paused: AnalysisTask = { ...completed, id: '38', report: undefined, state: 'failed', analyzedMessages: 6 }
+  const paused: AnalysisTask = { ...completed, id: '38', reportSummary: undefined, state: 'failed', analyzedMessages: 6 }
   const onContinue = vi.fn().mockRejectedValueOnce({ action: '请检查模型权限后重试。' }).mockResolvedValue(undefined)
   const models = [{ id: 'm', version: 1, label: '原模型', providerName: '原服务商' },
     { id: 'replacement', version: 7, label: '新模型', providerName: '新服务商', insightThinkingLevels: ['low', 'high'] as const }]
@@ -741,14 +554,15 @@ it('失败洞察换服务商保留任务编号，取消不提交，切换失败�
   expect(onContinue).toHaveBeenCalledTimes(2)
 })
 
-it('已完成报告列表与阅读页不再显示生成模型', () => {
+it('已完成报告列表与阅读页不显示生成模型', async () => {
   const task = { ...completed, modelId: 'private-model', modelIdentity: { ...completed.modelIdentity!, label: '生成模型名称' } }
   const props = { tasks: [task], conversations: [], loading: false, error: '', retry: () => {}, onSelect: () => {},
     onReturn: () => {}, onTask: () => {}, onConversations: () => {}, onRenameBusy: () => {} }
   const view = render(<InsightsLibrary {...props} />)
   expect(screen.queryByText('生成模型名称')).toBeNull()
   expect(screen.queryByText('模型')).toBeNull()
-  view.rerender(<InsightsLibrary {...props} selectedId={task.id} />)
+  view.rerender(<InsightsLibrary {...props} selectedId={task.id} getReport={async () => report} />)
+  expect(await screen.findByRole('article')).toBeVisible()
   expect(screen.queryByText('生成模型名称')).toBeNull()
   expect(screen.queryByText('模型')).toBeNull()
 })
@@ -775,7 +589,7 @@ it('接续模型配置刷新后必须重新选择该版本才能发送', async (
 
 it('会话浮窗可在原模型失效后换模型接续，取消不更改默认模型', async () => {
   const user = userEvent.setup()
-  const paused: AnalysisTask = { ...completed, state: 'stopped', analyzedMessages: 6, report: undefined }
+  const paused: AnalysisTask = { ...completed, state: 'stopped', analyzedMessages: 6, reportSummary: undefined }
   const resume = vi.fn().mockRejectedValueOnce({ code: 'MODEL_CHANGED', action: '请更换模型后继续。' })
     .mockResolvedValue({ taskId: paused.id, task: { ...paused, modelId: 'replacement', state: 'running' } })
   const selectModel = vi.fn()

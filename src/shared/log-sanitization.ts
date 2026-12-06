@@ -215,6 +215,7 @@ function cleanError(error: unknown, forms: readonly string[], depth = 0, seen = 
   seen.add(error)
   const result: DiagnosticError = {}
   if (isDiagnosticOrigin(error.origin)) result.origin = error.origin
+  if (error.databaseVersionDirection === 'older' || error.databaseVersionDirection === 'newer') result.databaseVersionDirection = error.databaseVersionDirection
   if (isDetailState(error.detailState)) result.detailState = error.detailState
   if (isCodeState(error.codeState)) result.codeState = error.codeState
   if (typeof error.responseReceived === 'boolean' || error.responseReceived === 'unknown') result.responseReceived = error.responseReceived

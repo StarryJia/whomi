@@ -1,11 +1,14 @@
+import { localId } from './local-id'
 import { BoundaryError, isPublicFailure } from './boundary-error'
 import { failureFromUnknown, presentFailure } from './failure-presentation'
-export { BoundaryError } from './boundary-error'
 import { importFailurePhases, importSnapshotStates, importResultStates } from './import-contract'
 import type { ImportSnapshot } from './import-contract'
 import type { DesktopError, DesktopMethod } from './desktop-api'
 import { attachmentKinds, messageKinds } from './conversation-model'
 import { isOperationId } from './operation-diagnostics'
+
+export { BoundaryError } from './boundary-error'
+export { localId } from './local-id'
 
 type Check = (value: unknown) => boolean
 const text: Check = value => typeof value === 'string' && value.length <= 8 * 1024 ** 2
@@ -22,7 +25,6 @@ const object = (fields: Record<string, Check>): Check => value => {
   const record = value as Record<string, unknown>
   return Object.keys(record).every(name => Object.hasOwn(fields, name)) && Object.entries(fields).every(([name, check]) => check(record[name]))
 }
-export const localId: Check = value => typeof value === 'string' && value.length <= 19 && /^[1-9][0-9]*$/.test(value) && BigInt(value) <= 9223372036854775807n
 const zeroId: Check = value => value === '0' || localId(value)
 const cursor: Check = value => typeof value === 'string' && value.length > 0 && value.length <= 2048 && /^[A-Za-z0-9_-]+$/.test(value)
 const limit = (max: number): Check => value => count(value) && (value as number) >= 1 && (value as number) <= max

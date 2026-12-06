@@ -67,7 +67,8 @@ export function InsightRenameForm({ title, onCancel, onSave, onBusy }: {
 
 function ReportRowMetadata({ task }: { task: AnalysisTask }) {
   return <>
-    <span className="insight-row-range"><span>对话范围 {insightReportRange(task)}</span><span>生成于 {insightCompletedAt(task.completedAtMs)}</span></span>
+    <span className="insight-row-range">{!task.reportSummary && <span>报告无法读取</span>}
+      <span>对话范围 {insightReportRange(task)}</span><span>生成于 {insightCompletedAt(task.completedAtMs)}</span></span>
     <span className="insight-row-number">{insightTaskNumber(task)}</span>
   </>
 }
@@ -75,7 +76,7 @@ function ReportRowMetadata({ task }: { task: AnalysisTask }) {
 export function InsightReportRow({ task, conversationTitle, onOpen, onRename, onRenameBusy, arrange, remove, disabled }: {
   task: AnalysisTask
   conversationTitle: string
-  onOpen: () => void
+  onOpen?: () => void
   onRename?: RenameReport
   onRenameBusy: (busy: boolean) => void
   arrange?: (change: ListArrangement) => Promise<void>
@@ -96,7 +97,7 @@ export function InsightReportRow({ task, conversationTitle, onOpen, onRename, on
       <FileText aria-hidden="true" />
       <InsightRenameForm title={title} onCancel={endEdit} onSave={value => onRename(task.id, value)} onBusy={onRenameBusy} />
       <ReportRowMetadata task={task} />
-    </div> : <ManagedRow item={{ id: task.id, title: `${conversationTitle} · ${title} ${number}`, pinned: task.pinned }}
+    </div> : <ManagedRow item={{ id: task.id, title: `${conversationTitle} · ${title} ${number}${task.reportSummary ? '' : ' · 报告无法读取'}`, pinned: task.pinned }}
       scope={`reports-${task.conversationId}`} className="insight-report-row" active={false} disabled={disabled} onSelect={onOpen}
       arrange={arrange} rename={onRename && (() => setEditing(true))} remove={remove}
       deleteDescription={{ heading: '删除报告', content: <div className="insight-delete-details">

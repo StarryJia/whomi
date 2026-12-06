@@ -139,7 +139,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         } finally { db.close() }
       }
       await evidence('first-report', report)
-      await evidence('first-model-draft', model.state.report)
+      await writeFile(info.outputPath('first-model-draft.md'), model.state.report)
       await evidence('result', { count, startedAt, completedAt, paused: paused && { id: paused.id, usage: paused.usage }, task: saved,
         modelRequests: track.length, firstReadRequestMs: track.find(entry => entry.receivedIds?.length)?.receivedAt - startedAt,
         elapsedMs: completedAt - startedAt, messagesPerActiveSecond: count / (saved.elapsedMs / 1000),
@@ -170,12 +170,13 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       if (count > 8) await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(960, 640))
       await shot('03-report')
       const article = page.getByRole('article')
-      const prediction = article.getByText('ES??', { exact: true })
+      const prediction = article.locator('.insight-prediction .insight-prediction-letters')
+      await expect(prediction).toHaveText('ES??')
       await expect(prediction).toBeInViewport()
       await expect(article.getByRole('heading', { level: 2 })).toHaveText(['关于你', '你们的相处'])
       await expect(article.getByRole('heading', { level: 3 })).toHaveText(['MBTI 人格倾向', '个人观察'])
       await expect(article.getByRole('heading', { level: 4 })).toHaveText([
-        /E.*外向.*温和倾向/, /S.*实感.*温和倾向/, /T\s*\/\s*F.*线索不足/, /J\s*\/\s*P.*线索不足/,
+        '精力来源 · E · 温和外向', '理解信息 · S · 温和实感', '做决定 · 线索不足', '安排方式 · 线索不足',
       ])
       await expect(page.getByRole('button', { name: /打开完整会话|回到开头/ })).toHaveCount(0)
       await expect(article.getByRole('complementary', { name: '分析依据限制' })).toHaveCount(0)
@@ -192,7 +193,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       expect(placement.height).toBeGreaterThan(48)
       expect(placement.gaps).toHaveLength(3)
       expect(Math.min(...placement.gaps)).toBeGreaterThan(0)
-      await article.getByRole('heading', { level: 4, name: /实感.*温和倾向/ }).scrollIntoViewIfNeeded()
+      await article.getByRole('heading', { level: 4, name: '理解信息 · S · 温和实感' }).scrollIntoViewIfNeeded()
       await shot('03-personality')
       if (checkLayout) {
         for (const [width, height] of [[1280, 800], [960, 640]]) {
@@ -230,7 +231,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
           document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
         await shot('03-personality-narrow')
       }
-      await expect(article).not.toContainText(/不同的线索见|这项观察可以对照|第 1 条引用消息/)
+      await expect(article).not.toContainText(/不同的线索\s*见|这项观察可以对照|第\s*\d+\s*条引用消息/)
       const sceneTargets = [[meetingScenes.details, model.state.detailId], [meetingScenes.energy, model.state.imaginedId], [meetingScenes.imagined, model.state.imaginedId]]
       for (const [index, [phrase, messageId]] of sceneTargets.entries()) {
         const sourceButton = article.getByRole('button', { name: phrase, exact: true })
@@ -238,6 +239,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         const detail = page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')
         await expect(detail).toHaveAttribute('data-message-id', messageId)
         await expect(page.getByRole('dialog')).toContainText('引用：' + phrase)
+        await expect(page.getByRole('dialog').getByRole('button', { name: /^(上一段|下一段)$/ })).toHaveCount(0)
         await expect(detail.locator('.message-text')).toHaveText(chat.messages[Number(messageId) - 1].content)
         await expect(detail.locator('mark')).toHaveCount(0)
         await shot('04-personality-source-' + (index + 1))

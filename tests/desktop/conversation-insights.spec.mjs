@@ -8,16 +8,19 @@ import { mockReadAction, suggestionReport, syntheticInsightReportTitle, syntheti
 import { completeModel, readTurns } from './fixtures/pi-insight-model.mjs'
 
 function replyForScope(messages) {
-  const reply = suggestionReport()
-  const includesLaterReply = messages.some(message => message.id === '4')
-  Object.assign(reply.judgments.find(item => item.dimension === 'TF'), { confidence: 'mild' }, includesLaterReply
-    ? { direction: 'F', content: [{ text: '你' }, { text: '先回应了 ta 想被倾听的需要', citationId: 'later-listening' }, { text: '。' }] }
-    : { direction: 'T', content: [{ text: '你' }, { text: '起初先给出了解决办法', citationId: 'suggestion-shift' }, { text: '。' }] })
-  if (includesLaterReply) {
-    reply.aboutYou.push({ content: [{ text: '你先听 ta 讲完', citationId: 'later-listening' }] })
-    reply.citations.push({ id: 'later-listening', messageIds: ['4'] })
-  }
-  return reply
+  if (messages.some(message => message.id === '4')) return suggestionReport({
+    dimensions: { TF: 'F / mild' }, observations: { TF: '你[先回应了 ta 想被倾听的需要](cite:4)。' },
+    personal: '[你一开始就给了三个办法](cite:1)。后来，[你先听 ta 讲完](cite:4)。',
+  })
+  return suggestionReport({
+    dimensions: { TF: 'T / mild' }, observations: { TF: '你[起初先给出了解决办法](cite:1)。' },
+  })
+}
+
+function citationForMessage(report, messageId) {
+  const citation = report.citations.find(item => item.sources.some(source => source.messageId === messageId))
+  expect(citation).toBeDefined()
+  return citation
 }
 
 test('空库导入后保留一份报告与另一项暂停任务，重启回查原文、续跑并重评总览', async ({}, testInfo) => {
@@ -50,7 +53,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
           response.end(JSON.stringify({ error: { message: 'Synthetic retry fixture', type: 'server_error' } }))
           return
         }
-        completeModel(response, prompt.read ? { read: prompt.read } : { text: JSON.stringify(replyForScope(prompt.messages)) })
+        completeModel(response, prompt.read ? { read: prompt.read } : { text: replyForScope(prompt.messages) })
       } catch (error) {
         fixtureErrors.push(String(error))
         response.end()
@@ -177,24 +180,27 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     expect(requests.every(request => request.input.tools?.length === 1 && request.input.tools[0].function.name === 'read_messages')).toBe(true)
     expect(fixtureErrors).toEqual([])
 
-    const savedReport = await page.evaluate(async id => (await window.whomi.ai.getAnalysis(id)).report, task.id)
+    const completed = await page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id)
     const report = await page.evaluate(id => window.whomi.ai.getReport(id), task.id)
-    expect(report.format).toBe('conversation-insights-v1')
-    const thinking = report.judgments.find(item => item.dimension === 'TF')
-    expect(thinking).toMatchObject({
-      direction: 'T', confidence: 'mild',
-      supportingSources: [{ messageId: '1', revision: expect.any(String) }],
-      counterexampleSources: [],
-    })
-    for (const [citationId, id] of [['suggestion-shift', '1'], ['asked-later', '3']]) {
-      const window = await page.evaluate(input => window.whomi.ai.readInsightCitation(input), { taskId: task.id, citationId })
+    expect(report).toMatchObject({ format: 'conversation-insights-markdown-v1', markdown: expect.stringContaining('你一开始就给了三个办法') })
+    expect(report.citations.map(item => item.id)).toEqual(['c1', 'c2', 'c3'])
+    expect(report.dimensions.TF).toEqual({ dimension: 'TF', direction: 'T', confidence: 'mild', sources: [{ messageId: '1', revision: expect.any(String) }] })
+    expect(completed.reportSummary).toEqual({ format: report.format, dimensions: report.dimensions })
+    expect(completed).not.toHaveProperty('report')
+    const [listed] = await page.evaluate(id => window.whomi.ai.listAnalyses(id), task.conversationId)
+    expect(listed).toMatchObject({ id: task.id, reportSummary: completed.reportSummary })
+    expect(listed).not.toHaveProperty('report')
+    for (const id of ['1', '3']) {
+      const citation = citationForMessage(report, id)
+      const window = await page.evaluate(input => window.whomi.ai.readInsightCitation(input), { taskId: task.id, citationId: citation.id })
       expect(window).toMatchObject({ status: 'available', startMessageId: id, endMessageId: id, highlightIds: [id] })
       expect(window.page.items.find(message => message.id === id)?.text).toBe(messages[Number(id) - 1].content)
     }
     const renamed = await page.evaluate(({ taskId, title }) => window.whomi.ai.renameAnalysis({ taskId, title }), {
       taskId: task.id, title: syntheticInsightReportTitle,
     })
-    expect(renamed).toMatchObject({ title: syntheticInsightReportTitle, scope: syntheticInsightScope, report: savedReport })
+    expect(renamed).toMatchObject({ title: syntheticInsightReportTitle, scope: syntheticInsightScope, reportSummary: completed.reportSummary })
+    expect(renamed).not.toHaveProperty('report')
     expect(await page.evaluate(id => window.whomi.ai.getReport(id), task.id)).toEqual(report)
     interruptedCheck = false
     const secondStart = requests.length
@@ -239,17 +245,22 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     await expect(observations.getByText('????', { exact: true })).toBeVisible()
     const saved = await page.evaluate(id => window.whomi.ai.getAnalysis(id), second.id)
     expect(saved).toMatchObject({ id: second.id, state: 'completed', scope: { kind: 'all' }, totalMessages: 12, analyzedMessages: 12 })
-    const feeling = saved.report.judgments.find(item => item.dimension === 'TF')
-    expect(feeling).toMatchObject({ direction: 'F', confidence: 'mild', supportingSources: [{ messageId: '4', revision: expect.any(String) }] })
-    expect(feeling.counterexampleSources).toEqual(savedReport.judgments.find(item => item.dimension === 'TF').counterexampleSources)
-    expect(saved.report.citations.find(item => item.id === 'later-listening').sources)
-      .toEqual(feeling.supportingSources)
+    const secondReport = await page.evaluate(id => window.whomi.ai.getReport(id), second.id)
+    expect(secondReport).toMatchObject({ format: report.format, markdown: expect.stringContaining('你先听 ta 讲完') })
+    expect(saved).not.toHaveProperty('report')
+    expect(saved.reportSummary).toEqual({ format: secondReport.format, dimensions: secondReport.dimensions })
+    expect(secondReport.citations.map(item => item.id)).toEqual(['c1', 'c2', 'c3', 'c4'])
+    const feeling = secondReport.dimensions.TF
+    expect(feeling).toEqual({ dimension: 'TF', direction: 'F', confidence: 'mild', sources: [{ messageId: '4', revision: expect.any(String) }] })
+    expect(citationForMessage(secondReport, '4').sources).toEqual(feeling.sources)
     await expect.poll(() => page.evaluate(() => window.syntheticInsightEvents)).toContainEqual({
       kind: 'analysis', snapshot: expect.objectContaining({
         id: saved.id, state: 'completed', scope: saved.scope, totalMessages: saved.totalMessages,
-        analyzedMessages: saved.analyzedMessages, eventSequence: saved.eventSequence, report: saved.report,
+        analyzedMessages: saved.analyzedMessages, eventSequence: saved.eventSequence, reportSummary: saved.reportSummary,
       }),
     })
+    const snapshots = await page.evaluate(() => window.syntheticInsightEvents.filter(event => event.kind === 'analysis').map(event => event.snapshot))
+    for (const snapshot of snapshots) expect(snapshot).not.toHaveProperty('report')
     const resumedStages = secondStages().slice(3)
     expect(resumedStages.length).toBeGreaterThan(0)
     expect(resumedStages).not.toContain('open')
@@ -267,7 +278,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     await button('你先听 ta 讲完').click()
     await expect(citation.getByText(messages[3].content, { exact: true })).toBeVisible()
     expect((await page.evaluate(id => window.whomi.ai.listAnalyses(id), conversation.id)).map(item => item.id)).toEqual([second.id])
-    expect(await page.evaluate(taskId => window.whomi.ai.readInsightCitation({ taskId, citationId: 'suggestion-shift' }), task.id))
+    expect(await page.evaluate(input => window.whomi.ai.readInsightCitation(input), { taskId: task.id, citationId: citationForMessage(report, '1').id }))
       .toEqual({ status: 'unavailable' })
     const preserved = await page.evaluate(conversationId => window.whomi.readMessages({ conversationId, direction: 'before', limit: 20 }), conversation.id)
     expect(preserved.items.map(message => message.text)).toEqual(messages.slice(0, 12).map(message => message.content))

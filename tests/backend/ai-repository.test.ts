@@ -1,16 +1,13 @@
 import { afterEach, expect, test } from 'vitest'
-import Database from 'better-sqlite3'
 import { openStore, type Store } from '../../electron/data/db/open'
-import { schema, selfOptOutSchema, importStateSchema } from '../../electron/data/db/schema'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { temporaryStore } from './helpers'
-import type { InsightReport } from '../../src/shared/conversation-insights'
+import { fixtureInsightReport } from './insight-report-fixture'
 import { currentOverviewContributions } from '../../src/shared/insight-overview'
 import { createDataService } from '../../electron/data/service'
 import { createDataDispatcher } from '../../electron/data/dispatch'
 import { isDiagnosticIdentifier } from '../../src/shared/logging-contract'
 import { validateAiCall, validateAiEvent, validateAiResult } from '../../src/shared/ai-validation'
-import { aiSchema } from '../../electron/data/ai/schema'
 import { purgeConversation } from '../../electron/data/db/purge'
 
 const cleanup: (() => void)[] = []
@@ -29,8 +26,7 @@ async function setup() {
   const model = await repository.saveModel({ id: 'example', label: '示例服务', model: 'example-model', baseUrl: 'http://127.0.0.1:1234/v1', contextWindow: 4096, maxTokens: 512, enabled: true }, 'encrypted-example')
   return { store, repository, model, path: temp.path }
 }
-const report: InsightReport = { format: 'conversation-insights-v1', aboutYou: [], relationship: [{ content: [{ text: '你们会商量安排。' }] }],
-  citations: [], limitations: ['仅依据本次聊天。'] }
+const report = fixtureInsightReport()
 
 test('线程排序和置顶按原会话隔离，删除只撤回该线程的回答及用量', async () => {
   const { repository, store } = await setup()
@@ -199,27 +195,6 @@ test('thread titles remain the first prompt and the compatibility opener creates
   await expect(repository.createThread('999')).rejects.toThrow()
 })
 
-test('schema four thread migration preserves original ids, turns, usage and deleted-id high water mark', async () => {
-  const temp = temporaryStore(), old = new Database(temp.path)
-  cleanup.push(() => temp.cleanup())
-  old.exec(schema); old.exec(selfOptOutSchema); old.exec(importStateSchema); old.exec(aiSchema)
-  old.exec(`PRAGMA user_version=4;
-    INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'旧会话','direct',0);
-    INSERT INTO ai_models VALUES('example',1,'{}',NULL);
-    INSERT INTO ai_threads(id,conversation_id) VALUES(7,1);
-    INSERT INTO ai_turns(id,thread_id,request_id,prompt,reference_ids,model_id,model_version,self_fingerprint,text,state) VALUES(11,7,'old','旧的第一条提问','[]','example',1,'old','旧回答','completed');
-    INSERT INTO ai_request_usage VALUES('turn',11,'old','{"inputTokens":3,"outputTokens":4}');
-    UPDATE sqlite_sequence SET seq=90 WHERE name='ai_threads'`)
-  old.close()
-  const store = openStore(temp.path); cleanup.push(() => store.close())
-  const repository = createAiRepository(store, async operation => operation())
-  expect(repository.getThread('7')).toMatchObject({ id: '7', conversationId: '1', title: '旧的第一条提问', createdAtMs: 0, updatedAtMs: 0, turns: [{ id: '11', text: '旧回答', usage: { inputTokens: 3, outputTokens: 4 } }] })
-  expect(BigInt((await repository.createThread('1')).id)).toBeGreaterThan(90n)
-  expect(repository.listThreads('1')).toHaveLength(2)
-  expect(store.writer.pragma('foreign_key_check')).toEqual([])
-  expect(store.writer.pragma('foreign_keys', { simple: true })).toBe(1n)
-})
-
 test('deleting an imported conversation removes every AI thread and preserves other conversations', async () => {
   const { repository, store } = await setup()
   const first = await repository.createThread('1'), second = await repository.createThread('1'), other = await repository.createThread('2')
@@ -361,7 +336,7 @@ test('invalid reports never publish completion or overwrite the previous valid r
   const { repository } = await setup(), analysis = await task(repository)
   await expect(repository.completeAnalysis(analysis.id, report)).rejects.toHaveProperty('code')
   await repository.saveInsightCheckpoint(analysis.id, 'reading', ['1', '2'])
-  await expect(repository.completeAnalysis(analysis.id, { ...report, relationship: [{ content: [{ text: '未绑定的引用', citationId: 'missing' }] }] })).rejects.toHaveProperty('code')
+  await expect(repository.completeAnalysis(analysis.id, { ...report, markdown: report.markdown + '\n[未绑定的引用](whomi-cite:c1)' })).rejects.toHaveProperty('code')
   expect(repository.getAnalysis(analysis.id).state).not.toBe('completed')
   await repository.completeAnalysis(analysis.id, report)
   expect(repository.getReport(analysis.id)).toEqual(report)
@@ -384,6 +359,24 @@ test('identity changes invalidate results and prevent old source history from en
   expect(repository.turnContext(next.id)).toMatchObject({ history: [], profile: null, checkpoint: null })
 })
 
+test('对话按列表顺序选取首份可用报告，跳过损坏的报告', async () => {
+  const { store, repository } = await setup()
+  const first = await task(repository, 'first')
+  await repository.saveInsightCheckpoint(first.id, 'covered', ['1', '2'])
+  await repository.completeAnalysis(first.id, fixtureInsightReport({ personal: '你曾提议改期。' }))
+  const second = await task(repository, 'second')
+  await repository.saveInsightCheckpoint(second.id, 'covered', ['1', '2'])
+  await repository.completeAnalysis(second.id, fixtureInsightReport({ personal: '你后来确认了时间。' }))
+  const thread = await repository.openThread('1')
+  const turn = await repository.createTurn({ threadId: thread.id, requestId: 'discuss', prompt: '回顾一下安排', referenceIds: [], modelId: 'example' })
+  const personal = () => repository.turnContext(turn.id).profile?.personal
+  expect(personal()).toEqual(['你后来确认了时间。'])
+  await repository.arrangeAnalysis({ id: first.id, pinned: true })
+  expect(personal()).toEqual(['你曾提议改期。'])
+  store.writer.prepare('UPDATE ai_reports SET content_revision=? WHERE task_id=?').run('0'.repeat(64), first.id)
+  expect(personal()).toEqual(['你后来确认了时间。'])
+})
+
 test('删除会话只撤回该会话的洞察判断，暂停和失败任务不影响已保存报告', async () => {
   const { store, repository } = await setup()
   store.writer.exec("INSERT INTO self_confirmations(conversation_id,member_id,status,source) VALUES(2,3,'confirmed','user')")
@@ -391,10 +384,11 @@ test('删除会话只撤回该会话的洞察判断，暂停和失败任务不�
     const prep = await repository.prepareAnalysis({ conversationId, modelId: 'example' })
     const saved = await repository.confirmAnalysis({ token: prep.token, requestId: 'report-' + conversationId })
     const { sources } = repository.analysisContext(saved.id).snapshot
-    const { messageId, revision } = sources[0]
+    const { messageId } = sources[0]
     await repository.saveInsightCheckpoint(saved.id, 'complete', sources.map(source => source.messageId))
-    await repository.completeAnalysis(saved.id, { ...report, judgments: [{ dimension: 'JP', direction: 'J', text: '会先商量安排。',
-      supportingSources: [{ messageId, revision }], counterexampleSources: [], alternativeExplanations: [], limitations: [] }] })
+    await repository.completeAnalysis(saved.id, fixtureInsightReport({
+      dimensions: { JP: 'J / mild' }, observations: { JP: '[会先商量安排](cite:' + messageId + ')。' },
+    }, sources, conversationId))
   }
   const before = currentOverviewContributions(repository.listAnalyses())
   expect(before.map(entry => entry.conversationId)).toEqual(['1', '2'])
@@ -472,28 +466,6 @@ test('restart preserves saved coverage, interrupts active work and ignores late 
   expect(fresh.getAnalysis(analysis.id).state).toBe('interrupted')
   expect(fresh.getThread(thread.id).turns[0].text).toBe('部分文字')
 })
-test('schema three upgrades preserve imported sources and failed upgrades roll back', async () => {
-  for (const conflict of [false, true]) {
-    const temp = temporaryStore(), old = new Database(temp.path)
-    old.exec(schema); old.exec(selfOptOutSchema); old.exec(importStateSchema)
-    old.exec("PRAGMA user_version=3; INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'保留', 'direct',0); INSERT INTO messages(conversation_id,sender_kind,sender_name,kind,text,ordinal) VALUES(1,'unknown','','text','保留原文',0)")
-    if (conflict) old.exec('CREATE TABLE ai_models(marker TEXT)')
-    old.close()
-    try {
-      if (conflict) {
-        expect(() => openStore(temp.path)).toThrow()
-        const unchanged = new Database(temp.path)
-        expect(unchanged.pragma('user_version', { simple: true })).toBe(3)
-        expect(unchanged.prepare('SELECT text FROM messages').get()).toEqual({ text: '保留原文' }); unchanged.close()
-      } else {
-        const upgraded = openStore(temp.path)
-        expect(upgraded.reader.prepare('SELECT text FROM messages').get()).toEqual({ text: '保留原文' })
-        expect(upgraded.writer.pragma('foreign_key_check')).toEqual([]); upgraded.close()
-      }
-    } finally { temp.cleanup() }
-  }
-})
-
 test('internal storage dispatch rejects unknown operations and shares the import writer queue', async () => {
   const { store, repository, path } = await setup()
   const service = createDataService({ store, appDataDirectory: path })
@@ -577,19 +549,4 @@ test('相同模型再次切换思考强度产生新的容量标识', async () =>
   await repository.saveAnalysis(original.id, { state: 'stopped' })
   await repository.resumeAnalysis(original.id, { modelId: 'example', version: 1, thinkingLevel: 'high' })
   expect(repository.analysisContext(original.id).modelSessionKey).not.toBe(first)
-})
-
-test('升级旧资料库为已有请求补齐原模型归属，断点和用量保持原值', async () => {
-  const { repository, store, path } = await setup()
-  const analysis = await task(repository, 'migration-model-attribution')
-  await repository.saveInsightCheckpoint(analysis.id, 'saved-v16-checkpoint', ['1'], 1234)
-  await repository.recordUsage({ ownerKind: 'analysis', ownerId: analysis.id, requestId: 'original', usage: { totalInputTokens: 100, outputTokens: 10 } })
-  await repository.saveAnalysis(analysis.id, { state: 'failed' })
-  store.writer.exec('DROP TABLE ai_insight_evidence_cards; ALTER TABLE ai_request_usage DROP COLUMN model_id; ALTER TABLE ai_request_usage DROP COLUMN model_version; ALTER TABLE ai_analysis_tasks DROP COLUMN model_history; PRAGMA user_version=16;')
-  store.close()
-  const reopened = openStore(path); cleanup.push(() => reopened.close())
-  const restored = createAiRepository(reopened, async operation => operation())
-  expect(restored.analysisContext(analysis.id).checkpoint).toBe('saved-v16-checkpoint')
-  expect(restored.getAnalysis(analysis.id)).toMatchObject({ analyzedMessages: 1, elapsedMs: 1234, usage: { totalInputTokens: 100, outputTokens: 10 } })
-  expect(reopened.reader.prepare('SELECT model_id,model_version FROM ai_request_usage').get()).toEqual({ model_id: 'example', model_version: 1n })
 })

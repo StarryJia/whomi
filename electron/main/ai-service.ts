@@ -1,7 +1,8 @@
 import { withInsightClock } from './insight-clock'
+import { exportInsightReport } from './insight-export'
 import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import { InsightValidationError } from './insight-diagnostics'
-import { generatePiInsight, verifyInsightExcerpts, type InsightReceipt, type PiInsightCheckpoint } from './pi-insight-generation'
+import { generatePiInsight, type InsightReceipt, type PiInsightCheckpoint } from './pi-insight-generation'
 import { generateSegmentedInsight, methodologySegmentBudget, type SegmentedInsightCheckpoint } from './segmented-insight-generation'
 import { planSnapshotSegments } from './insight-segmentation'
 import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
@@ -11,9 +12,6 @@ import { defaultModelProtocol } from '../../src/shared/model-protocol'
 import { defaultPrompts } from '../../src/shared/system-prompts'
 import type { AnalysisContext, TurnContext } from '../data/ai/repository'
 import { fitDialogueInstructions } from './dialogue-instructions'
-import { legacyPrompts } from '../data/ai/legacy-prompts'
-import { supportsSegmentPlanning, usesLegacyInsightCitations } from '../data/ai/methodology'
-import { restoreStoredInsightReport } from '../data/ai/stored-insight-report'
 import { acceptedThinking, insightModelProtocol, reasoningCapabilities } from '../agent/reasoning-capabilities'
 import { createHash, randomUUID } from 'node:crypto'
 import type { AiEvent, AiMethods, AiModel, AiThread, AiTurn, AiUsage, AnalysisTask } from '../../src/shared/ai-contract'
@@ -21,16 +19,12 @@ import { BoundaryError } from '../../src/shared/desktop-validation'
 import { resolveAgentModelCapacity } from '../agent/model-capacity'
 import { createMessageProcessor, type ProcessingMember } from './message-processing'
 import { defaultProcessing, type ProcessingSettings } from '../../src/shared/settings-contract'
-import type { InsightJudgmentSource, InsightSourceMessage } from '../../src/shared/conversation-insights'
-import { generateInsight } from './insight-generation'
-import { defaultInsightPrompts, legacyStagePrompts } from '../data/ai/insight-prompts'
-import { InsightBudgetError, type InsightCheckpoint } from './insight-checkpoint'
-import { defaultInsightRunLimits } from './insight-policy'
+import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
 import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
 import { isLogId } from '../../src/shared/logging-contract'
 import { parsePrivateJson, sanitizeLogData } from '../../src/shared/log-sanitization'
 import { operationContext } from './logging/operations'
-import { aiOperation, diagnosticErrorCode, runDiagnosedModel, type AiDiagnostics, type AiOperation, type ModelRetry } from './ai-operation-diagnostics'
+import { aiOperation, diagnosticErrorCode, runDiagnosedModel, type AiDiagnostics, type AiOperation } from './ai-operation-diagnostics'
 
 export type RuntimeInput = AgentRunInput
 export type RuntimeResult = AgentRunResult
@@ -39,6 +33,7 @@ export type AiServiceOptions = { storage(method: string, args: unknown[]): Promi
   log?: LogSink;
   dataDirectory?: string;
   writeInsightTrace?: boolean;
+  selectReportExportPath?: (defaultPath: string) => Promise<string | null>;
   deleteInsightSessions?: (taskIds: readonly string[], removeRecords: () => Promise<void>) => Promise<void>;
   diagnostics?: AiDiagnostics;
   insightAccountAccess?: (model: AiModel, accountId: string, signal: AbortSignal) => Promise<NonNullable<InsightRequestContext['access']>>;
@@ -240,17 +235,17 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     if (secret.model.version !== model.version) throw new BoundaryError('MODEL_CHANGED', '模型配置已更新，请重新确认。')
     return secret.encryptedKey ? options.secrets.decrypt(secret.encryptedKey) : undefined
   }
-  async function runTrackedModel(ownerKind: 'analysis' | 'turn', ownerId: string, requestId: string, input: RuntimeInput, signal: AbortSignal, onText: (text: string) => void, operation: AiOperation, request: Record<string, unknown>, retry?: ModelRetry) {
+  async function runTurnModel(id: string, attempt: number, input: RuntimeInput, signal: AbortSignal, onText: (text: string) => void, operation: AiOperation) {
     if (signal.aborted) throw new DOMException('已停止', 'AbortError')
     if (input.thinkingLevel) {
       const { model: current } = await storage<{ model: AiModel }>('modelSecret', input.model.id)
       if (!await acceptedThinking(current, input.thinkingLevel) || !await acceptedThinking(input.model, input.thinkingLevel)) throw new BoundaryError('INVALID_MODEL', '请重新选择模型和思考强度。')
     }
-    const identity = { ownerKind, ownerId, requestId }
+    const identity = { ownerKind: 'turn', ownerId: id, requestId: id + ':' + attempt }
     await storage('recordUsage', { ...identity, usage: { incomplete: true } })
     if (signal.aborted) throw new DOMException('已停止', 'AbortError')
     try {
-      let result = await runDiagnosedModel(options.runtime, input, signal, onText, operation, request, retry, log)
+      let result = await runDiagnosedModel(options.runtime, input, signal, onText, operation, { attempt }, undefined, log)
       try { await storage('recordUsage', { ...identity, usage: result.usage }) }
       catch (secondary) {
         if (result.stopReason !== 'length') throw secondary
@@ -261,6 +256,10 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         }
         log({ sub: 'storage', event: 'persist.failed', lvl: 'ERROR', ...captureFailure(secondary, { secrets: input.apiKey ? [input.apiKey] : [] }),
           causedBy: result.failureId, data: { target: 'usage' } })
+      }
+      if (result.stopReason === 'length') {
+        const error = new BoundaryError('MODEL_OUTPUT_LIMIT', '回答未完成，请重试或选择更大输出长度的模型。')
+        throw result.failureId && result.err ? attachFailure(error, { failureId: result.failureId, err: result.err, providerDetail: result.providerDetail }) : error
       }
       return result
     } catch (error) {
@@ -273,14 +272,6 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       }
       throw error
     }
-  }
-  async function runTurnModel(id: string, attempt: number, input: RuntimeInput, signal: AbortSignal, onText: (text: string) => void, operation: AiOperation) {
-    const result = await runTrackedModel('turn', id, `${id}:${attempt}`, input, signal, onText, operation, { attempt })
-    if (result.stopReason === 'length') {
-      const error = new BoundaryError('MODEL_OUTPUT_LIMIT', '回答未完成，请重试或选择更大输出长度的模型。')
-      throw result.failureId && result.err ? attachFailure(error, { failureId: result.failureId, err: result.err, providerDetail: result.providerDetail }) : error
-    }
-    return result
   }
   function launch(key: string, conversationId: string, run: (signal: AbortSignal) => Promise<void>, modelId?: string) {
     available(conversationId)
@@ -315,14 +306,14 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
   }
   async function submitTask<T extends AnalysisTask | AiTurn>(kind: 'analysis' | 'turn',
     prepare: () => Promise<{ task: T; conversationId: string }>,
-    execute: (task: T, signal: AbortSignal, operation: AiOperation) => Promise<void>) {
+    execute: (task: T, conversationId: string, signal: AbortSignal, operation: AiOperation) => Promise<void>) {
     const operation = kind === 'analysis' ? aiOperation(options.diagnostics, 'insight', 'generate')
       : aiOperation(options.diagnostics, 'conversation', 'send')
     try {
       const { task, conversationId } = await operationContext.run({ opId: operation.id }, prepare)
       available(conversationId)
       if (task.state === 'queued') {
-        if (launch(`${kind}:${task.id}`, conversationId, signal => operationContext.run({ opId: operation.id, taskId: task.id }, execute, task, signal, operation), task.modelId)) return task
+        if (launch(`${kind}:${task.id}`, conversationId, signal => operationContext.run({ opId: operation.id, taskId: task.id }, execute, task, conversationId, signal, operation), task.modelId)) return task
         if (closing) { operation.end('interrupted'); return task }
       }
       // 同一提交可能从数据库取回已运行或已结束的任务。
@@ -354,9 +345,6 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     const trace = options.dataDirectory && options.writeInsightTrace !== false ? createInsightTraceWriter(options.dataDirectory, scopedLog) : undefined
     let reqNo: number | undefined
     let analyzedMessages: number | undefined
-    let batch: number | undefined
-    let attempt = 0
-    let pendingRetry: ModelRetry | undefined
     const releaseInsightSlot = await acquireInsightSlot(signal).catch(error => {
       operation.end(closing ? 'interrupted' : 'cancelled', { phase })
       throw error
@@ -366,24 +354,16 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       phase = 'prepare'
       const initial = await storage<AnalysisContext>('analysisContext', id)
       analyzedMessages = initial.task.analyzedMessages
-      const checkpoint: InsightCheckpoint | PiInsightCheckpoint | SegmentedInsightCheckpoint | null = initial.checkpoint ? parsePrivateJson(initial.checkpoint) as InsightCheckpoint | PiInsightCheckpoint | SegmentedInsightCheckpoint : null
-      if (checkpoint && ![1, 'pi-insight-v1', 'segmented-insight-v1'].includes(checkpoint.version)) {
+      const checkpoint: PiInsightCheckpoint | SegmentedInsightCheckpoint | null = initial.checkpoint ? parsePrivateJson(initial.checkpoint) as PiInsightCheckpoint | SegmentedInsightCheckpoint : null
+      if (checkpoint && !['pi-insight-v1', 'segmented-insight-v1'].includes(checkpoint.version)) {
         throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
       }
-      if (checkpoint?.report && (checkpoint.version === 1 || !initial.methodology || usesLegacyInsightCitations(initial.methodology))) {
-        checkpoint.report = restoreStoredInsightReport(checkpoint.report)
-      }
-      const processor = resumeProcessor ?? await analysisProcessor(id, initial.task.conversationId,
-        checkpoint && checkpoint.version !== 1 ? checkpoint.processing : initial.processing)
+      const methodology = initial.methodology
+      if (!methodology) throw new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '请重新发起洞察。')
+      const processor = resumeProcessor ?? await analysisProcessor(id, initial.task.conversationId, checkpoint?.processing ?? initial.processing)
       if (signal.aborted) return
-      const values = initial.systemPrompts ?? defaultPrompts
-      const prompts = 'insight' in values ? defaultInsightPrompts : legacyStagePrompts(values)
-      const editablePrompt = 'insight' in values ? values.insight : [prompts.reading, prompts.checking, prompts.writing].join('\n')
-      const legacy = checkpoint?.version === 1 ? checkpoint : null
-      if (legacy && !['reading', 'checking', 'writing'].includes(legacy.stage)) {
-        throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
-      }
-      phase = legacy?.stage ?? 'reading'
+      const editablePrompt = initial.systemPrompts?.insight ?? defaultPrompts.insight
+      phase = 'reading'
       operation.event(phase, { messageCount: initial.snapshot.sources.length, readCount: analyzedMessages })
       const running = await storage<AnalysisTask>('saveAnalysis', id, { state: 'running', error: undefined })
       const elapsedSample = { elapsedMs: running.elapsedMs ?? 0, sampledAtMs: Date.now() }
@@ -400,11 +380,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         })
         return { originals, sources }
       }
-      const read = async (messageIds: readonly string[], excerpts?: readonly InsightJudgmentSource[]) => {
-        const { originals, sources } = await readSegment(messageIds)
-        if (excerpts?.length) verifyInsightExcerpts(originals, excerpts)
-        return sources
-      }
+      const read = async (messageIds: readonly string[]) => (await readSegment(messageIds)).sources
       async function saveElapsed(elapsedMs: number, sampledAtMs: number) {
         const snapshot = await storage<AnalysisTask>('saveInsightElapsed', id, elapsedMs).catch(error => {
           scopedLog({ sub: 'storage', event: 'persist.failed', lvl: 'WARN', ...captureFailure(error), data: { target: 'insightElapsed' } })
@@ -417,7 +393,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         }
       }
       const configuredProtocol = initial.model.protocol ?? defaultModelProtocol
-      const effectiveProtocol = legacy ? configuredProtocol : insightModelProtocol(initial.model)
+      const effectiveProtocol = insightModelProtocol(initial.model)
       const effectiveThinking = await acceptedThinking({ ...initial.model, protocol: effectiveProtocol }, initial.task.thinkingLevel)
       let lastMode: string | undefined
       function context(pipeline: string, mode: string) {
@@ -431,8 +407,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             ...(startReason === 'modelSwitch' && before && { modelBefore: before.modelId, modelAfter: initial.model.id,
               coveredBefore: before.analyzedMessages, coveredAfter: initial.task.analyzedMessages, totalBefore: before.totalMessages, totalAfter: initial.task.totalMessages }) }) })
       }
-      if (legacy) context('legacy', 'legacy')
-      const report = !legacy ? await withInsightClock(elapsedSample.elapsedMs, signal, saveElapsed, async (sample, persist) => {
+      const report = await withInsightClock(elapsedSample.elapsedMs, signal, saveElapsed, async (sample, persist) => {
         const save = (state: PiInsightCheckpoint | SegmentedInsightCheckpoint, receipt?: InsightReceipt, card?: InsightEvidenceCardRecord) => persist(async () => {
           const { elapsedMs, sampledAtMs } = sample()
           const task = await storage<AnalysisTask>('saveInsightCheckpoint', id, JSON.stringify(state), state.coverage.coveredMessageIds, elapsedMs, receipt, card)
@@ -454,49 +429,21 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
           },
         }
         let segments = checkpoint?.version === 'segmented-insight-v1' ? checkpoint.segments : undefined
-        if (initial.methodology && !checkpoint && supportsSegmentPlanning(initial.methodology)) {
+        if (!checkpoint) {
           const limits = await resolveAgentModelCapacity({ ...initial.model, protocol: insightModelProtocol(initial.model) }, common.thinkingLevel)
-          const methodology = initial.methodology
           segments = await planSnapshotSegments(initial.snapshot, read,
             total => methodologySegmentBudget(limits.maxInputTokens, methodology, editablePrompt, '', total), signal)
         }
         if (checkpoint?.version === 'segmented-insight-v1' || (segments && segments.length > 1)) {
-          if (!initial.methodology || !segments) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
+          if (!segments) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
           context('segmented', 'segment')
-          return generateSegmentedInsight({ ...common, methodology: initial.methodology, editablePrompt, segments, readSegment,
+          return generateSegmentedInsight({ ...common, methodology, editablePrompt, segments, readSegment,
             checkpoint: checkpoint?.version === 'segmented-insight-v1' ? checkpoint : null,
             listCards: () => storage<InsightEvidenceCardRecord[]>('listInsightEvidenceCards', id) })
         }
         context('pi', 'direct')
-        return generatePiInsight({ ...common, ...(initial.methodology ? { methodology: initial.methodology, editablePrompt } : { prompts }),
+        return generatePiInsight({ ...common, methodology, editablePrompt,
           checkpoint: checkpoint?.version === 'pi-insight-v1' ? checkpoint : null, segments })
-      }) : await generateInsight({ snapshot: initial.snapshot, conversationId: initial.task.conversationId, model: initial.model,
-        prompts, limits: defaultInsightRunLimits, checkpoint: legacy, elapsedMs: running.elapsedMs, thinkingLevel: initial.task.thinkingLevel }, {
-        signal, onText: () => {},
-        log: scopedLog, prepareNotes: processor?.data,
-        onRetryPlanned: (shrink, error) => { pendingRetry = { stage: shrink ? 'shrink' : 'retry', code: diagnosticErrorCode(error) } },
-        onUnknown: (stage, index) => operation.event('requestUnknown', { phase: stage, attempt: index }),
-        read,
-        saveCheckpoint: async (state, sampledAtMs) => {
-          const snapshot = await storage<AnalysisTask>('saveInsightCheckpoint', id, JSON.stringify(state), state.coveredMessageIds, state.elapsedMs)
-          elapsedSample.elapsedMs = state.elapsedMs
-          elapsedSample.sampledAtMs = sampledAtMs
-          analyzedMessages = snapshot.analyzedMessages
-          attempt = state.callsReserved
-          batch = state.pendingRead ? state.readLayouts.length + 1 : undefined
-          const counts = { readCount: analyzedMessages, messageCount: initial.snapshot.sources.length,
-            batch: batch ?? state.readLayouts.length, totalBatches: state.stage !== 'reading' ? state.readLayouts.length : undefined }
-          operation.event(state.stage, counts)
-          phase = state.stage
-          notify(snapshot)
-        },
-        saveElapsed,
-        run: (input, runtimeOptions) => schedule(0, async () => {
-          await storage('analysisContext', id)
-          const retry = pendingRetry
-          pendingRetry = undefined
-          return runTrackedModel('analysis', id, randomUUID(), { ...input, apiKey: await modelSecret(initial.model) }, runtimeOptions.signal, runtimeOptions.onText, operation, { phase, batch, attempt }, retry)
-        }, runtimeOptions.signal),
       })
       signal.throwIfAborted()
       phase = 'saving'
@@ -509,14 +456,12 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       operation.end('success', { reqNo, phase, statePersisted: true, readCount: snapshot.analyzedMessages })
     } catch (error) {
       if (!signal.aborted) {
-        if (error instanceof InsightBudgetError) operation.event('budget', { phase, budget: error.budget.name, limit: error.budget.limit })
         const code = diagnosticErrorCode(error)
         const failureAtMs = Date.now()
         const primary = captureFailure(error)
         scopedLog({ sub: 'insight', event: 'insight.failed', lvl: 'ERROR', reqNo, ...primary,
           data: { ...(error instanceof InsightValidationError && error.facts), phase,
-            ...(analyzedMessages !== undefined && { readCount: analyzedMessages }),
-            ...(error instanceof InsightBudgetError && { budget: error.budget.name, limit: error.budget.limit }) } })
+            ...(analyzedMessages !== undefined && { readCount: analyzedMessages }) } })
         const patch = { state: 'failed' as const, error: explanation(error), failureAtMs, failureOperationId: operation.id }
         let statePersisted = false
         try {
@@ -549,49 +494,33 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       }
     }
   }
-  async function executeTurn(submitted: AiTurn, signal: AbortSignal, operation: AiOperation) {
+  async function executeTurn(submitted: AiTurn, conversationId: string, signal: AbortSignal, operation: AiOperation) {
     const id = submitted.id
     let latest = submitted
     let writes = Promise.resolve()
     let phase = 'generate'
     operation.event('queued')
     try {
-      let context = await storage<TurnContext>('turnContext', id)
       if (signal.aborted) return
       latest = await saveTurn(id, { state: 'running', error: undefined })
       const result = await schedule(1, async () => {
         if (signal.aborted) throw new DOMException('已停止', 'AbortError')
-        const processing = await options.processing?.(context.conversationId)
-        context = await storage<TurnContext>('turnContext', id, processing?.settings)
+        const processing = await options.processing?.(conversationId)
+        const context = await storage<TurnContext>('turnContext', id, processing?.settings)
         const processor = processing && createMessageProcessor(processing.settings, processing.members)
         const signature = processing ? hash(processing.settings) : undefined
-        const profile = processor ? processor.data(context.profile) : context.profile
-        if (processor && profile?.judgments) {
-          for (const item of profile.judgments) {
-            if (item.content) item.text = item.content.map(part => part.text).join('')
-          }
-        }
-        const dialogueDefault = context.methodology ? dialogueSystem : legacyPrompts.dialogue
+        if (!context.methodology) throw new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '请重新提问。')
         const prompt = JSON.stringify({ question: processor ? processor.text(context.turn.prompt) : context.turn.prompt, references: processor ? processor.messages(context.references, context.referenceBreaks) : context.references })
-        // 默认提示词继续使用升级前的断点目录，自定义提示词单独隔离。
         const keyParts = ['thread', context.turn.threadId, context.selfFingerprint, context.model.id, context.model.version, context.skill?.id, context.skill?.version, signature]
-        if (context.methodology) keyParts.push(context.systemPrompt ?? dialogueDefault, context.methodology.fingerprint)
-        else if (context.systemPrompt && context.systemPrompt !== dialogueDefault) keyParts.push(context.systemPrompt)
+        keyParts.push(context.systemPrompt ?? dialogueSystem, context.methodology.fingerprint)
         const key = hash(keyParts)
         const capacity = await resolveAgentModelCapacity(context.model, context.turn.thinkingLevel)
         const budget = capacity.maxInputTokens - 1000
         const historyBudget = Math.min(budget, capacity.contextWindow - 1000 - minimumTurnOutput(context.model))
         const promptSize = Buffer.byteLength(prompt)
-        const editable = context.systemPrompt ?? dialogueDefault
-        let instruction: string, instructionSize: number
-        if (context.methodology) {
-          const fitted = fitDialogueInstructions(context.methodology, editable, profile, context.skill?.content, historyBudget - promptSize - 2)
-          instruction = fitted.text
-          instructionSize = fitted.tokens
-        } else {
-          instruction = `${editable}\n相关画像：${JSON.stringify(profile)}${context.skill ? `\n本轮技能：\n${context.skill.content}` : ''}`
-          instructionSize = Buffer.byteLength(instruction)
-        }
+        const editable = context.systemPrompt ?? dialogueSystem
+        const { text: instruction, tokens: instructionSize } = fitDialogueInstructions(context.methodology, editable,
+          context.profile, context.skill?.content, historyBudget - promptSize - 2)
         const fixedSize = instructionSize + promptSize
         if (fixedSize > historyBudget) throw new BoundaryError('CONTEXT_TOO_LARGE', '当前问题或引用超出模型容量，请减少引用或选择更大上下文的模型。')
         let history = context.history.map(item => {
@@ -641,7 +570,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             ...captureFailure(secondary), causedBy: evidence.failureId, data: { target: 'turn' } })
           if (activeState(latest)) {
             const snapshot = { ...latest, state: 'failed' as const, error: message, eventSequence: latest.eventSequence + 1 }
-            unsavedTurns.set(id, { ...snapshot, conversationId: active.get('turn:' + id)?.conversationId })
+            unsavedTurns.set(id, { ...snapshot, conversationId })
             publish({ kind: 'turn', snapshot })
           }
         }
@@ -710,7 +639,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     confirmAnalysis: input => control(() => submitTask('analysis', async () => {
       const task = visibleFailure(unsavedAnalyses, await storage<AnalysisTask>('confirmAnalysis', input))
       return { task, conversationId: task.conversationId }
-    }, (task, signal, operation) => {
+    }, (task, _conversationId, signal, operation) => {
       operation.bind(task.id, task.createdAtMs)
       operation.event('queued', { messageCount: task.totalMessages })
       publish({ kind: 'analysis', snapshot: task }, input.token)
@@ -727,6 +656,12 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     },
     listAnalyses: async id => (await storage<AnalysisTask[]>('listAnalyses', id)).map(task => withElapsedSample(visibleFailure(unsavedAnalyses, task))),
     getReport: id => storage('getReport', id),
+    exportReport: id => {
+      if (!options.selectReportExportPath) throw new BoundaryError('REPORT_UNAVAILABLE', '请在报告阅读页导出。')
+      return exportInsightReport(id, {
+        getAnalysis: taskId => storage('getAnalysis', taskId), getReport: taskId => storage('getReport', taskId),
+      }, options.selectReportExportPath)
+    },
     previewInsightScope: input => storage('previewInsightScope', input),
     readInsightCitation: input => storage('readInsightCitation', input),
     renameAnalysis: input => control(async () => {
@@ -793,7 +728,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             selected = { ...replacement, thinkingLevel }
           }
           const context = await storage<AnalysisContext>('analysisContext', id)
-          const saved = context.checkpoint ? parsePrivateJson(context.checkpoint) as PiInsightCheckpoint | SegmentedInsightCheckpoint | InsightCheckpoint : null
+          const saved = context.checkpoint ? parsePrivateJson(context.checkpoint) as PiInsightCheckpoint | SegmentedInsightCheckpoint : null
           const processor = await analysisProcessor(id, current.conversationId,
             saved?.version === 'pi-insight-v1' || saved?.version === 'segmented-insight-v1' ? saved.processing : context.processing)
           const task = await storage<AnalysisTask>('resumeAnalysis', id, ...(selected ? [selected] : []))
@@ -830,16 +765,16 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       const { model } = await storage<{ model: AiModel }>('modelSecret', input.modelId)
       const turn = visibleFailure(unsavedTurns, await storage<AiTurn>('createTurn', { ...input, thinkingLevel: await acceptedThinking(model, input.thinkingLevel) }))
       return { task: turn, conversationId: thread.conversationId }
-    }, (turn, signal, operation) => executeTurn(turn, signal, operation))),
+    }, executeTurn)),
     retryTurn: id => control(async () => {
-      const context = await storage<TurnContext>('turnContext', id)
-      available(context.conversationId)
+      const { turn: previous, conversationId } = await storage<{ turn: AiTurn; conversationId: string }>('getTurn', id)
+      available(conversationId)
       const unsaved = unsavedTurns.get(id)
-      if (unsaved && activeState(context.turn)) await storage('saveTurn', id, { state: 'failed', error: unsaved.error })
+      if (unsaved && activeState(previous)) await storage('saveTurn', id, { state: 'failed', error: unsaved.error })
       const turn = await storage<AiTurn>('beginRetryTurn', id)
       unsavedTurns.delete(id)
       const operation = aiOperation(options.diagnostics, 'conversation', 'send')
-      launch('turn:' + id, context.conversationId, signal => operationContext.run({ opId: operation.id, taskId: id }, executeTurn, turn, signal, operation), turn.modelId)
+      launch('turn:' + id, conversationId, signal => operationContext.run({ opId: operation.id, taskId: id }, executeTurn, turn, conversationId, signal, operation), turn.modelId)
       return turn
     }),
     stopTurn: id => control(async () => { active.get(`turn:${id}`)?.abort.abort(); return saveTurn(id, { state: 'stopped' }) }),

@@ -1,7 +1,7 @@
 import { createRef } from 'react'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { PersonalOverview } from './personal-overview'
 import { useOverviewFeedback } from './use-overview-feedback'
 import type { FeedbackSaver, OverviewData, SourceReference } from './types'
@@ -28,13 +28,13 @@ const data: OverviewData = {
   }],
 }
 
-function Harness({ overview = data, saveFeedback, onImport = () => {}, onOpenSource = () => {}, available = true }: {
+function Harness({ overview = data, saveFeedback, onImport = () => {}, onOpenSource = () => {}, onOpenReport, available = true }: {
   overview?: OverviewData | null; saveFeedback?: FeedbackSaver; onImport?: () => void
-  onOpenSource?: (source: SourceReference) => void; available?: boolean
+  onOpenSource?: (source: SourceReference) => void; onOpenReport?: () => void; available?: boolean
 }) {
   const feedback = useOverviewFeedback(saveFeedback)
   return <PersonalOverview data={overview ?? undefined} headingRef={createRef()} onReturnToCover={() => {}} onImport={onImport}
-    onOpenSource={onOpenSource} isSourceAvailable={() => available} feedback={feedback} />
+    onOpenSource={onOpenSource} onOpenReport={onOpenReport} isSourceAvailable={() => available} feedback={feedback} />
 }
 
 describe('个人总览', () => {
@@ -44,6 +44,16 @@ describe('个人总览', () => {
     expect(screen.getByRole('button', { name: '返回 Hello' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导入聊天记录' })).toBeInTheDocument()
     expect(screen.queryByLabelText('当前推测类型')).not.toBeInTheDocument()
+  })
+
+  it('已生成的报告四维均无线索时保留阅读入口，打开前不显示人格推测', async () => {
+    const openReport = vi.fn()
+    render(<Harness overview={{ materialStatus: 'ready', discoveries: [], preferences: {} }} onOpenReport={openReport} />)
+    expect(screen.queryByLabelText('当前推测类型')).toBeNull()
+    expect(screen.getAllByText('尚待了解')).toHaveLength(4)
+    expect(openReport).not.toHaveBeenCalled()
+    await userEvent.click(screen.getByRole('button', { name: '查看对话洞察' }))
+    expect(openReport).toHaveBeenCalledOnce()
   })
 
   it('说说看法将焦点移到已有输入框，并保留已写的草稿', async () => {

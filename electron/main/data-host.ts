@@ -18,9 +18,9 @@ export interface DataHost {
 }
 
 function dataExitError(evidence?: FailureEvidence) {
-  const unsupported = evidence?.err.decisionCode === 'DB_VERSION_UNSUPPORTED' || evidence?.err.code === 'DB_VERSION_UNSUPPORTED'
-  const error = new BoundaryError(unsupported ? 'DB_VERSION_UNSUPPORTED' : 'SERVICE_UNAVAILABLE')
-  return evidence ? attachFailure(error, evidence) : error
+  if (!evidence) return new BoundaryError('SERVICE_UNAVAILABLE')
+  const unsupported = evidence.err.decisionCode === 'DB_VERSION_UNSUPPORTED' || evidence.err.code === 'DB_VERSION_UNSUPPORTED'
+  return attachFailure(new BoundaryError(unsupported ? 'DB_VERSION_UNSUPPORTED' : 'SERVICE_UNAVAILABLE'), evidence)
 }
 
 export function startDataHost(userDataPath: string, onUpgrade?: (fromVersion: number, toVersion: number) => void, logging?: ChildHostLogging): DataHost {
