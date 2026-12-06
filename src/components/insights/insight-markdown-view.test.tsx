@@ -111,6 +111,25 @@ it('将代码块和表格置于可用键盘聚焦的滚动区域', () => {
   expect(within(shortRow).getAllByRole('cell').map(cell => cell.textContent)).toEqual(['周日', ''])
 })
 
+it.each([
+  ['**F 是最一致、最清楚的倾向。**你做取舍时', 'F 是最一致、最清楚的倾向。你做取舍时', [['strong', 'F 是最一致、最清楚的倾向。']]],
+  ['**F（情感）**是你最明显的倾向', 'F（情感）是你最明显的倾向', [['strong', 'F（情感）']]],
+  ['你在**「主动确认时间」**上很稳定', '你在「主动确认时间」上很稳定', [['strong', '「主动确认时间」']]],
+  ['中文**[场景](whomi-cite:c1)**中文', '中文场景中文', [['strong', '场景']]],
+  ['中文[**「场景短语」**](whomi-cite:c1)中文', '中文「场景短语」中文', [['strong', '「场景短语」']]],
+  ['***重点。***后面', '重点。后面', [['em', '重点。'], ['strong', '重点。']]],
+  ['**带*斜体*的句子。**后面', '带斜体的句子。后面', [['strong', '带斜体的句子。'], ['em', '斜体']]],
+  ['你在**「先核对时间」**和**「再定地点」**时', '你在「先核对时间」和「再定地点」时',
+    [['strong', '「先核对时间」'], ['strong', '「再定地点」']]],
+  ['你会*「先确认」*再出发', '你会「先确认」再出发', [['em', '「先确认」']]],
+  ['原定~~「周五」~~改期', '原定「周五」改期', [['del', '「周五」']]],
+] as const)('阅读页按原文间距显示 %s 的行内格式', (source, visible, spans) => {
+  render(<InsightMarkdownView {...scenarioProps} markdown={reportBody(source)} onOpenCitation={vi.fn()} />)
+  const paragraph = screen.getAllByRole('paragraph').at(-1)!
+  expect(paragraph.textContent).toBe(visible)
+  expect(Array.from(paragraph.querySelectorAll('strong, em, del'), node => [node.localName, node.textContent])).toEqual(spans)
+})
+
 it('跳过原始标签，Markdown 图片与外部链接只留下可见文字', () => {
   const markdown = [
     '<script>未公开的脚本文本</script>', '<iframe></iframe>', '<svg></svg>',

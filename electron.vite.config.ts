@@ -13,7 +13,9 @@ export default defineConfig((): UserConfig => ({
   main: {
     define: { __WHOMI_BUILD_ID__: JSON.stringify(desktopBuildId(root)) },
     // Pure-ESM remark/unified defaults break under Rolldown CJS __toESM(require(esm), 1).
-    plugins: [externalizeDepsPlugin({ exclude: ['unified', 'remark-parse', 'remark-gfm', 'remark-stringify'] }), strippedSourceMaps(root)],
+    plugins: [externalizeDepsPlugin({ exclude: [
+      'unified', 'remark-parse', 'remark-gfm', 'remark-cjk-friendly', 'remark-cjk-friendly-gfm-strikethrough', 'remark-stringify',
+    ] }), strippedSourceMaps(root)],
     build: { sourcemap: true, rollupOptions: { input: { index: resolve('electron/main/index.ts'), 'data/entry': resolve('electron/data/entry.ts'), 'agent/entry': resolve('electron/agent/entry.ts') }, output: { ...output, format: 'cjs', entryFileNames: '[name].cjs' } } },
   },
   preload: { plugins: [strippedSourceMaps(root)], build: { sourcemap: true, rollupOptions: { input: resolve('electron/preload/index.ts'), output: { ...output, format: 'cjs', entryFileNames: 'index.cjs' } } } },

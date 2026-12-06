@@ -29,8 +29,10 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     dimensions: { EI: 'E / mild', TF: 'T / clear' },
     observations: { EI: '你提到[讨论后恢复精神](cite:1)。', TF: '你会[先列出安排再作决定](cite:1)。' },
     riskNotice: risk,
-    personal: '你提出[逐项确认时间](cite:1)。\n\n- 列出待办\n- 商量时间\n\n> 各自留出休息的时间。',
-    relationship: '[核对安排与分工](cite:1,3)。\n\n| 项目 | 约定 |\n| --- | --- |\n| 场地 | 周五确认 |\n\n' +
+    personal: '你提出[逐项确认时间](cite:1)。\n\n- 列出待办\n- 商量时间\n\n> 各自留出休息的时间。\n\n' +
+      '例句：**F 是最一致、最清楚的倾向。**你做取舍时会先商量。',
+    relationship: '[核对安排与分工](cite:1,3)。\n\n你在**「主动确认时间」**上很稳定。\n\n' +
+      '双方用[**「核对安排与分工」**](cite:1,3)概括这次讨论。\n\n| 项目 | 约定 |\n| --- | --- |\n| 场地 | 周五确认 |\n\n' +
       '![外链图说明](' + origin + '/md.png)\n\n[参考外链](https://example.invalid/doc)',
   })
   const drafts = []
@@ -107,6 +109,16 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     await expect(save).toHaveCount(1)
     await expect(save).toBeEnabled()
     const article = page.getByRole('article')
+    for (const [bold, sentence] of [
+      ['F 是最一致、最清楚的倾向。', '例句：F 是最一致、最清楚的倾向。你做取舍时会先商量。'],
+      ['「主动确认时间」', '你在「主动确认时间」上很稳定。'],
+      ['「核对安排与分工」', '双方用「核对安排与分工」概括这次讨论。'],
+    ]) {
+      const paragraph = article.locator('p').filter({ hasText: sentence })
+      await expect(paragraph).toHaveText(sentence)
+      await expect(paragraph.locator('strong')).toHaveText(bold)
+    }
+    await expect(article.getByRole('button', { name: '「核对安排与分工」', exact: true }).locator('strong')).toBeVisible()
     await expect(article.locator('img, a, script')).toHaveCount(0)
     for (const label of ['外链图说明', '参考外链']) await expect(article.getByText(label, { exact: true })).toBeVisible()
     await expect(article.getByRole('table').getByRole('cell')).toHaveText(['场地', '周五确认'])
@@ -160,6 +172,10 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     for (const expected of [...meta, '在这段关系里的 MBTI 倾向', 'E?T?', 'E · 温和外向', 'T · 明显思考',
       ...headings.map(text => '#### ' + text), scene, '外链图说明', '参考外链']) expect(markdown).toContain(expected)
     expect(markdown).toContain('> **风险提示**：' + risk)
+    expect(markdown).toContain('例句：**F 是最一致、最清楚的倾向。** 你做取舍时会先商量。')
+    expect(markdown).toContain('你在 **「主动确认时间」** 上很稳定。')
+    expect(markdown).toContain('双方用 **「核对安排与分工」** 概括这次讨论。')
+    expect(markdown).not.toMatch(/&#x[\da-f]+;/i)
     expect(markdown).not.toMatch(/^---\s*$|(?:whomi-)?cite:|<script|onerror|\[核对安排与分工\]/im)
     const existing = join(files, 'existing.md'), sentinel = '保留这份合成原件。'
     await writeFile(existing, sentinel)

@@ -1,4 +1,6 @@
 import type { Heading, Link, Nodes, Root, RootContent } from 'mdast'
+import remarkCjkFriendly from 'remark-cjk-friendly'
+import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
@@ -48,7 +50,12 @@ export class InsightMarkdownParseError extends Error {
   }
 }
 
-const insightMarkdown = unified().use(remarkParse).use(remarkGfm).use(remarkStringify, { bullet: '-', emphasis: '*', strong: '*' })
+const insightMarkdown = unified()
+  .use(remarkParse)
+  .use(remarkGfm)
+  .use(remarkCjkFriendly)
+  .use(remarkCjkFriendlyGfmStrikethrough)
+  .use(remarkStringify, { bullet: '-', emphasis: '*', strong: '*' })
 
 function visibleSegments(node: Nodes, segments: string[] = []): string[] {
   if (node.type === 'text' || node.type === 'inlineCode' || node.type === 'code') segments.push(node.value)
@@ -585,12 +592,64 @@ export function extractInsightVisibleDocument({ markdown, riskNotice, dimensions
 
 function exportChildren(parent: { children: RootContent[] }) {
   const children: RootContent[] = []
-  for (const child of parent.children) {
-    if ('children' in child) exportChildren(child)
-    if (child.type === 'link') children.push(...child.children)
-    else children.push(child)
-  }
+  for (const child of parent.children) appendExportChild(children, child)
   parent.children = children
+}
+
+function isInlineFormatting(node: Nodes) {
+  return node.type === 'strong' || node.type === 'emphasis' || node.type === 'delete'
+}
+
+function appendExportChild(siblings: RootContent[], node: RootContent) {
+  if (node.type === 'text' && !node.value) return
+  const previous = siblings.at(-1)
+  if (node.type === 'link') {
+    for (const child of node.children) appendExportChild(siblings, child)
+  } else if (previous && isInlineFormatting(previous) && node.type === previous.type) {
+    // 引用边界消失后，内层相接的同类标记也需要合并。
+    for (const child of node.children) appendExportChild(previous.children, child)
+  } else {
+    if ('children' in node) exportChildren(node)
+    if (!isInlineFormatting(node) || node.children.length) siblings.push(node)
+  }
+}
+
+function exportEdge(node: RootContent, index: 0 | -1, insideFormatting = false): 'word' | 'punctuation' | undefined {
+  if (isInlineFormatting(node)) {
+    const child = node.children.at(index)
+    if (!child) return
+    // **_斜体_** 和 ~~**粗体**~~ 的内侧标记会阻止外层标记贴着文字开闭。
+    if (insideFormatting && isInlineFormatting(child) && (node.type === 'delete' ||
+      (node.type === 'strong' && node.children.length === 1 && child.type === 'emphasis'))) return 'punctuation'
+    return exportEdge(child, index, insideFormatting && child.type !== 'delete')
+  }
+  if (node.type === 'inlineCode') return 'punctuation'
+  if (node.type !== 'text') return
+  const character = (index === 0 ? /^./su : /.$/su).exec(node.value)?.[0]
+  if (character && !/\s/u.test(character)) return /[\p{P}\p{S}]/u.test(character) ? 'punctuation' : 'word'
+}
+
+function needsExportSpace(span: RootContent, neighbor: RootContent, side: 'before' | 'after') {
+  const before = side === 'before'
+  return isInlineFormatting(span) && exportEdge(neighbor, before ? -1 : 0) === 'word' &&
+    exportEdge(span, before ? 0 : -1, true) === 'punctuation'
+}
+
+function spaceExportFormatting(root: Root) {
+  for (const parent of descendants(root)) {
+    if (!('children' in parent) || !parent.children.some(isInlineFormatting)) continue
+    const children: RootContent[] = []
+    for (const child of parent.children) {
+      const previous = children.at(-1)
+      if (previous && (needsExportSpace(child, previous, 'before') || needsExportSpace(previous, child, 'after'))) {
+        if (previous.type === 'text') previous.value += ' '
+        else if (child.type === 'text') child.value = ' ' + child.value
+        else children.push({ type: 'text', value: ' ' })
+      }
+      children.push(child)
+    }
+    parent.children = children
+  }
 }
 
 type InsightExportOptions = InsightDocumentOptions & {
@@ -609,6 +668,7 @@ export function formatExportInsightMarkdown(options: InsightExportOptions): stri
     headings.get(axis)!.children = [{ type: 'text', value: formatInsightDimensionHeading(axis, direction, confidence) }]
   }
   exportChildren(root)
+  spaceExportFormatting(root)
 
   const paragraph = (value: string): RootContent => ({ type: 'paragraph', children: [{ type: 'text', value }] })
   const header: RootContent[] = [
