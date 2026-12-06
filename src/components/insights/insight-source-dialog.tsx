@@ -42,13 +42,15 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
   const [activeIndex, setActiveIndex] = useState(0)
   const [pending, setPending] = useState<PendingRead | null>(null)
   const pendingIndex = current && pending?.kind === 'citation' ? pending.index : null
-  const displayIndex = pendingIndex ?? activeIndex
+  const targetIndex = pendingIndex ?? activeIndex
+  const rollbackIndex = targetIndex !== activeIndex ? activeIndex : null
   const activeMessageId = current?.highlightIds[activeIndex]
   const [error, setError] = useState('')
   const [away, setAway] = useState(false)
   const [replyOrigin, setReplyOrigin] = useState<ReplyOrigin>()
   const [replyTarget, setReplyTarget] = useMessageJump()
   const scroll = useRef<HTMLDivElement>(null)
+  const rollbackButton = useRef<HTMLButtonElement>(null)
   const active = useRef<PendingRead | null>(null)
   const source = useRef<AvailableSource>(undefined)
   const retry = useRef<() => void>(() => {})
@@ -85,12 +87,18 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     track(request)
     const input = messageId === undefined ? { taskId, citationId } : { taskId, citationId, messageId }
     retry.current = () => { void locateCitation(index, messageId) }
+    function fail(message: string) {
+      if (rollbackButton.current && document.activeElement === rollbackButton.current) {
+        scroll.current?.focus({ preventScroll: true })
+      }
+      setError(message)
+    }
     try {
       const next = await readCitation(input)
       if (active.current !== request) return
       if (next.status !== 'available') {
         operation.step('locate', { found: false }); operation.end('failed')
-        setError('引用原文无法定位，请重试。'); return
+        fail('引用原文无法定位，请重试。'); return
       }
       operation.step('read', { count: next.page.items.length })
       source.current = next
@@ -100,7 +108,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     } catch (failure) {
       if (active.current !== request) return
       operation.end('failed', failure)
-      setError(presentDiagnosticFailure(failure))
+      fail(presentDiagnosticFailure(failure))
     } finally {
       finish(request)
     }
@@ -150,10 +158,16 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     setAway(awayFromCitation(viewport, activeMessageId))
   })
 
-  function stepCitation(delta: number) {
-    const nextIndex = displayIndex + delta
-    const targetId = current?.highlightIds[nextIndex]
-    if (targetId !== undefined) void locateCitation(nextIndex, targetId)
+  function stepCitation(delta: -1 | 1, trigger: HTMLButtonElement) {
+    if (!current) return
+    const nextIndex = targetIndex + delta
+    const targetId = current.highlightIds[nextIndex]
+    if (targetId === undefined) return
+    const boundary = delta < 0 ? 0 : current.highlightIds.length - 1
+    if (document.activeElement === trigger && nextIndex === boundary) {
+      scroll.current?.focus({ preventScroll: true })
+    }
+    void locateCitation(nextIndex, targetId)
   }
 
   function displayReply(previous: AvailableSource, page: MessagePage, anchor: MessageAnchor, origin?: ReplyOrigin) {
@@ -242,7 +256,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
         <header className="insight-source-heading"><div><h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p></div>
           <button type="button" autoFocus className="insight-source-close" aria-label="关闭原文" onClick={onClose}><X aria-hidden="true" /></button>
         </header>
-        {pending && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
+        {pending && pendingIndex === null && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
           {current && <ReadOnlyMessages messages={current.page.items}
             highlightIds={current.highlightIds} activeCitationId={activeMessageId}
@@ -262,9 +276,14 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
             void locateCitation(activeIndex, activeIndex === 0 ? undefined : activeMessageId)
           }}>回到引用</button>}
           <div className="insight-source-navigation">
-            <button type="button" disabled={displayIndex === 0} onClick={() => stepCitation(-1)}>上一条</button>
-            <span aria-live="polite" aria-atomic="true">{displayIndex + 1} / {current.highlightIds.length}</span>
-            <button type="button" disabled={displayIndex === current.highlightIds.length - 1} onClick={() => stepCitation(1)}>下一条</button>
+            {pendingIndex !== null && <span role="status">正在定位第 {pendingIndex + 1} 条</span>}
+            <div className="insight-source-navigation-controls">
+              <button ref={rollbackIndex === 0 ? rollbackButton : undefined} type="button"
+                disabled={targetIndex === 0} onClick={event => stepCitation(-1, event.currentTarget)}>上一条</button>
+              <span aria-live="polite" aria-atomic="true">{activeIndex + 1} / {current.highlightIds.length}</span>
+              <button ref={rollbackIndex === current.highlightIds.length - 1 ? rollbackButton : undefined} type="button"
+                disabled={targetIndex === current.highlightIds.length - 1} onClick={event => stepCitation(1, event.currentTarget)}>下一条</button>
+            </div>
           </div>
         </footer>}
       </section>

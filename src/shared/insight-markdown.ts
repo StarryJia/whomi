@@ -1,4 +1,4 @@
-import type { Heading, Link, Nodes, Root, RootContent } from 'mdast'
+import type { Break, Heading, Link, Nodes, Parents, Root, RootContent, Text } from 'mdast'
 import remarkCjkFriendly from 'remark-cjk-friendly'
 import remarkCjkFriendlyGfmStrikethrough from 'remark-cjk-friendly-gfm-strikethrough'
 import remarkGfm from 'remark-gfm'
@@ -590,58 +590,162 @@ export function extractInsightVisibleDocument({ markdown, riskNotice, dimensions
   }
 }
 
-function exportChildren(parent: { children: RootContent[] }) {
-  const children: RootContent[] = []
-  for (const child of parent.children) appendExportChild(children, child)
-  parent.children = children
+type InlineFormat = 'strong' | 'emphasis' | 'delete'
+
+function exportChildren(parent: Parents, activeFormats: ReadonlySet<InlineFormat> = new Set()) {
+  const children = parent.children
+  parent.children = []
+  for (const child of children) appendExportChild(parent, child, activeFormats)
 }
 
 function isInlineFormatting(node: Nodes) {
   return node.type === 'strong' || node.type === 'emphasis' || node.type === 'delete'
 }
 
-function appendExportChild(siblings: RootContent[], node: RootContent) {
+function appendExportChild(parent: Parents, node: RootContent, activeFormats: ReadonlySet<InlineFormat>) {
   if (node.type === 'text' && !node.value) return
+  const siblings: RootContent[] = parent.children
   const previous = siblings.at(-1)
-  if (node.type === 'link') {
-    for (const child of node.children) appendExportChild(siblings, child)
-  } else if (previous && isInlineFormatting(previous) && node.type === previous.type) {
+  if (node.type === 'link' || (isInlineFormatting(node) && activeFormats.has(node.type))) {
+    for (const child of node.children) appendExportChild(parent, child, activeFormats)
+    return
+  }
+  const nestedFormats = isInlineFormatting(node) ? new Set(activeFormats).add(node.type) : activeFormats
+  if (previous && isInlineFormatting(previous) && node.type === previous.type) {
     // 引用边界消失后，内层相接的同类标记也需要合并。
-    for (const child of node.children) appendExportChild(previous.children, child)
+    for (const child of node.children) appendExportChild(previous, child, nestedFormats)
   } else {
-    if ('children' in node) exportChildren(node)
+    if ('children' in node) exportChildren(node, nestedFormats)
     if (!isInlineFormatting(node) || node.children.length) siblings.push(node)
   }
 }
 
-function exportEdge(node: RootContent, index: 0 | -1, insideFormatting = false): 'word' | 'punctuation' | undefined {
+const markdownWhitespace = /[\t\n\f\r\p{Zs}]/u
+const collapsibleWhitespace = /[\t\n\f\r ]/
+
+function edgeWhitespaceLength(value: string, edge: 0 | -1, whitespace: RegExp) {
+  let length = 0
+  while (length < value.length && whitespace.test(value[edge === 0 ? length : value.length - 1 - length])) length++
+  return length
+}
+
+function takeExportWhitespace(children: RootContent[], edge: 0 | -1, pattern = markdownWhitespace, includeBreaks = true) {
+  const first = edge === 0
+  const whitespace: (Text | Break)[] = []
+  let emptyNodes = 0
+  for (; emptyNodes < children.length; emptyNodes++) {
+    const node = children.at(first ? emptyNodes : -1 - emptyNodes)!
+    if (node.type === 'break' && includeBreaks) {
+      whitespace.push(node)
+      continue
+    }
+    if (node.type !== 'text') break
+    const length = edgeWhitespaceLength(node.value, edge, pattern)
+    if (!length) break
+    const part = first ? node.value.slice(0, length) : node.value.slice(-length)
+    whitespace.push({ type: 'text', value: part })
+    node.value = first ? node.value.slice(length) : node.value.slice(0, -length)
+    if (node.value) break
+  }
+  if (emptyNodes) children.splice(first ? 0 : children.length - emptyNodes, emptyNodes)
+  return first ? whitespace : whitespace.reverse()
+}
+
+function liftExportWhitespace(parent: Parents) {
+  const children: RootContent[] = []
+  const keepEdgeWhitespace = isInlineFormatting(parent)
+  let pendingWhitespace = ''
+  function append(child?: RootContent) {
+    let trailing = ''
+    if (child?.type === 'text') {
+      const { value } = child
+      const start = edgeWhitespaceLength(value, 0, collapsibleWhitespace)
+      pendingWhitespace += value.slice(0, start)
+      if (start === value.length) return
+      const end = value.length - edgeWhitespaceLength(value, -1, collapsibleWhitespace)
+      child.value = value.slice(start, end)
+      trailing = value.slice(end)
+    }
+    // 同一处软换行的空白可能来自多个引用或格式节点。
+    if (pendingWhitespace) {
+      const newline = /\r\n?|\n/.exec(pendingWhitespace)?.[0]
+      if (children.at(-1)?.type !== 'break') {
+        children.push({ type: 'text', value: newline ?? pendingWhitespace })
+      }
+    }
+    if (child) children.push(child)
+    pendingWhitespace = trailing
+  }
+  for (const child of parent.children) {
+    if ('children' in child) liftExportWhitespace(child)
+    if (isInlineFormatting(child)) {
+      takeExportWhitespace(child.children, 0).forEach(append)
+      if (!child.children.length) continue
+      const trailing = takeExportWhitespace(child.children, -1)
+      append(child)
+      trailing.forEach(append)
+    } else {
+      append(child)
+    }
+  }
+  append()
+  if (!keepEdgeWhitespace) {
+    // 段首可保留硬换行，段尾硬换行的反斜杠会被读作正文。
+    takeExportWhitespace(children, 0, collapsibleWhitespace, false)
+    takeExportWhitespace(children, -1, collapsibleWhitespace)
+  }
+  parent.children = children
+}
+
+function exportEdge(node: RootContent, index: 0 | -1, insideFormatting = false): string | undefined {
   if (isInlineFormatting(node)) {
     const child = node.children.at(index)
     if (!child) return
     // **_斜体_** 和 ~~**粗体**~~ 的内侧标记会阻止外层标记贴着文字开闭。
-    if (insideFormatting && isInlineFormatting(child) && (node.type === 'delete' ||
-      (node.type === 'strong' && node.children.length === 1 && child.type === 'emphasis'))) return 'punctuation'
+    if (insideFormatting && isInlineFormatting(child)) {
+      if (node.type === 'delete') return '*'
+      if (node.type === 'strong' && node.children.length === 1 && child.type === 'emphasis') return '_'
+    }
     return exportEdge(child, index, insideFormatting && child.type !== 'delete')
   }
-  if (node.type === 'inlineCode') return 'punctuation'
-  if (node.type !== 'text') return
-  const character = (index === 0 ? /^./su : /.$/su).exec(node.value)?.[0]
-  if (character && !/\s/u.test(character)) return /[\p{P}\p{S}]/u.test(character) ? 'punctuation' : 'word'
+  if (node.type === 'inlineCode') return '`'
+  if (node.type === 'text') return (index === 0 ? /^./su : /.$/su).exec(node.value)?.[0]
+}
+
+function isNonCjkExportWord(character: string) {
+  if (/[\p{P}\p{S}\ufe00-\ufe0e\u{e0100}-\u{e01ef}]/u.test(character)) return false
+  if (/[\p{Ideographic}\p{sc=Hangul}\p{sc=Hiragana}\p{sc=Katakana}]/u.test(character)) return false
+  // 带圈数字 U+3248–U+324F 宽度不定，算筹数字 U+1D360–U+1D376 属于宽字符。
+  return !/[\u2e80-\u3247\u3250-\ua4cf\uff00-\uffef\u{16fe0}-\u{16fff}\u{1d360}-\u{1d376}]/u.test(character)
 }
 
 function needsExportSpace(span: RootContent, neighbor: RootContent, side: 'before' | 'after') {
-  const before = side === 'before'
-  return isInlineFormatting(span) && exportEdge(neighbor, before ? -1 : 0) === 'word' &&
-    exportEdge(span, before ? 0 : -1, true) === 'punctuation'
+  if (!isInlineFormatting(span)) return false
+  // 相邻的粗斜体标记会触发下划线切换和正文实体编码。
+  if (span.type === 'strong' && neighbor.type === 'emphasis') return true
+  const edge = side === 'before' ? 0 : -1
+  const outside = exportEdge(neighbor, edge === 0 ? -1 : 0)
+  if (!outside || /\s/u.test(outside)) return false
+  const codePoint = outside.codePointAt(0)!
+  // 外侧只信任各解析器都识别的标点，内侧按更宽的标点范围预留间距。
+  if (codePoint <= 0xffff && (/\p{P}/u.test(outside) || (codePoint <= 0x7f && /\p{S}/u.test(outside)))) return false
+  const inside = exportEdge(span, edge, true)
+  if (inside && /[\p{P}\p{S}]/u.test(inside)) return true
+  // 相邻的格式标记会让序列化器把外侧词字符写成实体。
+  const childType = span.children.at(edge)?.type
+  return ((span.type === 'emphasis' && childType === 'strong') || (span.type !== 'delete' && childType === 'delete')) &&
+    neighbor.type === 'text' && isNonCjkExportWord(outside)
 }
 
 function spaceExportFormatting(root: Root) {
   for (const parent of descendants(root)) {
-    if (!('children' in parent) || !parent.children.some(isInlineFormatting)) continue
+    if (!('children' in parent) || !parent.children.some(child => isInlineFormatting(child) || child.type === 'inlineCode')) continue
     const children: RootContent[] = []
     for (const child of parent.children) {
       const previous = children.at(-1)
-      if (previous && (needsExportSpace(child, previous, 'before') || needsExportSpace(previous, child, 'after'))) {
+      if (previous?.type === 'inlineCode' && child.type === 'inlineCode') {
+        children.push({ type: 'text', value: ' ' })
+      } else if (previous && (needsExportSpace(child, previous, 'before') || needsExportSpace(previous, child, 'after'))) {
         if (previous.type === 'text') previous.value += ' '
         else if (child.type === 'text') child.value = ' ' + child.value
         else children.push({ type: 'text', value: ' ' })
@@ -668,6 +772,7 @@ export function formatExportInsightMarkdown(options: InsightExportOptions): stri
     headings.get(axis)!.children = [{ type: 'text', value: formatInsightDimensionHeading(axis, direction, confidence) }]
   }
   exportChildren(root)
+  liftExportWhitespace(root)
   spaceExportFormatting(root)
 
   const paragraph = (value: string): RootContent => ({ type: 'paragraph', children: [{ type: 'text', value }] })

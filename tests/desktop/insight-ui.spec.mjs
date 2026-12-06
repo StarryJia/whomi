@@ -143,6 +143,9 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
         for (let i = 1; i <= 180; i++) {
           notice.run(1000 + i, '合成通知 ' + i, 1000 + i, Date.UTC(2026, 9, 10, 15, 54) + i * 500)
         }
+        // 第二条引用回复同页较早的消息，以便同时核对两个返回入口。
+        writer.exec("INSERT INTO message_keys VALUES(1,'synthetic-insights','earlier-context',230)")
+        writer.exec("INSERT INTO message_replies(message_id,conversation_id,target_message_id,original_id,id_namespace,state) VALUES(2,1,230,'earlier-context','synthetic-insights','resolved')")
       }
       if (${replyExamples}) {
         writer.exec("UPDATE messages SET kind='system',sender_kind='system',member_id=NULL,sender_name='',text='合成系统通知' WHERE id=100")
@@ -709,10 +712,24 @@ test('逐条核对同一处引用，跨页失败后重试，窄窗操作区可�
   const dialog = page.getByRole('dialog', { name: /^原文 · / })
   const viewport = dialog.getByRole('region', { name: '引用聊天记录' })
   const footer = dialog.locator('footer')
+  const citation = btn('从提出建议到应邀出主意')
+  const returnToReply = footer.getByRole('button', { name: '返回引用位置' }), back = footer.getByRole('button', { name: '回到引用' })
   const prev = footer.getByRole('button', { name: '上一条' }), next = footer.getByRole('button', { name: '下一条' })
   const counter = text => footer.getByText(text, { exact: true })
   const active = viewport.locator('[data-citation-active=true]')
   const reads = () => app.evaluate(() => globalThis.citationAnchors)
+  async function expectWrappedFooter(...details) {
+    await expect(returnToReply).toBeVisible()
+    await expect(back).toBeVisible()
+    const area = await viewport.boundingBox(), bar = await footer.boundingBox(), left = await back.boundingBox(), right = await prev.boundingBox()
+    expect(area.height).toBeGreaterThan(0)
+    expect(bar.y).toBeGreaterThanOrEqual(area.y + area.height - 1)
+    expect(right.y).toBeGreaterThanOrEqual(left.y + left.height)
+    for (const control of [returnToReply, back, prev, next, ...details]) await expect(control).toBeInViewport({ ratio: 1 })
+    for (const container of [footer, footer.locator('.insight-source-navigation'), dialog]) {
+      expect(await container.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    }
+  }
   try {
     const task = await page.evaluate(async scope => {
       const [model] = await window.whomi.ai.listModels()
@@ -737,7 +754,7 @@ test('逐条核对同一处引用，跨页失败后重试，窄窗操作区可�
     await expect(prev).toBeDisabled()
     await expect(next).toBeDisabled()
     await btn('关闭原文').click()
-    await btn('从提出建议到应邀出主意').click()
+    await citation.click()
     await expect(counter('1 / 3')).toBeVisible()
     await expect(prev).toBeDisabled()
     await expect(next).toBeEnabled()
@@ -791,29 +808,62 @@ test('逐条核对同一处引用，跨页失败后重试，窄窗操作区可�
       win.setContentSize(480, 760)
     })
     await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([480, 760])
-    await next.click()
-    await expect(active).toHaveAttribute('data-message-id', '3')
     await active.getByRole('button', { name: /查看引用原消息/ }).click()
-    const back = footer.getByRole('button', { name: '回到引用' })
-    await expect(footer.getByRole('button', { name: '返回引用位置' })).toBeVisible()
+    await expect(viewport.locator('[data-message-id="230"]')).toBeFocused()
     await expect(back).toBeVisible()
-    const area = await viewport.boundingBox(), bar = await footer.boundingBox(), left = await back.boundingBox(), right = await prev.boundingBox()
-    expect(bar.y).toBeGreaterThanOrEqual(area.y + area.height - 1)
-    expect(right.y).toBeGreaterThanOrEqual(left.y + left.height)
-    for (const control of [prev, counter('3 / 3'), next, back]) await expect(control).toBeInViewport({ ratio: 1 })
-    expect(await footer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
-    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await expect(viewport.locator('[data-message-id="3"]')).toHaveCount(0)
+    await holdNextSourceReply(app, 'readInsightCitation')
+    await next.press('Enter')
+    await expect.poll(() => app.evaluate(() => typeof globalThis.releaseSourceReply)).toBe('function')
+    await expect(counter('2 / 3')).toBeVisible()
+    await expect(active).toHaveAttribute('data-message-id', '2')
+    const status = footer.getByRole('status')
+    await expect(dialog.getByRole('status')).toHaveCount(1)
+    await expect(status).toHaveText('正在定位第 3 条')
+    await expect(status).toBeVisible()
+    await expect(viewport).toHaveAttribute('aria-busy', 'true')
+    await expect(prev).toBeEnabled()
+    await expect(next).toBeDisabled()
+    await expect(viewport).toBeFocused()
+    await expect(viewport).toHaveCSS('outline-style', 'solid')
+    await expectWrappedFooter(counter('2 / 3'), status)
+    await shot('citation-navigation-pending-narrow')
+    await app.evaluate(() => globalThis.releaseSourceReply())
+    await expect(counter('3 / 3')).toBeVisible()
+    await expect(active).toHaveAttribute('data-message-id', '3')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    await expect(status).toHaveCount(0)
+    await expect(viewport).toBeFocused()
+    await shot('citation-navigation-located-narrow')
+
+    await active.getByRole('button', { name: /查看引用原消息/ }).click()
+    await expectWrappedFooter(counter('3 / 3'))
     await shot('citation-navigation-wrapped-footer')
     await back.click()
     await expect(active).toHaveAttribute('data-message-id', '3')
     await expect(active).toBeInViewport({ ratio: 1 })
     expect(await reads()).toEqual([null, null, '3', '2', '3', '3'])
+
+    await prev.press('Enter')
+    await expect(counter('2 / 3')).toBeVisible()
+    await expect(prev).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(counter('1 / 3')).toBeVisible()
+    await expect(active).toHaveAttribute('data-message-id', '1')
+    await expect(prev).toBeDisabled()
+    await expect(viewport).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+    await expect(citation).toBeFocused()
     expect(h.errors).toEqual([])
     expect(h.fixtureErrors).toEqual([])
   } catch (error) {
     await shot('citation-navigation-failure').catch(() => {})
     throw error
-  } finally { await h.close() }
+  } finally {
+    try { await app.evaluate(() => globalThis.releaseSourceReply?.()) }
+    finally { await h.close() }
+  }
 })
 
 test('narrow citation dialog ignores late source and context reads after opening another citation', async ({}, info) => {
