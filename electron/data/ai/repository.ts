@@ -487,7 +487,10 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         throw error
       }
       if (!highlightIds) return { status: 'expired' }
-      const window = await queries.locateSource({ conversationId: citation.conversationId, messageId: highlightIds[0], endMessageId: highlightIds.at(-1)! })
+      if (input.messageId !== undefined && !highlightIds.includes(input.messageId)) return { status: 'unavailable' }
+      const window = await queries.locateSource({
+        conversationId: citation.conversationId, messageId: highlightIds[0], endMessageId: highlightIds.at(-1)!,
+      }, input.messageId)
       return window.status === 'available' ? { ...window, highlightIds } : { status: 'expired' }
     },
     analysisContext(taskId: string): AnalysisContext {

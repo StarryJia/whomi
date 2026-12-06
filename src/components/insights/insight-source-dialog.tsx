@@ -12,8 +12,11 @@ import { traceConversation } from '../../data/conversation-diagnostics'
 import './insight-source-dialog.css'
 
 type AvailableSource = Extract<InsightCitationWindow, { status: 'available' }>
-type PendingRead = { kind: 'citation' | 'context' } | { kind: 'reply'; id: string }
-type MessageAnchor = { kind: 'target'; id: string } | { kind: 'reply' | 'context'; id: string; offset: number }
+type LocateOperation = ReturnType<typeof traceConversation>
+type PendingRead = { kind: 'citation'; index: number; messageId?: string; operation: LocateOperation }
+  | { kind: 'context' } | { kind: 'reply'; id: string }
+type MessageAnchor = { kind: 'citation'; id: string; operation?: LocateOperation }
+  | { kind: 'target'; id: string } | { kind: 'reply' | 'context'; id: string; offset: number }
 type ReplyOrigin = { id: string; offset: number; page: MessagePage }
 export type InsightSourceDialogProps = {
   taskId: string; citationId: string; phrase: string; conversationTitle: string
@@ -21,13 +24,13 @@ export type InsightSourceDialogProps = {
   client: Pick<DesktopApi, 'readMessages' | 'locateSource'>; readCitation: AiApi['readInsightCitation']
 }
 
-function citationElements(viewport: HTMLElement) {
-  return Array.from(viewport.querySelectorAll<HTMLElement>('[data-citation=true]'))
+function citationSelector(messageId?: string) {
+  return messageId === undefined ? '[data-citation="true"]' : `[data-message-id="${CSS.escape(messageId)}"][data-citation="true"]`
 }
 
-function awayFromCitation(viewport: HTMLElement) {
+function awayFromCitation(viewport: HTMLElement, activeMessageId?: string) {
   const bounds = viewport.getBoundingClientRect()
-  return !citationElements(viewport).some(item => {
+  return ![...viewport.querySelectorAll<HTMLElement>(citationSelector(activeMessageId))].some(item => {
     const rect = item.getBoundingClientRect()
     return rect.bottom > bounds.top && rect.top < bounds.bottom
   })
@@ -36,35 +39,54 @@ function awayFromCitation(viewport: HTMLElement) {
 export function InsightSourceDialog({ taskId, citationId, phrase, conversationTitle, onClose, returnFocus, client, readCitation }: InsightSourceDialogProps) {
   const heading = useId()
   const [current, setCurrent] = useState<AvailableSource>()
+  const [activeIndex, setActiveIndex] = useState(0)
   const [pending, setPending] = useState<PendingRead | null>(null)
+  const pendingIndex = current && pending?.kind === 'citation' ? pending.index : null
+  const displayIndex = pendingIndex ?? activeIndex
+  const activeMessageId = current?.highlightIds[activeIndex]
   const [error, setError] = useState('')
   const [away, setAway] = useState(false)
   const [replyOrigin, setReplyOrigin] = useState<ReplyOrigin>()
   const [replyTarget, setReplyTarget] = useMessageJump()
   const scroll = useRef<HTMLDivElement>(null)
   const active = useRef<PendingRead | null>(null)
-  const locating = useRef<ReturnType<typeof traceConversation> | null>(null)
   const source = useRef<AvailableSource>(undefined)
   const retry = useRef<() => void>(() => {})
-  const restore = useRef<MessageAnchor | 'citation' | null>(null)
+  const restore = useRef<MessageAnchor | null>(null)
 
   const track = useCallback((request: PendingRead | null) => {
+    if (active.current?.kind === 'citation') active.current.operation.end('unknown')
     active.current = request
     setPending(request)
   }, [])
 
-  const locateCitation = useCallback(async () => {
-    if (active.current?.kind === 'citation') return
-    const request: PendingRead = { kind: 'citation' }
-    locating.current?.end('unknown')
+  const finish = useCallback((request: PendingRead) => {
+    if (active.current !== request) return
+    active.current = null
+    setPending(null)
+  }, [])
+
+  const locateCitation = useCallback(async (index = 0, messageId?: string) => {
+    const previous = source.current
+    const targetId = previous?.highlightIds[index]
+    setError('')
+    if (targetId !== undefined && previous?.page.items.some(message => message.id === targetId)) {
+      track(null)
+      restore.current = { kind: 'citation', id: targetId }
+      setReplyOrigin(undefined); setReplyTarget(undefined)
+      setActiveIndex(index); setAway(false)
+      return
+    }
+    const inFlight = active.current
+    if (inFlight?.kind === 'citation' && (inFlight.index === index || inFlight.messageId === messageId)) return
     const operation = traceConversation('locate')
-    locating.current = operation
+    const request: PendingRead = { kind: 'citation', index, messageId, operation }
     operation.step('read')
     track(request)
-    setError('')
-    retry.current = locateCitation
+    const input = messageId === undefined ? { taskId, citationId } : { taskId, citationId, messageId }
+    retry.current = () => { void locateCitation(index, messageId) }
     try {
-      const next = await readCitation({ taskId, citationId })
+      const next = await readCitation(input)
       if (active.current !== request) return
       if (next.status !== 'available') {
         operation.step('locate', { found: false }); operation.end('failed')
@@ -72,46 +94,41 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
       }
       operation.step('read', { count: next.page.items.length })
       source.current = next
-      restore.current = 'citation'
+      restore.current = { kind: 'citation', id: messageId ?? next.highlightIds[index], operation }
       setReplyOrigin(undefined); setReplyTarget(undefined)
-      setCurrent(next); setAway(false)
+      setCurrent(next); setActiveIndex(index); setAway(false)
     } catch (failure) {
+      if (active.current !== request) return
       operation.end('failed', failure)
-      if (active.current === request) setError(presentDiagnosticFailure(failure))
+      setError(presentDiagnosticFailure(failure))
     } finally {
-      if (active.current === request) track(null)
+      finish(request)
     }
-  }, [taskId, citationId, readCitation, track])
+  }, [taskId, citationId, readCitation, track, finish, setReplyTarget])
 
   useLayoutEffect(() => {
     source.current = undefined
     restore.current = null
-    setCurrent(undefined)
     setReplyOrigin(undefined); setReplyTarget(undefined)
+    setCurrent(undefined); setActiveIndex(0)
     setAway(false)
     void locateCitation()
-    return () => { active.current = null; locating.current?.end('unknown'); locating.current = null }
-  }, [locateCitation])
+    return () => track(null)
+  }, [locateCitation, track, setReplyTarget])
 
-  function returnToCitation() {
-    const viewport = scroll.current
-    const element = viewport && citationElements(viewport)[0]
-    if (!viewport || !element) return false
-    const block = element.getBoundingClientRect().height > viewport.clientHeight ? 'start' : 'center'
-    element.scrollIntoView({ block, behavior: 'instant' })
-    setAway(false)
-    return true
-  }
-
+  // 同页定位也会改变页脚高度，等本次布局完成再对齐消息。
   useLayoutEffect(() => {
     const anchor = restore.current, viewport = scroll.current
     if (!anchor || !viewport) return
     restore.current = null
-    if (anchor === 'citation') {
-      const found = returnToCitation()
-      locating.current?.step('display', { found })
-      locating.current?.end(found ? 'success' : 'failed')
-      locating.current = null
+    if (anchor.kind === 'citation') {
+      const element = viewport.querySelector<HTMLElement>(citationSelector(anchor.id))
+      if (element) {
+        const block = element.getBoundingClientRect().height > viewport.clientHeight ? 'start' : 'center'
+        element.scrollIntoView({ block, behavior: 'instant' })
+      }
+      anchor.operation?.step('display', { found: !!element })
+      anchor.operation?.end(element ? 'success' : 'failed')
       return
     }
     const message = viewport.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(anchor.id)}"]`)
@@ -130,8 +147,14 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
       const offset = Math.max(0, Math.min(anchor.offset, viewport.clientHeight - rect.height))
       viewport.scrollTop += rect.top - viewport.getBoundingClientRect().top - offset
     }
-    setAway(awayFromCitation(viewport))
-  }, [current])
+    setAway(awayFromCitation(viewport, activeMessageId))
+  })
+
+  function stepCitation(delta: number) {
+    const nextIndex = displayIndex + delta
+    const targetId = current?.highlightIds[nextIndex]
+    if (targetId !== undefined) void locateCitation(nextIndex, targetId)
+  }
 
   function displayReply(previous: AvailableSource, page: MessagePage, anchor: MessageAnchor, origin?: ReplyOrigin) {
     const next = { ...previous, page }
@@ -166,7 +189,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     } catch (failure) {
       if (active.current === request) setError(presentDiagnosticFailure(failure))
     } finally {
-      if (active.current === request) track(null)
+      finish(request)
     }
   }
 
@@ -200,14 +223,14 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     } catch (failure) {
       if (active.current === request) setError(presentDiagnosticFailure(failure))
     } finally {
-      if (active.current === request) track(null)
+      finish(request)
     }
   }
 
   function onScroll() {
     const viewport = scroll.current
     if (!viewport || !source.current) return
-    if (viewport.clientHeight > 0) setAway(awayFromCitation(viewport))
+    if (viewport.clientHeight > 0) setAway(awayFromCitation(viewport, activeMessageId))
     if (error || active.current) return
     if (viewport.scrollTop < 120 && source.current.page.beforeCursor) void load('before')
     else if (viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 120 && source.current.page.afterCursor) void load('after')
@@ -222,7 +245,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
         {pending && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
           {current && <ReadOnlyMessages messages={current.page.items}
-            highlightIds={current.highlightIds}
+            highlightIds={current.highlightIds} activeCitationId={activeMessageId}
             replyTargetId={replyTarget?.targetId} onOpenReply={followReply} replyBusy={pending?.kind === 'reply'} />}
         </div>
         {error && <div className="insight-source-error">
@@ -232,14 +255,17 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
             retry.current()
           }}>重试</button>
         </div>}
-        {(replyOrigin || away) && <footer className="insight-source-footer">
+        {current && <footer className="insight-source-footer">
           {replyOrigin && <button type="button" onClick={returnToReply}>返回引用位置</button>}
           {away && <button type="button" onClick={() => {
-            track(null); setError('')
             scroll.current?.focus({ preventScroll: true })
-            if (returnToCitation()) { setReplyOrigin(undefined); setReplyTarget(undefined) }
-            else void locateCitation()
+            void locateCitation(activeIndex, activeIndex === 0 ? undefined : activeMessageId)
           }}>回到引用</button>}
+          <div className="insight-source-navigation">
+            <button type="button" disabled={displayIndex === 0} onClick={() => stepCitation(-1)}>上一条</button>
+            <span aria-live="polite" aria-atomic="true">{displayIndex + 1} / {current.highlightIds.length}</span>
+            <button type="button" disabled={displayIndex === current.highlightIds.length - 1} onClick={() => stepCitation(1)}>下一条</button>
+          </div>
         </footer>}
       </section>
     </div>

@@ -72,12 +72,16 @@ test('报告契约逐项验证正文、风险提示、四维完整性、单处�
   ]) expect(isInsightReport({ ...report, ...invalid })).toBe(false)
 })
 
-test('导出只接受单个任务编号，回执不包含保存路径，场景读取只传任务和引用编号', () => {
+test('导出只接受单个任务编号，回执不包含保存路径，场景读取可指定消息编号', () => {
   expect(() => validateAiCall('exportReport', ['24'])).not.toThrow()
   for (const args of [[], ['0'], ['24', 'path'], [{ taskId: '24' }]]) expect(() => validateAiCall('exportReport', args)).toThrow()
   for (const status of ['saved', 'cancelled']) expect(() => validateAiResult('exportReport', { status })).not.toThrow()
   for (const result of [undefined, { status: 'failed' }, { status: 'saved', path: 'path' }]) expect(() => validateAiResult('exportReport', result)).toThrow()
   const input = { taskId: '24', citationId: 'c1' }
   expect(() => validateAiCall('readInsightCitation', [input])).not.toThrow()
-  expect(() => validateAiCall('readInsightCitation', [{ ...input, messageId: '1' }])).toThrow()
+  expect(() => validateAiCall('readInsightCitation', [{ ...input, messageId: '1' }])).not.toThrow()
+  for (const messageId of ['0', '', 'invalid', 1]) {
+    expect(() => validateAiCall('readInsightCitation', [{ ...input, messageId }])).toThrow()
+  }
+  expect(() => validateAiCall('readInsightCitation', [{ ...input, messageId: '1', extra: true }])).toThrow()
 })

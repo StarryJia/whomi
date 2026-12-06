@@ -60,7 +60,7 @@ async function failNext(app, method, channel = 'whomi:ai-call', hold = false) {
   }, { method, channel, hold })
 }
 
-async function harness({ model = true, self = true, hold = true, reject = true, longReport = false, extraConversations = 0, distinctOverviewJudgments = false, replyExamples = false, safetyExample = false, conversationTitle = syntheticInsightConversation } = {}) {
+async function harness({ model = true, self = true, hold = true, reject = true, longReport = false, extraConversations = 0, distinctOverviewJudgments = false, replyExamples = false, spacedCitation = false, safetyExample = false, conversationTitle = syntheticInsightConversation } = {}) {
   const evidence = test.info().outputPath('screenshots')
   const directory = resolve(await mkdtemp(join(tmpdir(), 'whomi-runtime-insight-ui-')))
   const requests = [], errors = [], fixtureErrors = []
@@ -85,6 +85,7 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
         if (prompt.read) return completeModel(response, { read: prompt.read })
         if (safetyExample) return completeModel(response, { text: safetyReport() })
         const sections = {}
+        if (spacedCitation) sections.personal = '[从提出建议到应邀出主意](cite:1,2,3)。'
         if (replyExamples) {
           sections.personal = '[你在谈话开始时提出建议](cite:1)。'
           sections.relationship = '[ta 希望先把话讲完](cite:2)。'
@@ -135,6 +136,13 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
       for (let i = 0; i < ${replyExamples ? 60 : 140}; i++) {
         add.run(100 + i, i % 2 + 1, i % 2 ? '合成对方' : '合成本人', '范围外较早聊天 ' + (i + 1), i + 144, Date.UTC(2026, 9, 1, 1, i))
         if (!${replyExamples}) add.run(300 + i, i % 2 + 1, i % 2 ? '合成对方' : '合成本人', '范围外较晚聊天 ' + (i + 1), i + 4, Date.UTC(2026, 9, 12, 1, i))
+      }
+      if (${spacedCitation}) {
+        // 系统通知拉开原文距离，洞察材料仍只包含三条聊天。
+        const notice = writer.prepare("INSERT INTO messages(id,conversation_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(?,1,'system','','system',?,?,?)")
+        for (let i = 1; i <= 180; i++) {
+          notice.run(1000 + i, '合成通知 ' + i, 1000 + i, Date.UTC(2026, 9, 10, 15, 54) + i * 500)
+        }
       }
       if (${replyExamples}) {
         writer.exec("UPDATE messages SET kind='system',sender_kind='system',member_id=NULL,sender_name='',text='合成系统通知' WHERE id=100")
@@ -444,7 +452,9 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     await expect(source.locator('[data-message-id="2"]')).toHaveAttribute('data-citation', 'false')
     const sourceDialog = page.getByRole('dialog', { name: /^原文 · / })
     await expect(sourceDialog.getByRole('button', { name: /^(上一段|下一段)$/ })).toHaveCount(0)
-    await expect(sourceDialog.getByText(/^\d+\s*\/\s*\d+$/)).toHaveCount(0)
+    await expect(sourceDialog.getByText('1 / 1', { exact: true })).toBeVisible()
+    await expect(sourceDialog.getByRole('button', { name: '上一条' })).toBeDisabled()
+    await expect(sourceDialog.getByRole('button', { name: '下一条' })).toBeDisabled()
     await expect(btn('回到引用')).toHaveCount(0)
     await shot('12-source-first')
     const positions = await source.evaluate(el => [...el.querySelectorAll('[data-message-id]')].slice(0, 10).map(message => {
@@ -688,6 +698,120 @@ test('citation reply navigation returns to the reply and matches conversation ti
     await expect(trigger).toBeFocused()
   } catch (error) {
     await shot('citation-reply-failure').catch(() => {})
+    throw error
+  } finally { await h.close() }
+})
+
+test('逐条核对同一处引用，跨页失败后重试，窄窗操作区可换行', async () => {
+  test.setTimeout(60_000)
+  const h = await harness({ hold: false, reject: false, spacedCitation: true })
+  const { app, page, btn, shot } = h
+  const dialog = page.getByRole('dialog', { name: /^原文 · / })
+  const viewport = dialog.getByRole('region', { name: '引用聊天记录' })
+  const footer = dialog.locator('footer')
+  const prev = footer.getByRole('button', { name: '上一条' }), next = footer.getByRole('button', { name: '下一条' })
+  const counter = text => footer.getByText(text, { exact: true })
+  const active = viewport.locator('[data-citation-active=true]')
+  const reads = () => app.evaluate(() => globalThis.citationAnchors)
+  try {
+    const task = await page.evaluate(async scope => {
+      const [model] = await window.whomi.ai.listModels()
+      const prepared = await window.whomi.ai.prepareAnalysis({ conversationId: '1', modelId: model.id, scope })
+      return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'spaced-citation-navigation' })
+    }, syntheticInsightScope)
+    await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 }).toMatchObject({ state: 'completed' })
+    await btn('对话洞察').click()
+    await page.locator('.insight-report-row[data-list-id]').click()
+    await app.evaluate(({ ipcMain }) => {
+      const channel = 'whomi:ai-call', original = ipcMain._invokeHandlers.get(channel)
+      globalThis.citationAnchors = []
+      ipcMain.removeHandler(channel)
+      ipcMain.handle(channel, (event, value) => {
+        if (value.method === 'readInsightCitation') globalThis.citationAnchors.push(value.args[0].messageId ?? null)
+        return original(event, value)
+      })
+    })
+
+    await btn('ta 也会主动问你有没有主意。').click()
+    await expect(counter('1 / 1')).toBeVisible()
+    await expect(prev).toBeDisabled()
+    await expect(next).toBeDisabled()
+    await btn('关闭原文').click()
+    await btn('从提出建议到应邀出主意').click()
+    await expect(counter('1 / 3')).toBeVisible()
+    await expect(prev).toBeDisabled()
+    await expect(next).toBeEnabled()
+    await expect(active).toHaveAttribute('data-message-id', '1')
+    await expect(viewport.locator('[data-message-id="3"]')).toHaveCount(0)
+    expect(await reads()).toEqual([null, null])
+
+    await next.click()
+    await expect(counter('2 / 3')).toBeVisible()
+    await expect(active).toHaveAttribute('data-message-id', '2')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    expect(await viewport.locator('[data-citation=true]').evaluateAll(rows => rows.map(row => row.dataset.messageId))).toEqual(['1', '2'])
+    const activeBubble = active.locator('.message-text')
+    await expect(activeBubble).toHaveCSS('outline-width', '1px')
+    await expect(activeBubble).not.toHaveCSS('box-shadow', 'none')
+    await expect(viewport.locator('[data-message-id="1"] .message-text')).toHaveCSS('box-shadow', 'none')
+    expect(await reads()).toEqual([null, null])
+    await next.click()
+    await expect(counter('3 / 3')).toBeVisible()
+    await expect(next).toBeDisabled()
+    await expect(prev).toBeEnabled()
+    await expect(active).toHaveAttribute('data-message-id', '3')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    expect(await reads()).toEqual([null, null, '3'])
+    await viewport.getByText('范围外较晚聊天 30', { exact: true }).scrollIntoViewIfNeeded()
+    await expect(active).not.toBeInViewport()
+    await footer.getByRole('button', { name: '回到引用' }).click()
+    await expect(active).toHaveAttribute('data-message-id', '3')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    await expect(counter('3 / 3')).toBeVisible()
+    expect(await reads()).toEqual([null, null, '3'])
+
+    await failNext(app, 'readInsightCitation')
+    await prev.click()
+    await expect(dialog.getByRole('alert')).toBeVisible()
+    await expect(counter('3 / 3')).toBeVisible()
+    await expect(active).toHaveAttribute('data-message-id', '3')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    await shot('citation-navigation-retry')
+    await dialog.getByRole('button', { name: '重试', exact: true }).click()
+    await expect(counter('2 / 3')).toBeVisible()
+    await expect(active).toHaveAttribute('data-message-id', '2')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    await expect(dialog.getByRole('alert')).toHaveCount(0)
+    expect(await reads()).toEqual([null, null, '3', '2'])
+
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win.isMaximized()) win.unmaximize()
+      win.setMinimumSize(320, 320)
+      win.setContentSize(480, 760)
+    })
+    await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([480, 760])
+    await next.click()
+    await expect(active).toHaveAttribute('data-message-id', '3')
+    await active.getByRole('button', { name: /查看引用原消息/ }).click()
+    const back = footer.getByRole('button', { name: '回到引用' })
+    await expect(footer.getByRole('button', { name: '返回引用位置' })).toBeVisible()
+    await expect(back).toBeVisible()
+    const area = await viewport.boundingBox(), bar = await footer.boundingBox(), left = await back.boundingBox(), right = await prev.boundingBox()
+    expect(bar.y).toBeGreaterThanOrEqual(area.y + area.height - 1)
+    expect(right.y).toBeGreaterThanOrEqual(left.y + left.height)
+    for (const control of [prev, counter('3 / 3'), next, back]) await expect(control).toBeInViewport({ ratio: 1 })
+    expect(await footer.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    await shot('citation-navigation-wrapped-footer')
+    await back.click()
+    await expect(active).toHaveAttribute('data-message-id', '3')
+    await expect(active).toBeInViewport({ ratio: 1 })
+    expect(await reads()).toEqual([null, null, '3', '2', '3', '3'])
+    expect(h.errors).toEqual([])
+    expect(h.fixtureErrors).toEqual([])
+  } catch (error) {
+    await shot('citation-navigation-failure').catch(() => {})
     throw error
   } finally { await h.close() }
 })

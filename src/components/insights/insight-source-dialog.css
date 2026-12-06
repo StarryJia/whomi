@@ -20,8 +20,11 @@
 .insight-source-scroll .message-self .conversation-avatar { color: var(--focus); background: #ffe6d6; }
 .insight-message-date { display: flex; align-items: center; gap: 16px; margin: 8px 0; color: var(--text-muted); font-size: 13px; }
 .insight-message-date::before, .insight-message-date::after { content: ''; flex: 1; height: 1px; background: var(--line); }
-.insight-source-scroll .message-source:where(:not(.message-reference-target)) .message-text { outline: 1px solid var(--focus); outline-offset: 2px; }
+.insight-source-scroll .message-source:where(:not(.message-reference-target)) .message-text,
+.insight-source-scroll .message-source:where(:not(.message-reference-target)) .message-notice-text { outline: 1px solid var(--focus); outline-offset: 2px; }
+.insight-source-scroll .message-source-active:where(:not(.message-reference-target)) :is(.message-text, .message-notice-text) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--focus) 30%, transparent); }
 .insight-source-footer { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; gap: 8px 16px; padding: 16px 10px 0; color: var(--text-muted); font-size: 14px; }
+.insight-source-navigation { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-inline-start: auto; max-inline-size: 100%; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .insight-source-error { display: flex; flex-shrink: 0; justify-content: flex-end; padding: 4px 10px; }
 .insight-source-card .insight-source-error button { padding: 4px 12px; }
 .insight-source-loading { padding: 14px 10px 8px; color: var(--text-muted); font-size: 14px; }

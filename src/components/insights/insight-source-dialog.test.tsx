@@ -6,6 +6,7 @@ import { InsightsLibrary, type RenderInsightSource } from './insights-library'
 import { dimensionKeys, type InsightCitationWindow } from '../../shared/conversation-insights'
 import { fixtureInsightReport } from '../../../tests/backend/insight-report-fixture'
 import type { MessagePage, MessageView } from '../../shared/desktop-api'
+import { deferred } from '../../test/import-api'
 
 function message(id: string): MessageView {
   return { id, conversationId: '9', memberId: '2', senderKind: 'member', senderName: '原始名字', isSelf: id === '12', sentAtMs: Number(id) * 1000,
@@ -13,9 +14,10 @@ function message(id: string): MessageView {
     kind: 'text', sourceType: null, text: '原文' + id, reply: null, attachments: [] }
 }
 function source(ids = ['10', '11', '12'], highlightIds = [ids[0]]): InsightCitationWindow {
-  return { status: 'available', conversationId: '9', startMessageId: ids[0], endMessageId: ids.at(-1)!,
-    start: { id: ids[0], timeBucket: 0, sortTime: 10 }, end: { id: ids.at(-1)!, timeBucket: 0, sortTime: 12 }, rangeEndCursor: 'end',
-    page: { items: ids.map(message), beforeCursor: 'before', afterCursor: 'after', snapshotMaxId: '40' }, highlightIds }
+  const first = highlightIds[0] ?? ids[0], last = highlightIds.at(-1) ?? ids.at(-1)!
+  return { status: 'available', conversationId: '9', startMessageId: first, endMessageId: last,
+    start: { id: first, timeBucket: 0, sortTime: Number(first) }, end: { id: last, timeBucket: 0, sortTime: Number(last) }, rangeEndCursor: 'end',
+    page: { items: ids.map(message), beforeCursor: 'before', afterCursor: 'after', snapshotMaxId: String(Math.max(40, ...ids.map(Number), ...highlightIds.map(Number))) }, highlightIds }
 }
 test('报告引用的系统消息按系统通知展示，保留高亮和原文', async () => {
   const data = source(['10'], ['10'])
@@ -114,8 +116,8 @@ test('署名旁显示完整日期，并保留无法解析的原始时间', async
   expect(meta('2')).toHaveTextContent('2026/10/11 09:30:00')
   expect(meta('3')).toHaveTextContent('周三上午')
 })
-function replySource(targetId: string) {
-  const data = source(['10', '11', '12'], ['10'])
+function replySource(targetId: string, ids = ['10', '11', '12'], highlightIds = [ids[0]]) {
+  const data = source(ids, highlightIds)
   if (data.status !== 'available') throw Error('缺少测试原文')
   data.page.items[1].reply = { targetMessageId: targetId, originalId: null, idNamespace: null, text: '被回复的消息',
     senderName: null, sentAtMs: null, state: 'resolved' }
@@ -234,11 +236,275 @@ test('原文读取失败可重试，成功后仅保留当前引用及高亮', as
   expect(screen.getByText('原文11').closest('li')).not.toHaveClass('message-source')
   expect(screen.queryByRole('button', { name: '回到引用' })).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: /上一段|下一段/ })).toBeNull()
-  expect(screen.queryByText(/^\d+\s*\/\s*\d+$/)).toBeNull()
+  expect(screen.getByText('1 / 1')).toBeVisible()
+  for (const name of ['上一条', '下一条']) {
+    const button = screen.getByRole('button', { name })
+    expect(button).toBeDisabled()
+    fireEvent.click(button)
+  }
   expect(screen.queryByText('正在读取原文…')).toBeNull()
   expect(screen.getByRole('region', { name: '引用聊天记录' })).toHaveFocus()
   expect(read.mock.calls).toEqual([[{ taskId: '7', citationId: 'c1' }], [{ taskId: '7', citationId: 'c1' }]])
 })
+
+const spacedIds = ['10', '200', '400']
+const citationInput = { taskId: '7', citationId: 'c1' }
+const button = (name: string) => screen.getByRole('button', { name })
+const citedPage = (id: string) => source([id], spacedIds)
+
+function expectActiveCitation(id: string, counter: string) {
+  expect(screen.getByText(counter, { exact: true })).toBeVisible()
+  const active = document.querySelectorAll('[data-citation-active="true"]')
+  expect(active).toHaveLength(1)
+  expect(active[0]).toHaveAttribute('data-message-id', id)
+  expect(active[0]).toHaveClass('message-source', 'message-source-active')
+}
+
+test('同页逐条定位并按消息高度对齐，首尾按钮禁用且保留全部引用高亮', async () => {
+  const ids = ['10', '12', '14']
+  const read = vi.fn(async () => source(['10', '11', '12', '14'], ids))
+  render(<InsightSourceDialog {...props(read)} />)
+  await screen.findByText('原文10')
+  const region = screen.getByRole('region', { name: '引用聊天记录' })
+  Object.defineProperty(region, 'clientHeight', { value: 300 })
+  const first = screen.getByText('原文10').closest('li')!, second = screen.getByText('原文12').closest('li')!
+  vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 500))
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  const prev = button('上一条'), next = button('下一条')
+  expect(prev).toBeDisabled()
+  expect(next).toBeEnabled()
+  expectActiveCitation('10', '1 / 3')
+  fireEvent.click(next)
+  expectActiveCitation('12', '2 / 3')
+  expect([...region.querySelectorAll<HTMLElement>('[data-citation=true]')].map(row => row.dataset.messageId)).toEqual(ids)
+  expect(scroll.mock.contexts.at(-1)).toBe(second)
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
+  fireEvent.click(prev)
+  expectActiveCitation('10', '1 / 3')
+  expect(scroll.mock.contexts.at(-1)).toBe(first)
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'center', behavior: 'instant' })
+  fireEvent.click(next); fireEvent.click(next)
+  expect(next).toBeDisabled()
+  expect(prev).toBeEnabled()
+  fireEvent.click(next)
+  expectActiveCitation('14', '3 / 3')
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+test('另一条证据仍在视口时，回到引用定位已选的第二条', async () => {
+  const read = vi.fn(async () => source(['10', '11', '12'], ['10', '12', '400']))
+  render(<InsightSourceDialog {...props(read)} />)
+  await screen.findByText('原文10')
+  fireEvent.click(button('下一条'))
+  const region = screen.getByRole('region', { name: '引用聊天记录' })
+  Object.defineProperties(region, { clientHeight: { value: 300 }, scrollHeight: { value: 1500 } })
+  vi.spyOn(region, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 400, 300))
+  const first = screen.getByText('原文10').closest('li')!, second = screen.getByText('原文12').closest('li')!
+  vi.spyOn(first, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 80, 400, 50))
+  vi.spyOn(second, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 350, 400, 400))
+  const scroll = vi.spyOn(second, 'scrollIntoView')
+  fireEvent.scroll(region, { target: { scrollTop: 500 } })
+  fireEvent.click(button('回到引用'))
+  expect(scroll).toHaveBeenCalledWith({ block: 'start', behavior: 'instant' })
+  expectActiveCitation('12', '2 / 3')
+  expect(screen.queryByRole('button', { name: '回到引用' })).toBeNull()
+  expect(region).toHaveFocus()
+  expect(read).toHaveBeenCalledTimes(1)
+})
+
+test('按编号跨页打开第二条证据，查看回复后可回到第二条，再跨页选回第一条', async () => {
+  const read = vi.fn().mockResolvedValueOnce(citedPage('10')).mockResolvedValueOnce(replySource('90', ['199', '200', '201'], spacedIds))
+    .mockResolvedValueOnce(citedPage('200')).mockResolvedValueOnce(citedPage('10'))
+  const p = props(read)
+  p.client.locateSource.mockResolvedValue(source(['90']))
+  render(<InsightSourceDialog {...p} />)
+  await screen.findByText('原文10')
+  const region = screen.getByRole('region', { name: '引用聊天记录' })
+  Object.defineProperty(region, 'clientHeight', { value: 300 })
+  const geometry = HTMLElement.prototype.getBoundingClientRect
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    return this.dataset.messageId === '200' ? new DOMRect(0, 0, 400, 500) : geometry.call(this)
+  })
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  fireEvent.click(button('下一条'))
+  const quote = await screen.findByRole('button', { name: /查看引用原消息/ })
+  expectActiveCitation('200', '2 / 3')
+  expect(scroll.mock.contexts.at(-1)).toBe(screen.getByText('原文200').closest('li'))
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'start', behavior: 'instant' })
+  fireEvent.click(quote)
+  await screen.findByText('原文90')
+  expect(button('返回引用位置')).toBeVisible()
+  fireEvent.click(button('回到引用'))
+  await screen.findByText('原文200')
+  expect(read.mock.calls).toEqual([[citationInput], [{ ...citationInput, messageId: '200' }], [{ ...citationInput, messageId: '200' }]])
+  expectActiveCitation('200', '2 / 3')
+  expect(screen.queryByRole('button', { name: '返回引用位置' })).toBeNull()
+  expect(screen.queryByRole('button', { name: '回到引用' })).toBeNull()
+  expect(document.querySelector('.message-reference-target')).toBeNull()
+  fireEvent.click(button('上一条'))
+  await screen.findByText('原文10')
+  expectActiveCitation('10', '1 / 3')
+  expect(read).toHaveBeenLastCalledWith({ ...citationInput, messageId: '10' })
+})
+
+test('从回复页跨页定位失败后保留返回入口和高亮，重试成功后清除', async () => {
+  const first = source(['10', '60'], spacedIds)
+  const retry = deferred<InsightCitationWindow>()
+  const read = vi.fn().mockResolvedValueOnce(first).mockResolvedValueOnce(replySource('60', ['199', '200', '201'], spacedIds))
+    .mockResolvedValueOnce({ status: 'unavailable' }).mockReturnValueOnce(retry.promise)
+  const p = props(read)
+  p.client.locateSource.mockResolvedValue(source(['60']))
+  render(<InsightSourceDialog {...p} />)
+  await screen.findByText('原文10')
+  fireEvent.click(button('下一条'))
+  fireEvent.click(await screen.findByRole('button', { name: /查看引用原消息/ }))
+  await screen.findByText('原文60')
+  fireEvent.click(button('上一条'))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expect(screen.getByText('2 / 3')).toBeVisible()
+  expect(button('返回引用位置')).toBeEnabled()
+  expect(screen.getByText('原文60').closest('li')).toHaveClass('message-reference-target')
+
+  fireEvent.click(button('重试'))
+  expect(button('返回引用位置')).toBeVisible()
+  expect(read.mock.calls.slice(-2)).toEqual([[{ ...citationInput, messageId: '10' }], [{ ...citationInput, messageId: '10' }]])
+  await act(async () => retry.resolve(first))
+  expectActiveCitation('10', '1 / 3')
+  expect(screen.queryByRole('button', { name: '返回引用位置' })).toBeNull()
+  expect(screen.getByText('原文60').closest('li')).not.toHaveClass('message-reference-target')
+})
+
+test('上一条正在读取首条证据时，回到引用复用该请求', async () => {
+  const ids = ['200', '400']
+  const first = replySource('10', ['199', '200', '201'], ids)
+  const toSecond = deferred<InsightCitationWindow>(), toFirst = deferred<InsightCitationWindow>()
+  const read = vi.fn().mockResolvedValueOnce(first).mockReturnValueOnce(toSecond.promise).mockReturnValue(toFirst.promise)
+  const p = props(read)
+  p.client.locateSource.mockResolvedValue(source(['10']))
+  render(<InsightSourceDialog {...p} />)
+  fireEvent.click(await screen.findByRole('button', { name: /查看引用原消息/ }))
+  await screen.findByText('原文10')
+  fireEvent.click(button('下一条'))
+  fireEvent.click(button('上一条'))
+  fireEvent.click(button('回到引用'))
+  expect(read.mock.calls).toEqual([[citationInput], [{ ...citationInput, messageId: '400' }], [{ ...citationInput, messageId: '200' }]])
+  await act(async () => toFirst.resolve(first))
+  await act(async () => toSecond.resolve(source(['400'], ids)))
+  expectActiveCitation('200', '1 / 2')
+})
+
+test.each(['前文', '回复'])('同页切换证据后丢弃仍在读取的%s', async kind => {
+  const p = props(vi.fn(async () => replySource('90', ['10', '11', '12'], ['10', '12'])))
+  const reply = deferred<InsightCitationWindow>(), context = deferred<MessagePage>()
+  p.client.locateSource.mockReturnValueOnce(reply.promise)
+  p.client.readMessages.mockReturnValueOnce(context.promise)
+  render(<InsightSourceDialog {...p} />)
+  const quote = await screen.findByRole('button', { name: /查看引用原消息/ })
+  const region = screen.getByRole('region', { name: '引用聊天记录' })
+  if (kind === '回复') fireEvent.click(quote)
+  else fireEvent.scroll(region, { target: { scrollTop: 0 } })
+  expect(region).toHaveAttribute('aria-busy', 'true')
+  fireEvent.click(button('下一条'))
+  expect(region).toHaveAttribute('aria-busy', 'false')
+  await act(async () => {
+    if (kind === '回复') reply.resolve(source(['90']))
+    else context.resolve({ items: [message('90')], beforeCursor: null, afterCursor: 'before', snapshotMaxId: '90' })
+  })
+  expectActiveCitation('12', '2 / 2')
+  expect(screen.queryByText('原文90')).toBeNull()
+  expect(screen.queryByRole('button', { name: '返回引用位置' })).toBeNull()
+  expect(p.readCitation).toHaveBeenCalledOnce()
+})
+
+test.each(['先完成', '后完成'])('连续跨页选择第三条时忽略第二条%s的结果', async order => {
+  const second = deferred<InsightCitationWindow>(), third = deferred<InsightCitationWindow>()
+  const read = vi.fn().mockResolvedValueOnce(citedPage('10')).mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+  render(<InsightSourceDialog {...props(read)} />)
+  await screen.findByText('原文10')
+  const next = button('下一条')
+  fireEvent.click(next)
+  expectActiveCitation('10', '2 / 3')
+  fireEvent.click(next)
+  expectActiveCitation('10', '3 / 3')
+  expect(next).toBeDisabled()
+  expect(read.mock.calls).toEqual([[citationInput], [{ ...citationInput, messageId: '200' }], [{ ...citationInput, messageId: '400' }]])
+  if (order === '先完成') {
+    await act(async () => second.resolve(citedPage('200')))
+    expectActiveCitation('10', '3 / 3')
+    expect(screen.getByRole('region', { name: '引用聊天记录' })).toHaveAttribute('aria-busy', 'true')
+  }
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  await act(async () => third.resolve(citedPage('400')))
+  expect(scroll.mock.contexts.at(-1)).toBe(screen.getByText('原文400').closest('li'))
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'center', behavior: 'instant' })
+  if (order === '后完成') await act(async () => second.resolve(citedPage('200')))
+  expectActiveCitation('400', '3 / 3')
+  expect(screen.queryByText('原文200')).toBeNull()
+  expect(screen.queryByRole('alert')).toBeNull()
+})
+
+test.each(['成功', '失败'])('跨页请求尚未返回就选回第一页，忽略迟到的%s回执', async outcome => {
+  const later = deferred<void>()
+  const read = vi.fn().mockResolvedValueOnce(citedPage('10')).mockImplementationOnce(async () => {
+    await later.promise
+    if (outcome === '失败') throw Error('合成读取失败')
+    return citedPage('200')
+  })
+  render(<InsightSourceDialog {...props(read)} />)
+  await screen.findByText('原文10')
+  fireEvent.click(button('下一条'))
+  fireEvent.click(button('上一条'))
+  expectActiveCitation('10', '1 / 3')
+  await act(async () => later.resolve())
+  expectActiveCitation('10', '1 / 3')
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(screen.queryByText('原文200')).toBeNull()
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+test.each(['unavailable', 'reject'])('跨页读取 %s 后保留原页和已选序号，重试同一条后居中', async failure => {
+  const ids = ['10', '12', '200']
+  const read = vi.fn().mockResolvedValueOnce(source(['10', '12'], ids))
+  if (failure === 'reject') read.mockRejectedValueOnce(Error('合成读取失败'))
+  else read.mockResolvedValueOnce({ status: 'unavailable' })
+  read.mockResolvedValueOnce(source(['200'], ids))
+  render(<InsightSourceDialog {...props(read)} />)
+  await screen.findByText('原文10')
+  fireEvent.click(button('下一条'))
+  expectActiveCitation('12', '2 / 3')
+  fireEvent.click(button('下一条'))
+  expect(await screen.findByRole('alert')).toBeVisible()
+  expectActiveCitation('12', '2 / 3')
+  expect(screen.getByText('原文10')).toBeVisible()
+  const scroll = vi.spyOn(HTMLElement.prototype, 'scrollIntoView')
+  fireEvent.click(button('重试'))
+  await screen.findByText('原文200')
+  expectActiveCitation('200', '3 / 3')
+  expect(scroll.mock.contexts.at(-1)).toBe(screen.getByText('原文200').closest('li'))
+  expect(scroll).toHaveBeenLastCalledWith({ block: 'center', behavior: 'instant' })
+  expect(screen.queryByRole('alert')).toBeNull()
+  expect(read.mock.calls).toEqual([[citationInput], [{ ...citationInput, messageId: '200' }], [{ ...citationInput, messageId: '200' }]])
+})
+
+test.each([{ taskId: '7', citationId: 'c2' }, { taskId: '8', citationId: 'c1' }])('切换到 $taskId/$citationId 从第一条开始并丢弃旧请求', async input => {
+  const late = deferred<InsightCitationWindow>()
+  const read = vi.fn().mockResolvedValueOnce(source(['10', '200'], spacedIds)).mockReturnValueOnce(late.promise)
+    .mockResolvedValueOnce(source(['50', '51'], ['50', '51']))
+  const p = props(read)
+  const view = render(<InsightSourceDialog {...p} />)
+  await screen.findByText('原文10')
+  fireEvent.click(button('下一条'))
+  expectActiveCitation('200', '2 / 3')
+  fireEvent.click(button('下一条'))
+  view.rerender(<InsightSourceDialog {...p} {...input} />)
+  await screen.findByText('原文50')
+  await act(async () => late.resolve(citedPage('400')))
+  expectActiveCitation('50', '1 / 2')
+  expect(button('上一条')).toBeDisabled()
+  expect(read).toHaveBeenLastCalledWith(input)
+  expect(screen.queryByText('原文400')).toBeNull()
+})
+
 test('上下滚动分别加载前后文，每个方向读完后不会重复请求', async () => {
   const p = props()
   let finishPage!: (page: MessagePage) => void
