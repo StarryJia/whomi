@@ -67,7 +67,7 @@ function field(value: unknown, key: string): unknown {
   return Object.getOwnPropertyDescriptor(value, key)?.value
 }
 
-export const olderDatabaseAction = '当前版本不支持旧版资料库，请清空旧数据或选择空目录后重试。'
+export const olderDatabaseAction = '当前版本不支持旧版资料库。请选择新的空目录重新开始，原目录数据不会被删除。'
 
 // Journal records carry control codes instead of localized UI actions.
 const businessRules: Record<string, string> = {
@@ -147,7 +147,8 @@ export function failureFromUnknown(error: unknown, context: FailureContext = {})
       if (detail !== undefined) evidence.businessDetail = detail
     }
   }
-  if (diagnostic?.decisionCode === 'DB_VERSION_UNSUPPORTED' && /^Database schema version \d+ is older than baseline version \d+$/.test(diagnostic.detail ?? '')) {
+  if (diagnostic?.decisionCode === 'DB_VERSION_UNSUPPORTED' && (diagnostic.databaseVersionDirection === 'older'
+    || (diagnostic.databaseVersionDirection === undefined && /^Database schema version \d+ is older than baseline version \d+$/.test(diagnostic.detail ?? '')))) {
     evidence.businessDetail ??= olderDatabaseAction
   }
   evidence.businessDetail ??= knownRule(diagnostic?.decisionCode)

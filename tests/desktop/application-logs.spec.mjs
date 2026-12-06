@@ -329,6 +329,7 @@ for (const [version, reason] of [
     const rows = await activeJournal(logs)
     const startup = rows.find(row => row.event === 'app.start_failed')
     expect(startup).toMatchObject({ failureId: expect.any(String), err: { origin: 'whomi', decisionCode: 'DB_VERSION_UNSUPPORTED',
+      databaseVersionDirection: version < schemaVersion ? 'older' : 'newer',
       detail: `Database schema version ${version} is ${reason} ${schemaVersion}` } })
     expect(rows.find(row => row.event === 'db.migration.failed')).toMatchObject({ failureId: startup.failureId,
       data: { fromVersion: version, toVersion: schemaVersion } })

@@ -69,7 +69,7 @@ export function DeleteListItem({ title, thread, description, onDelete, onDismiss
 type Row = { id: string; title: string; pinned?: boolean }
 export function ManagedRow({ item, scope, className, active, disabled, children, onSelect, arrange, remove, rename, deleteDescription, expanded, controls, hasPopup }: {
   item: Row; scope: string; className?: string; active: boolean; disabled?: boolean; children: ReactNode
-  onSelect: () => void; arrange?: (change: ListArrangement) => Promise<void>; remove?: () => Promise<void>
+  onSelect?: () => void; arrange?: (change: ListArrangement) => Promise<void>; remove?: () => Promise<void>
   expanded?: boolean; controls?: string; hasPopup?: 'dialog'
   rename?: () => void
   deleteDescription?: Parameters<typeof DeleteListItem>[0]['description']
@@ -90,7 +90,7 @@ export function ManagedRow({ item, scope, className, active, disabled, children,
     finally { setPending(false) }
   }
   const row = <button ref={button} type="button" className={className} title={item.title} aria-label={item.title}
-    aria-expanded={expanded} aria-controls={controls} aria-haspopup={hasPopup}
+    aria-expanded={expanded} aria-controls={controls} aria-haspopup={hasPopup} aria-disabled={!onSelect || undefined}
     aria-current={active || undefined} data-list-id={item.id} data-pinned={!!item.pinned} data-drop-over={dropOver || undefined}
     disabled={disabled || pending} draggable={!!arrange && !pending} onClick={onSelect}
     onKeyDown={event => {

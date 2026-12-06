@@ -15,6 +15,27 @@ const task: AnalysisTask = { id: '24', conversationId: '1', conversationTitle: '
 const library = { tasks: [task], conversations: [], loading: false, error: '', retry: vi.fn(), onReturn: vi.fn(),
   onSelect: vi.fn(), onTask: vi.fn(), onConversations: vi.fn(), onRenameBusy: vi.fn() }
 
+it('损坏报告保留在原会话中，禁用打开，键盘菜单仍可删除', async () => {
+  const user = userEvent.setup()
+  const remove = vi.fn(async () => {}), onSelect = vi.fn(), getReport = vi.fn()
+  render(<InsightsLibrary {...library} tasks={[{ ...task, title: '周五安排', reportSummary: undefined }]} selectedId={task.id}
+    onSelect={onSelect} getReport={getReport} remove={remove} rename={vi.fn()} />)
+  expect(screen.getByRole('heading', { name: '小林（1）' })).toBeVisible()
+  expect(screen.getByText('报告无法读取')).toBeVisible()
+  const row = screen.getByRole('button', { name: /周五安排.*#24.*报告无法读取/ })
+  expect(row).toHaveAttribute('aria-disabled', 'true')
+  await user.click(row)
+  await user.keyboard('{Enter}')
+  expect(onSelect).not.toHaveBeenCalled()
+  expect(getReport).not.toHaveBeenCalled()
+  expect(screen.queryByRole('article')).toBeNull()
+  await user.keyboard('{Shift>}{F10}{/Shift}')
+  expect(screen.queryByRole('menuitem', { name: '重命名' })).toBeNull()
+  await user.click(screen.getByRole('menuitem', { name: '删除' }))
+  await user.click(screen.getByRole('button', { name: '确认删除' }))
+  expect(remove).toHaveBeenCalledExactlyOnceWith(task.id)
+})
+
 it('零引用报告按需读取，失败可原位重试，每次打开重新取得正文', async () => {
   const user = userEvent.setup()
   let finish!: (value: InsightReport) => void

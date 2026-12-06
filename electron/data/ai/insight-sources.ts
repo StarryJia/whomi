@@ -99,21 +99,19 @@ export function captureInsightSources(db: Store['reader'], conversationId: bigin
   return { ...preview, conversationMessages, snapshotMaxId, sources, sourceTextBytes }
 }
 
+export function readVersionedInsightSources(db: Store['reader'], conversationId: bigint, messageIds: readonly string[]) {
+  return insightRows(db, conversationId, messageIds).map(sourceMessage)
+}
+
 export function readCurrentInsightSources(db: Store['reader'], conversationId: bigint, messageIds: readonly string[]): InsightSourceMessage[] {
-  return insightRows(db, conversationId, messageIds).map(row => {
-    const { originalRevision: _originalRevision, ...message } = sourceMessage(row)
-    return message
-  })
+  return readVersionedInsightSources(db, conversationId, messageIds).map(({ originalRevision: _originalRevision, ...message }) => message)
 }
 
 function readSavedInsightSources(
   db: Store['reader'], conversationId: bigint, snapshot: StoredInsightSnapshot, ids: ReadonlySet<string>,
 ) {
   const frozen = snapshot.sources.filter(source => ids.has(source.messageId))
-  const current = new Map(insightRows(db, conversationId, frozen.map(source => source.messageId)).map(row => {
-    const source = sourceMessage(row)
-    return [source.id, source]
-  }))
+  const current = new Map(readVersionedInsightSources(db, conversationId, frozen.map(source => source.messageId)).map(source => [source.id, source]))
   const verified = new Map<string, { revision: string; text: string }>()
   for (const saved of frozen) {
     const source = current.get(saved.messageId)

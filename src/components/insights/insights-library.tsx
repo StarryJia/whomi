@@ -224,7 +224,6 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
   const readingReport = !!selected
   const groups = new Map<string, { title: string; pinned: boolean; tasks: AnalysisTask[] }>()
   for (const task of tasks) {
-    if (task.state === 'completed' && !task.reportSummary) continue
     const conversation = conversations.find(item => item.id === task.conversationId)
     const group = groups.get(task.conversationId) ?? {
       title: conversation?.title ?? task.conversationTitle ?? `会话 ${task.conversationId}`,
@@ -342,10 +341,10 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
             <h2><button type="button" className="insight-group-toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(groupId)}>
               <ChevronDown aria-hidden="true" /><span title={group.title}>{group.title}（{formatInsightNumber(group.tasks.length)}）</span>
             </button></h2>
-            <ExceptionNoticeScope active={open}><ul id={listId} hidden={!open}>{group.tasks.map(task => task.state === 'completed' && task.reportSummary
-              ? <InsightReportRow key={task.id} task={task} conversationTitle={group.title} onOpen={() => locate(task)}
-                onRename={rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
-                disabled={savingTitle} arrange={arrange} remove={remove && (() => removeTask(task))} />
+            <ExceptionNoticeScope active={open}><ul id={listId} hidden={!open}>{group.tasks.map(task => task.state === 'completed'
+              ? <InsightReportRow key={task.id} task={task} conversationTitle={group.title} onOpen={task.reportSummary && (() => locate(task))}
+                onRename={task.reportSummary && rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
+                disabled={savingTitle} arrange={task.reportSummary && arrange} remove={remove && (() => removeTask(task))} />
               : <TaskRow key={task.id} task={task} models={models} reloadModels={reloadModels} onOpen={() => { if (!savingTitle) onTask(task.conversationId, task.id) }} onContinue={onContinue} onStop={onStop} />)}</ul></ExceptionNoticeScope>
           </section>
         })}

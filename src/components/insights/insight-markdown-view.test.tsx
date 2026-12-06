@@ -13,11 +13,18 @@ const dimensions: insightMarkdown.InsightDocumentOptions['dimensions'] = {
 }
 const unknown = { direction: null, confidence: 'insufficient' } as const
 const citation: InsightCitation = { id: 'c1', conversationId: '1', sources: [{ messageId: '10', revision: 'r10' }] }
+function reportBody(relationship: string) {
+  return [
+    '## 关于你', '### MBTI 人格倾向', '### EI 占位标题', '发言有限。', '#### SN', '发言有限。',
+    '#### TF', '发言有限。', '#### JP 占位标题', '发言有限。', '### 个人观察', '样本不足。',
+    '## 你们的相处', relationship,
+  ].join('\n\n')
+}
 const scenario = '改期前[先***确认时间***](whomi-cite:c1)。'
-const scenarioProps = { markdown: scenario, dimensions, conversationId: '1', citations: [citation] }
+const scenarioProps = { markdown: reportBody(scenario), dimensions, conversationId: '1', citations: [citation] }
 
 it('按风险提示、人格大字和正文的顺序阅读，分项显示明确与温和的方向', () => {
-  render(<InsightMarkdownView dimensions={dimensions} riskNotice="聊天里提到了受伤。" markdown="## 关于你" />)
+  render(<InsightMarkdownView dimensions={dimensions} riskNotice="聊天里提到了受伤。" markdown={reportBody('双方商量日期。')} />)
   const article = screen.getByRole('article')
   expect(article).toHaveClass('insight-prose')
   const note = within(article).getByRole('note', { name: '风险提示' })
@@ -42,7 +49,7 @@ it('按风险提示、人格大字和正文的顺序阅读，分项显示明确�
 })
 
 it('四维线索都不足时逐字显示问号，无风险提示时不占用提示区域', () => {
-  const { container } = render(<InsightMarkdownView markdown="正文"
+  const { container } = render(<InsightMarkdownView markdown={reportBody('正文')}
     dimensions={{ EI: unknown, SN: unknown, TF: unknown, JP: unknown }} />)
   expect(container.querySelector('aside')).toBeNull()
   const letters = container.querySelector('.insight-prediction-letters')!
@@ -54,7 +61,7 @@ it('四维线索都不足时逐字显示问号，无风险提示时不占用提�
 
 it('用对应维度的方向和强度替换占位标题，保留其标题级别', () => {
   render(<InsightMarkdownView dimensions={{ ...dimensions, JP: unknown }}
-    markdown={'### EI 占位标题\n\n#### JP 占位标题'} />)
+    markdown={reportBody('双方商量日期。')} />)
   expect(screen.getByRole('heading', { level: 3, name: '精力来源 · I · 温和内向' })).toBeVisible()
   expect(screen.getByRole('heading', { level: 4, name: '安排方式 · 线索不足' })).toBeVisible()
   expect(screen.queryByText(/占位标题/)).toBeNull()
@@ -62,12 +69,12 @@ it('用对应维度的方向和强度替换占位标题，保留其标题级别'
 
 it('保留标题、行内格式、引用块及列表语义，任务项仅供阅读', () => {
   const markdown = [
-    '# 报告开头', '### MBTI 人格倾向', '##### 观察细节', '###### 补充材料',
+    '> # 报告开头', '##### 观察细节', '###### 补充材料',
     '使用 `示例` 记录~~原定日期~~。  \n另约周末。',
     '> 我们商量一下。',
     '- [x] 确认日期\n- [ ] 选择地点', '3. 商量时间\n4. 一起出发', '---',
   ].join('\n\n')
-  const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown={markdown} />)
+  const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown={reportBody(markdown)} />)
   expect(screen.queryByRole('heading', { level: 1 })).toBeNull()
   for (const [level, name] of [[2, '报告开头'], [3, 'MBTI 人格倾向'], [5, '观察细节'], [6, '补充材料']] as const) {
     expect(screen.getByRole('heading', { level, name })).toBeVisible()
@@ -92,7 +99,7 @@ it('将代码块和表格置于可用键盘聚焦的滚动区域', () => {
     '~~~text\n第一行\n第二行\n~~~', '',
     '| 日期 | 安排 |', '| --- | :---: |', '| 周六 | 散步 | 多余列 |', '| 周日 |',
   ].join('\n')
-  const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown={markdown} />)
+  const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown={reportBody(markdown)} />)
   expect(container.querySelector('pre')).toHaveAttribute('tabindex', '0')
   expect(container.querySelector('pre > code')?.textContent).toContain('第一行\n第二行')
   const table = screen.getByRole('table')
@@ -110,7 +117,7 @@ it('跳过原始标签，Markdown 图片与外部链接只留下可见文字', (
     '<img src="https://example.test/ignored.png">',
     '![图示](https://example.test/figure.png)', '[外链](https://example.test)', '[危险](javascript:alert(1))',
   ].join('\n\n')
-  const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown={markdown} onOpenCitation={vi.fn()} />)
+  const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown={reportBody(markdown)} onOpenCitation={vi.fn()} />)
   expect(container.querySelectorAll('script, iframe, svg, img, a')).toHaveLength(0)
   expect(screen.queryByRole('button')).toBeNull()
   expect(container).not.toHaveTextContent('未公开的脚本文本')
@@ -118,12 +125,12 @@ it('跳过原始标签，Markdown 图片与外部链接只留下可见文字', (
 })
 
 it('即使解析树仍带有原始标签和图片，渲染器也只保留图片替代文字', () => {
-  vi.spyOn(insightMarkdown, 'parseStoredInsightMarkdown').mockReturnValueOnce({
-    type: 'root', children: [{ type: 'paragraph', children: [
+  const tree = insightMarkdown.parseStoredInsightMarkdown(reportBody('对方发来地点示意图。'))
+  tree.children.push({ type: 'paragraph', children: [
       { type: 'html', value: '<iframe>原始标签</iframe>' },
       { type: 'image', url: 'https://example.test/figure.png', alt: '地点示意图' },
-    ] }],
-  })
+  ] })
+  vi.spyOn(insightMarkdown, 'parseStoredInsightMarkdown').mockReturnValueOnce(tree)
   const { container } = render(<InsightMarkdownView dimensions={dimensions} markdown="合成解析树" />)
   expect(container.querySelectorAll('script, iframe, svg, img, a')).toHaveLength(0)
   expect(container).not.toHaveTextContent('原始标签')
@@ -207,7 +214,27 @@ it('存档引用格式损坏时保留风险提示和人格汇总，切换到有�
   expect(body).toHaveTextContent(/格式无效.*重新生成/)
   expect(screen.getByRole('note', { name: '风险提示' })).toHaveTextContent('记录提到受伤。')
   expect(container.querySelector('.insight-prediction-letters')).toHaveTextContent('IN?P')
-  rerender(<InsightMarkdownView dimensions={dimensions} markdown="他们商量了周末的时间。" />)
+  rerender(<InsightMarkdownView dimensions={dimensions} markdown={reportBody('他们商量了周末的时间。')} />)
   expect(screen.getByText('他们商量了周末的时间。')).toBeVisible()
   expect(screen.queryByText(/格式无效/)).toBeNull()
+})
+
+it('引用块内的同名维度标题保留场景文字，回车和空格均可打开引用', async () => {
+  const user = userEvent.setup(), open = vi.fn()
+  const markdown = reportBody('> #### EI [核对周五安排](whomi-cite:c1)\n>\n> 双方商量日期。')
+  render(<InsightMarkdownView dimensions={{ EI: unknown, SN: unknown, TF: unknown, JP: unknown }}
+    markdown={markdown} conversationId="1" citations={[citation]} onOpenCitation={open} />)
+  expect(screen.getByRole('heading', { name: '精力来源 · 线索不足' })).toBeVisible()
+  const heading = screen.getByRole('heading', { level: 4, name: 'EI 核对周五安排' })
+  const trigger = within(heading).getByRole('button', { name: '核对周五安排' })
+  await user.tab()
+  expect(trigger).toHaveFocus()
+  await user.keyboard('{Enter} ')
+  expect(open.mock.calls).toEqual([[citation, trigger], [citation, trigger]])
+})
+
+it('结构标题顺序损坏时显示重新生成提示', () => {
+  const markdown = reportBody('双方商量日期。').replace('#### SN', '#### 临时').replace('#### TF', '#### SN').replace('#### 临时', '#### TF')
+  render(<InsightMarkdownView dimensions={dimensions} markdown={markdown} />)
+  expect(screen.getByText('这份报告的内容格式无效，请重新生成。')).toBeVisible()
 })

@@ -1,14 +1,69 @@
 import { execFileSync } from 'node:child_process'
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, onTestFinished, test, vi } from 'vitest'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
+import { createSettingsRepository } from '../../electron/data/settings/repository'
 import { parseInsightEvidenceCard } from '../../electron/main/insight-evidence-card'
+import { readInstalledAnalysisModel } from '../../scripts/real-insight-profile.mjs'
+import { presetAccountId } from '../../src/shared/settings-contract'
 import { buildFormatGroups, dryRunSummary, FormatRequestGuard, replayTruncations, scoreFormatRun } from '../quality/markdown-insight-format'
 import { verifyFormatGroup } from '../quality/markdown-insight-live'
 import { modelInsightMarkdown } from './insight-report-fixture'
+
+async function syntheticProfile() {
+  const directory = mkdtempSync(join(tmpdir(), 'whomi-model-selection-'))
+  const store = openStore(join(directory, 'whomi.db'))
+  onTestFinished(() => {
+    store.close()
+    rmSync(directory, { recursive: true, force: true })
+  })
+  const settings = createSettingsRepository(store, async operation => operation())
+  await settings.initialize()
+  const provider = await settings.saveProvider({ name: '合成服务', baseUrl: 'https://example.invalid/v1', enabled: true }, 'YWJj')
+  const model = await settings.saveModel({ providerId: provider.id, model: 'synthetic', label: '合成模型', enabled: true })
+  writeFileSync(join(directory, 'Local State'), JSON.stringify({ os_crypt: { encrypted_key: 'YWJj' } }))
+  return { directory, store, settings, provider, model }
+}
+
+test('显式选择账户订阅模型时终止，不使用同目录的密钥模型或下一个资料目录', async () => {
+  const first = await syntheticProfile()
+  const second = await syntheticProfile()
+  await first.settings.setAccountConnection('openai-codex', 'synthetic-account')
+  const plan = await first.settings.saveModel({ providerId: presetAccountId('openai-codex'),
+    model: 'synthetic-plan', label: '合成订阅模型', enabled: true })
+  await first.settings.selectModel('analysis', plan.id)
+  await expect(readInstalledAnalysisModel([first.directory, second.directory])).rejects.toMatchObject({
+    code: 'EXPLICIT_ANALYSIS_MODEL_UNAVAILABLE',
+  })
+})
+
+test.each([
+  ['停用', 'UPDATE settings_models SET enabled=0 WHERE model_id=?'],
+  ['缺少密钥', 'UPDATE ai_models SET encrypted_key=NULL WHERE id=?'],
+  ['地址与服务商不符', "UPDATE ai_models SET data=json_set(data,'$.baseUrl','https://another.invalid') WHERE id=?"],
+  ['协议与服务商不符', "UPDATE ai_models SET data=json_set(data,'$.protocol','openai-responses') WHERE id=?"],
+  ['删除', 'DELETE FROM settings_models WHERE model_id=?'],
+])('选中的密钥模型%s时仅返回显式选择不可用', async (_reason, change) => {
+  const { directory, store, settings, provider, model } = await syntheticProfile()
+  const explicit = await settings.saveModel({ providerId: provider.id, model: 'synthetic-explicit', label: '指定模型', enabled: true })
+  await settings.selectModel('analysis', explicit.id)
+  await expect(readInstalledAnalysisModel([directory])).resolves.toMatchObject({ model: { id: explicit.id } })
+  store.writer.prepare(change).run(explicit.id)
+  await expect(readInstalledAnalysisModel([directory])).rejects.toMatchObject({ code: 'EXPLICIT_ANALYSIS_MODEL_UNAVAILABLE' })
+  await settings.selectModel('analysis', null)
+  await expect(readInstalledAnalysisModel([directory])).resolves.toMatchObject({ model: { id: model.id } })
+})
+
+test.each([undefined, null, ''])('未选择分析模型（%s）时使用唯一启用的密钥模型', async analysis => {
+  const { directory, store, model, settings, provider } = await syntheticProfile()
+  if (analysis !== undefined) store.writer.prepare("INSERT INTO app_settings(key,data) VALUES('selectedModels',?)").run(JSON.stringify({ analysis }))
+  await expect(readInstalledAnalysisModel([directory])).resolves.toMatchObject({ model: { id: model.id } })
+  await settings.saveModel({ providerId: provider.id, model: 'synthetic-second', label: '另一合成模型', enabled: true })
+  await expect(readInstalledAnalysisModel([directory])).rejects.toMatchObject({ code: 'NO_DEFAULT_ANALYSIS_MODEL' })
+})
 
 test('四组材料使用授权范围的原始编号，纯对方样本剥离指向本人消息的回复', () => {
   const [short, long, peer, truncation] = buildFormatGroups()

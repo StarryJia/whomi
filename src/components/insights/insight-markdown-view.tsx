@@ -1,9 +1,9 @@
-import type { PhrasingContent, RootContent, Table, TableRow } from 'mdast'
+import type { Heading, PhrasingContent, RootContent, Table, TableRow } from 'mdast'
 import { Fragment, useMemo, type ReactNode } from 'react'
-import { dimensionKeys, type InsightCitation } from '../../shared/conversation-insights'
+import { dimensionKeys, type InsightAxis, type InsightCitation } from '../../shared/conversation-insights'
 import {
-  formatInsightDimensionHeading, formatInsightDirectionLabel, insightCitationId, insightDimensionFromHeading,
-  parseStoredInsightMarkdown, type InsightDocumentOptions,
+  formatInsightDimensionHeading, formatInsightDirectionLabel, insightCitationId,
+  parseStoredInsightMarkdown, sectionBlocks, type InsightDocumentOptions,
 } from '../../shared/insight-markdown'
 import './insights.css'
 
@@ -48,9 +48,12 @@ const headingTags = ['h2', 'h2', 'h3', 'h4', 'h5', 'h6'] as const
 export function InsightMarkdownView({
   markdown, riskNotice, dimensions, citations, conversationId, citationsLoading, onOpenCitation,
 }: InsightMarkdownViewProps) {
-  const tree = useMemo(() => {
+  const document = useMemo(() => {
     try {
-      return parseStoredInsightMarkdown(markdown)
+      const tree = parseStoredInsightMarkdown(markdown)
+      const { headings } = sectionBlocks(tree)
+      const axes = new Map<Heading, InsightAxis>(dimensionKeys.map(axis => [headings.get(axis)!, axis]))
+      return { tree, axes }
     } catch {
       return null
     }
@@ -83,7 +86,7 @@ export function InsightMarkdownView({
     switch (node.type) {
       case 'heading': {
         const Heading = headingTags[node.depth - 1]
-        const axis = insightDimensionFromHeading(node)
+        const axis = document?.axes.get(node)
         return <Heading>{axis
           ? formatInsightDimensionHeading(axis, dimensions[axis].direction, dimensions[axis].confidence)
           : renderChildren(node.children)}</Heading>
@@ -146,7 +149,7 @@ export function InsightMarkdownView({
     {riskNotice && <aside className="insight-safety-notice" role="note" aria-label="风险提示"><p>{riskNotice}</p></aside>}
     <Prediction dimensions={dimensions} />
     <div className="insight-markdown-body">
-      {tree ? renderChildren(tree.children) : <p>这份报告的内容格式无效，请重新生成。</p>}
+      {document ? renderChildren(document.tree.children) : <p>这份报告的内容格式无效，请重新生成。</p>}
     </div>
   </article>
 }

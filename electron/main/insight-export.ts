@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { open, rename, unlink } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import type { AiMethods } from '../../src/shared/ai-contract'
 import {
   insightCompletedAt, insightReportRange, insightTaskNumber, insightTaskTitle, type InsightExportResult,
@@ -11,7 +12,7 @@ import { formatExportInsightMarkdown } from '../../src/shared/insight-markdown'
 export function insightExportFilename(title: string) {
   const clean = title.replace(/[<>:"/\\|?*\x00-\x1f\x7f]/g, '').trim()
   let stem = Array.from(clean).slice(0, 100).join('').replace(/[. ]+$/, '') || '会话洞察'
-  if (/^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]) *(?:\.|$)/i.test(stem)) stem = '_' + stem
+  if (/^(?:CON|PRN|AUX|NUL|(?:COM|LPT)[1-9¹²³]) *(?:\.|$)/i.test(stem)) stem = '_' + stem
   return stem + '.md'
 }
 
@@ -36,6 +37,8 @@ export async function exportInsightReport(taskId: string, access: ReportAccess,
   if (!path) return { status: 'cancelled' }
   const current = await completedTask()
   if (current.insightContentRevision !== task.insightContentRevision) throw new BoundaryError('REPORT_UNAVAILABLE', '报告已变更，请重新打开后导出。')
+  const verifiedReport = await access.getReport(taskId)
+  if (!isDeepStrictEqual(verifiedReport, report)) throw new BoundaryError('INVALID_REPORT', '报告已变更，请重新打开后导出。')
   const temporary = join(dirname(path), '.whomi-' + randomUUID() + '.tmp')
   const file = await open(temporary, 'wx', 0o600)
   try {

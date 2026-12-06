@@ -16,7 +16,7 @@ import { schemaVersion } from '../../electron/data/db/schema'
 import { createDataService } from '../../electron/data/service'
 import { acknowledgeImportDiagnostic, getImportDiagnosticFailure, unresolvedImportDiagnostics } from '../../electron/data/import/recovery'
 import { validateLogInput, type LogInputRecord, type LogRecord } from '../../src/shared/logging-contract'
-import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
+import { olderDatabaseAction, presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import type { LogEvent } from '../../src/shared/log-emitter'
 import { temporaryStore } from './helpers'
 
@@ -100,7 +100,7 @@ it('transports actual SQLite and boundary failures from the data process and iso
   } finally { await host.close(); await journal.close(); temp.cleanup() }
 })
 
-it.each([[1, 'both'], [1, 'neither'], [1, 'fatal only'], [-1, 'both']] as const)('preserves the schema refusal and failure evidence for version offset %i with log delivery %s', async (offset, delivery) => {
+it.each([[1, 'both'], [1, 'neither'], [1, 'fatal only'], [-1, 'both'], [-1, 'neither']] as const)('preserves the schema refusal and failure evidence for version offset %i with log delivery %s', async (offset, delivery) => {
   const temp = temporaryStore(), root = dirname(temp.path)
   const writer = new Database(join(root, 'whomi.db'))
   writer.pragma('user_version = ' + (schemaVersion + offset))
@@ -117,6 +117,7 @@ it.each([[1, 'both'], [1, 'neither'], [1, 'fatal only'], [-1, 'both']] as const)
   const host = startDataHost(root, undefined, { ...journal, installDirectory: root })
   try {
     const expected = { code: 'DB_VERSION_UNSUPPORTED', origin: 'whomi', decisionCode: 'DB_VERSION_UNSUPPORTED',
+      databaseVersionDirection: offset > 0 ? 'newer' : 'older',
       detail: `Database schema version ${schemaVersion + offset} is ${offset > 0 ? 'newer than supported' : 'older than baseline'} version ${schemaVersion}` }
     const inFlight = await host.request('health', null).catch(error => error)
     const afterExit = await host.request('health', null).catch(error => error)
@@ -126,7 +127,7 @@ it.each([[1, 'both'], [1, 'neither'], [1, 'fatal only'], [-1, 'both']] as const)
     expect(fatal).toMatchObject({ failureId: migration.failureId, err: expected })
     for (const error of [inFlight, afterExit]) {
       expect(error).toMatchObject({ code: 'DB_VERSION_UNSUPPORTED', err: expected, failureId: migration.failureId })
-      expect(presentDiagnosticFailure(error)).toBe(offset > 0 ? '请升级应用后打开资料库。' : '当前版本不支持旧版资料库，请清空旧数据或选择空目录后重试。')
+      expect(presentDiagnosticFailure(error)).toBe(offset > 0 ? '请升级应用后打开资料库。' : olderDatabaseAction)
     }
     expect(afterExit.err).toEqual(inFlight.err)
     await host.close()

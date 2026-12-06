@@ -292,7 +292,7 @@ export async function generateSegmentedInsight(options: Options) {
   const { snapshot, signal } = options
   const state: SegmentedInsightCheckpoint = options.checkpoint ?? { version: 'segmented-insight-v1', taskId: snapshot.taskId,
     checkpoint: null, coverage: { coveredMessageIds: [], partial: {} }, segments: options.segments, processing: options.processing,
-    hasSelfMessage: false, requests: 0, input: 0, output: 0, stalled: 0 }
+    requests: 0, input: 0, output: 0, stalled: 0 }
   const cards = await options.listCards()
   checkProgress(options, state, cards)
   const refreshTrace = () => options.trace?.({ pipeline: state.version, taskId: state.taskId, timezone: snapshot.timezone,
@@ -350,7 +350,6 @@ export async function generateSegmentedInsight(options: Options) {
       logInsightFailure(options.log, 'insight.segment.failed', error, { site: 'readSegment', segmentNo: segment.index + 1, requestedCount: ids.length })
       throw error
     }
-    if (batch.sources.some(source => source.isSelf)) state.hasSelfMessage = true
     let sources = batch.sources
     if (sources.length !== ids.length || sources.some((source, index) => source.id !== ids[index] ||
         source.revision !== snapshot.sources[segment.startIndex + index].revision)) {

@@ -23,6 +23,10 @@ function fixture(runtime: RuntimeRunner, beforeResponse?: (method: string) => Pr
       await beforeResponse?.(method)
       return turn
     }
+    if (method === 'getTurn') {
+      const turn = turns.get(args[0] as string)!
+      return { turn, conversationId: turn.threadId }
+    }
     if (method === 'turnContext') {
       const turn = turns.get(args[0] as string)!
       return { methodology: createMethodologySnapshot('dialogue'), turn, conversationId: turn.threadId, model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null }

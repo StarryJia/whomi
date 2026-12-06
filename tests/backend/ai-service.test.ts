@@ -138,6 +138,7 @@ function turnStorage(model: AiModel = { id: 'm', label: '示例', model: 'm', ba
   let identityChanged = false
   return { turn, changeIdentity() { identityChanged = true }, async storage(method: string, args: unknown[]) {
     if (method === 'getThread') return { id: '1', conversationId: '1', turns: [turn] }
+    if (method === 'getTurn') return { turn, conversationId: '1' }
     if (method === 'createTurn') return turn
     if (method === 'beginRetryTurn') { turn.attempt++; turn.state = 'queued'; return turn }
     if (method === 'turnContext') { if (identityChanged) throw new Error('identity changed'); return { methodology: createMethodologySnapshot('dialogue'), turn, conversationId: '1', model, selfFingerprint: 'self', references: [], history: [], profile: null, skill: null, checkpoint: null } }

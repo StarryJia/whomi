@@ -1,4 +1,4 @@
-import type { Heading, Nodes, Root, RootContent } from 'mdast'
+import type { Heading, Link, Nodes, Root, RootContent } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
 import remarkStringify from 'remark-stringify'
@@ -104,6 +104,35 @@ function nodePath(node: Nodes) {
 
 const citationAction = '将场景写成 [场景短语](cite:101,102)，用英文逗号分隔消息编号。'
 const citationMarker = /(?:^|[^a-zA-Z0-9_])(?:whomi-)?cite:/i
+const numeral = '[0-9０-９〇零一二三四五六七八九十百千万亿两廿卅卌壹贰叁肆伍陆柒捌玖拾佰仟萬億兩貳參陸]+'
+const placeholderLabel = new RegExp('^(?:第\\s*' + numeral + '\\s*条(?:引用)?消息|(?:引用|来源)消息\\s*#?\\s*' + numeral + '|不同的?线索)$')
+const mechanicalPrefix = /(?:不同的线索见|这项观察可以对照)\s*[:：]?\s*(\*{1,3}|_{1,3}|~~)?$/
+
+function hasMechanicalPrefix(before: string, link: Link, markdown: string) {
+  const prefix = mechanicalPrefix.exec(before)
+  if (!prefix) return false
+  const marker = prefix[1]
+  if (!marker) return true
+  // 中文后紧接 **[引用]** 时，Markdown 可能把成对的星号解析成普通文本。
+  const start = link.position?.start.offset, end = link.position?.end.offset
+  return start !== undefined && end !== undefined && markdown.slice(start - marker.length, start) === marker &&
+    markdown[start - marker.length - 1] !== '\\' && markdown.startsWith(marker, end)
+}
+
+function checkModelCitationLabels(block: Nodes, markdown: string) {
+  if (block.type !== 'paragraph' && block.type !== 'heading' && block.type !== 'tableCell') return
+  let before = ''
+  for (const node of descendants(block)) {
+    if (node.type === 'link' && /^cite:/i.test(node.url)) {
+      if (placeholderLabel.test(visibleSegments(node).join('').trim()) || hasMechanicalPrefix(before, node, markdown)) {
+        throw new InsightMarkdownParseError('citationText', nodePath(node), '具体场景短语', '占位引用',
+          '将引用写进分析句，用场景中的具体动作作为链接文字。')
+      }
+    }
+    if (node.type === 'break') before = ''
+    else if (!('children' in node)) before += visibleSegments(node).join('')
+  }
+}
 
 function checkCitationFields(node: Nodes, citationLink: boolean) {
   const fields = [
@@ -309,6 +338,10 @@ function parseInsightTree(body: string, model: boolean): Root {
     if (model && node.type === 'html') {
       throw new InsightMarkdownParseError('rawHtml', nodePath(node), 'Markdown', 'HTML', '请将 HTML 标签改为 Markdown 或纯文本。')
     }
+    if (model && (node.type === 'footnoteDefinition' || node.type === 'footnoteReference')) {
+      throw new InsightMarkdownParseError('unsupportedMarkdown', nodePath(node), '正文', node.type, '将脚注内容写入正文。')
+    }
+    if (model) checkModelCitationLabels(node, body)
     if (model && node.type === 'code') checkCodeFence(node, body)
     if (!model && 'children' in node) node.children = node.children.filter(child => child.type !== 'html')
   }
@@ -319,7 +352,15 @@ function parseInsightTree(body: string, model: boolean): Root {
   for (const node of descendants(tree)) {
     if (node.type === 'table' && node.children.length) {
       const columns = node.children[0].children.length
-      for (const row of node.children) row.children.splice(columns).forEach(checkHiddenBlock)
+      for (const row of node.children) {
+        const extra = row.children.slice(columns)
+        extra.forEach(checkHiddenBlock)
+        if (model && extra.some(cell => cell.children.length > 0)) {
+          throw new InsightMarkdownParseError('unsupportedMarkdown', nodePath(row), columns, row.children.length,
+            '为多出的表格内容补上列标题，或将它移入已有列。')
+        }
+        row.children.splice(columns)
+      }
     }
     if ('children' in node) node.children = node.children.filter(child => {
       if (child.type !== 'footnoteDefinition' && child.type !== 'footnoteReference') return true
@@ -343,6 +384,7 @@ function reportHeading(node: Heading): ReportHeading | undefined {
 }
 
 const sectionTitles = { ...axisNames, aboutYou: '关于你', personality: 'MBTI 人格倾向', aboutYouPersonal: '个人观察', relationship: '你们的相处' }
+const sectionOrder: readonly ReportHeading[] = ['aboutYou', 'personality', ...dimensionKeys, 'aboutYouPersonal', 'relationship']
 const summaryPrefix = /^(?:MBTI(?:\s*(?:汇总行?|人格倾向|类型))?|人格类型)\s*[:：]?\s*/i
 const summaryType = /^[EI?][SN?][TF?][JP?](?=$|[\s、，,|｜·])/i
 const summaryItem = '(?:[EISNTFJP]\\s*·\\s*(?:温和|明显)(?:外向|内向|实感|直觉|思考|情感|判断|感知)|[ESTJ]\\s*/\\s*[INFP]\\s*·\\s*线索不足)'
@@ -357,11 +399,11 @@ function standaloneSummary(line: string) {
   return summaryItems.test(summary)
 }
 
-export function sectionBlocks(root: Root) {
+export function sectionBlocks(root: Root, { strictOrder = true } = {}) {
   const blocks: Record<ReportSection, RootContent[]> = { EI: [], SN: [], TF: [], JP: [], aboutYouPersonal: [], relationship: [] }
   const introduction: RootContent[] = []
   const headings = new Map<ReportHeading, Heading>()
-  let chapter: 'aboutYou' | 'relationship' | undefined
+  let lastHeadingIndex = -1
   let active: ReportSection | undefined
   for (const node of root.children) {
     if (node.type === 'heading' || node.type === 'paragraph') {
@@ -381,20 +423,20 @@ export function sectionBlocks(root: Root) {
         if (headings.has(section)) {
           throw new InsightMarkdownParseError('duplicateHeading', 'markdown.' + section, 1, 2, '只保留一个「' + sectionTitles[section] + '」小节。')
         }
-        if (section !== 'aboutYou' && chapter !== 'aboutYou') {
-          throw new InsightMarkdownParseError('headingOrder', nodePath(node), '关于你在前，你们的相处在后', section,
-            '先在关于你中写完四维与个人观察，再写你们的相处。')
-        }
-        if (section === 'personality' && dimensionKeys.some(axis => headings.has(axis))) {
-          throw new InsightMarkdownParseError('headingOrder', nodePath(node), '四维小节之前', section,
-            '将「MBTI 人格倾向」放在「关于你」下的第一个维度小节之前。')
+        const index = sectionOrder.indexOf(section)
+        const outOfOrder = strictOrder ? index < lastHeadingIndex :
+          (section !== 'aboutYou' && (!headings.has('aboutYou') || headings.has('relationship'))) ||
+          (section === 'personality' && dimensionKeys.some(axis => headings.has(axis)))
+        if (outOfOrder) {
+          throw new InsightMarkdownParseError('headingOrder', nodePath(node), sectionTitles[sectionOrder[lastHeadingIndex] ?? 'aboutYou'], sectionTitles[section],
+            '在「关于你」中依次写精力来源、理解信息、做决定、安排方式和个人观察，最后写「你们的相处」。')
         }
         if ([...descendants(node)].some(child => child.type === 'link' && insightCitationId(child.url))) {
           throw new InsightMarkdownParseError('headingCitation', nodePath(node), '正文中的场景引用', '标题引用',
             '将场景引用移到对应小节的分析文字中。')
         }
         headings.set(section, node)
-        if (section === 'aboutYou' || section === 'relationship') chapter = section
+        lastHeadingIndex = index
         active = section === 'aboutYou' || section === 'personality' ? undefined : section
         continue
       }
@@ -425,6 +467,48 @@ export function sectionBlocks(root: Root) {
   return {
     dimensions: { EI: blocks.EI, SN: blocks.SN, TF: blocks.TF, JP: blocks.JP },
     aboutYouPersonal: blocks.aboutYouPersonal, relationship: blocks.relationship, introduction, headings,
+  }
+}
+
+export function normalizeLegacyV19InsightMarkdown(markdown: string, riskNotice?: string): string | null {
+  try {
+    const { headings } = sectionBlocks(parseStoredInsightMarkdown(markdown, riskNotice), { strictOrder: false })
+    const canonical = sectionOrder.filter(section => headings.has(section))
+    if ([...headings.keys()].every((section, index) => section === canonical[index])) return null
+
+    // 按原文节点移动整节，保留阅读视图会折叠的链接定义、图片和段落格式。
+    const root = insightMarkdown.parse(markdown)
+    const firstDefinition = new Map<string, Nodes>()
+    for (const node of descendants(root)) {
+      if (node.type === 'definition' && !firstDefinition.has(node.identifier)) firstDefinition.set(node.identifier, node)
+    }
+    for (const parent of descendants(root)) {
+      if (!('children' in parent)) continue
+      parent.children = parent.children.filter(child =>
+        child.type !== 'definition' || firstDefinition.get(child.identifier) === child) as typeof parent.children
+    }
+    const headingAt = new Map([...headings].map(([section, node]) => [node.position!.start.offset!, section]))
+    const blocks = new Map<ReportHeading, RootContent[]>()
+    const prefix: RootContent[] = []
+    const definitions: RootContent[] = []
+    let group = prefix
+    for (const node of root.children) {
+      if (node.type === 'definition') {
+        definitions.push(node)
+        continue
+      }
+      const section = headingAt.get(node.position!.start.offset!)
+      if (section) {
+        group = []
+        blocks.set(section, group)
+      }
+      group.push(node)
+    }
+    root.children = prefix.concat(canonical.flatMap(section => blocks.get(section)!), definitions)
+    return insightMarkdown.stringify(root)
+  } catch (error) {
+    if (error instanceof InsightMarkdownParseError || error instanceof RangeError) return null
+    throw error
   }
 }
 
@@ -503,13 +587,8 @@ function exportChildren(parent: { children: RootContent[] }) {
   const children: RootContent[] = []
   for (const child of parent.children) {
     if ('children' in child) exportChildren(child)
-    if (child.type !== 'link') {
-      children.push(child)
-    } else if (insightCitationId(child.url)) {
-      children.push(...child.children)
-    } else {
-      children.push({ type: 'text', value: visibleSegments(child).join('') })
-    }
+    if (child.type === 'link') children.push(...child.children)
+    else children.push(child)
   }
   parent.children = children
 }

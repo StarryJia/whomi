@@ -151,9 +151,7 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
       const earlier = await io.read({ messageId: '1', before: 0, after: 0 }, 1000)
       expect(earlier.page).toMatchObject({ status: 'ok', nextCursor: null, transcript: expect.stringContaining(originals[0]) })
     }
-    const output = draft(drafts === 2)
-    return reply(io, 'draft-' + drafts, drafts === 1
-      ? output.replace('[你将联络交给了 ta](cite:5)', '你将联络交给了 ta') : output)
+    return reply(io, 'draft-' + drafts, draft(drafts === 2))
   } })
   expect(requests).toEqual([0, 1, 1, 2, 2])
   const [zero, one, oneRetry, two, twoRetry] = prompts
@@ -167,8 +165,8 @@ test('逐段提交卡片、覆盖与回执，统一成稿可回查原话并补�
   expect(drafts).toBe(2)
   expect(f.records.filter(row => row.event === 'insight.segment.committed')).toHaveLength(3)
   expect(f.records.filter(row => row.data?.site === 'initialTimeCoverage' || row.data?.site === 'finalTimeCoverage'))
-    .toMatchObject([{ data: { site: 'initialTimeCoverage', action: 'correct', timeCorrection: true, sectionCitationCorrection: true } },
-      { data: { site: 'finalTimeCoverage', action: 'accept', timeCorrection: false, sectionCitationCorrection: false } }])
+    .toMatchObject([{ data: { site: 'initialTimeCoverage', action: 'correct', timeCorrection: true } },
+      { data: { site: 'finalTimeCoverage', action: 'accept', timeCorrection: false } }])
   expect(JSON.stringify(f.records)).not.toContain(originals[0])
   expect(f.commits.map(c => [c.coverage, c.card.segmentIndex, c.receiptId])).toEqual([[2, 0, 'extract-1'], [4, 1, 'extract-3'], [6, 2, 'extract-5']])
   expect(f.db().listInsightEvidenceCards(f.taskId).map(c => c.data)).toEqual(cards)

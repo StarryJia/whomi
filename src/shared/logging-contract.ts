@@ -24,6 +24,7 @@ export type DiagnosticError = {
   providerCode?: string
   rawCode?: string
   decisionCode?: string
+  databaseVersionDirection?: 'older' | 'newer'
   httpStatus?: number
   detail?: string
   stack?: DiagnosticStackFrame[]
@@ -151,11 +152,12 @@ function boundedTree(root: unknown, maxBytes = 64 * 1024) {
 
 function validError(value: unknown, depth = 0): boolean {
   if (!plain(value) || depth > 2 || !hasOnly(value, ['name', 'code', 'providerCode', 'rawCode', 'decisionCode',
-    'httpStatus', 'detail', 'stack', 'omittedFrames', 'cause', 'origin', 'stopReason', 'responseReceived', 'detailState', 'codeState'])) return false
+    'httpStatus', 'detail', 'stack', 'omittedFrames', 'cause', 'origin', 'stopReason', 'responseReceived', 'detailState', 'codeState', 'databaseVersionDirection'])) return false
   return optionalText(value.name, 128) && optionalText(value.detail, 64 * 1024)
     && ['code', 'providerCode', 'decisionCode', 'stopReason'].every(key => value[key] === undefined || isDiagnosticIdentifier(value[key]))
     && optionalLine(value.rawCode, 128)
     && (value.origin === undefined || isDiagnosticOrigin(value.origin))
+    && (value.databaseVersionDirection === undefined || value.databaseVersionDirection === 'older' || value.databaseVersionDirection === 'newer')
     && (value.responseReceived === undefined || typeof value.responseReceived === 'boolean' || value.responseReceived === 'unknown')
     && (value.detailState === undefined || isDetailState(value.detailState)) && (value.codeState === undefined || isCodeState(value.codeState))
     && (value.httpStatus === undefined || (count(value.httpStatus) && value.httpStatus >= 100 && value.httpStatus <= 599))

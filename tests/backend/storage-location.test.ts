@@ -1,14 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { link, mkdtemp, mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
+import { link, mkdtemp, mkdir, open, readFile, readdir, rename, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { appendFileSync, writeFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
-import { createStorageLocationService, resolveStorageLocation, resolveStorageSelection } from '../../electron/main/storage-location'
+import { confirmStorageDatabase, createStorageLocationService, resolveStorageLocation, resolveStorageSelection, selectFreshStorageDirectory } from '../../electron/main/storage-location'
+import { openStore } from '../../electron/data/db/open'
 import { journalFixture, readExport } from './journal-fixture'
 import { createJournalImportDiagnostics } from '../../electron/main/logging/import-diagnostics'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, open: vi.fn(fs.open) }
+})
 
 const temporaryDirectories: string[] = []
 
@@ -92,6 +98,90 @@ async function seed(directory: string) {
 }
 
 describe('data location startup', () => {
+  it('keeps the old database intact and requires the new database on subsequent starts', async () => {
+    const { root, source: userDataPath, target } = await fixture()
+    const old = join(userDataPath, 'whomi.db'), fresh = join(target, 'whomi.db')
+    const db = new Database(old)
+    db.pragma('user_version = 18')
+    db.exec("CREATE TABLE sample(label TEXT); INSERT INTO sample VALUES ('保留的示例')")
+    db.close()
+    const original = await readFile(old)
+    expect(() => openStore(old)).toThrow(/请选择新的空目录/)
+    const pointer = join(userDataPath, 'storage-location.json')
+    await selectFreshStorageDirectory({ userDataPath, currentDirectory: userDataPath, targetDirectory: target })
+    expect(JSON.parse(await readFile(pointer, 'utf8'))).toEqual({ version: 1, path: target, hasDatabase: false })
+    expect(await resolveStorageSelection(userDataPath)).toEqual({ path: target, needsDatabaseConfirmation: true })
+    await expect(confirmStorageDatabase(userDataPath, target)).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' })
+    const store = openStore(fresh)
+    try {
+      expect(store.reader.pragma('user_version', { simple: true })).toBe(19n)
+      expect(await resolveStorageSelection(userDataPath)).toEqual({ path: target, needsDatabaseConfirmation: true })
+      await confirmStorageDatabase(userDataPath, target)
+      expect(JSON.parse(await readFile(pointer, 'utf8'))).toEqual({ version: 1, path: target, hasDatabase: true })
+      expect(await resolveStorageSelection(userDataPath)).toEqual({ path: target, needsDatabaseConfirmation: false })
+    } finally { store.close() }
+    await rename(fresh, join(root, 'moved.db'))
+    await expect(resolveStorageSelection(userDataPath)).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' })
+    expect(await readFile(old)).toEqual(original)
+    const previous = new Database(old, { readonly: true })
+    try { expect(previous.pragma('journal_mode', { simple: true })).toBe('delete') } finally { previous.close() }
+  })
+
+  it('preserves the migration operation when confirming a database and rejects confirmation of another path', async () => {
+    const { source: userDataPath, target } = await fixture()
+    const operationId = randomUUID(), pointer = join(userDataPath, 'storage-location.json')
+    const original = JSON.stringify({ version: 1, path: target, hasDatabase: false, operationId })
+    await writeFile(pointer, original)
+    openStore(join(target, 'whomi.db')).close()
+    await expect(confirmStorageDatabase(userDataPath, userDataPath)).rejects.toMatchObject({ code: 'STORAGE_UNAVAILABLE' })
+    expect(await readFile(pointer, 'utf8')).toBe(original)
+    await confirmStorageDatabase(userDataPath, target)
+    expect(JSON.parse(await readFile(pointer, 'utf8'))).toEqual({ ...JSON.parse(original), hasDatabase: true })
+  })
+
+  it('preserves the pointer when a fresh directory denies file creation and accepts a writable replacement', async () => {
+    const { root, source: userDataPath, target: currentDirectory } = await fixture()
+    const pointer = join(userDataPath, 'storage-location.json')
+    const original = JSON.stringify({ version: 1, path: currentDirectory, hasDatabase: true })
+    await writeFile(pointer, original)
+    const denied = join(root, 'denied'), writable = join(root, 'writable')
+    await mkdir(denied)
+    await mkdir(writable)
+    const directoryOpen = vi.mocked(open)
+    directoryOpen.mockClear().mockRejectedValueOnce(Object.assign(new Error('access denied'), { code: 'EACCES' }))
+    const select = (targetDirectory: string) => selectFreshStorageDirectory({ userDataPath, currentDirectory, targetDirectory })
+    await expect(select(denied)).rejects.toMatchObject({
+      code: 'INVALID_STORAGE_PATH', action: '所选目录无法写入，请重新选择可写的空目录。',
+    })
+    expect(directoryOpen.mock.calls).toHaveLength(1)
+    const [probe, flags, mode] = directoryOpen.mock.calls[0]
+    expect([dirname(String(probe)), flags, mode]).toEqual([denied, 'wx', 0o600])
+    expect(await readFile(pointer, 'utf8')).toBe(original)
+    expect(await readdir(denied)).toEqual([])
+    await select(writable)
+    expect(JSON.parse(await readFile(pointer, 'utf8'))).toEqual({ version: 1, path: writable, hasDatabase: false })
+    expect(await readdir(writable)).toEqual([])
+  })
+
+  it('keeps the existing pointer when a fresh directory overlaps storage or installation, contains files, or is linked', async () => {
+    const { root, source: userDataPath, target: currentDirectory } = await fixture()
+    const pointer = join(userDataPath, 'storage-location.json')
+    const original = JSON.stringify({ version: 1, path: currentDirectory, hasDatabase: true })
+    await writeFile(pointer, original)
+    const install = join(root, 'install'), nonempty = join(root, 'nonempty'), link = join(root, 'linked')
+    const existingChild = join(currentDirectory, 'child'), profileChild = join(userDataPath, 'child'), installChild = join(install, 'child')
+    for (const dir of [existingChild, profileChild, installChild, nonempty]) await mkdir(dir, { recursive: true })
+    await writeFile(join(nonempty, 'example.txt'), 'keep')
+    const empty = join(root, 'empty')
+    await mkdir(empty)
+    await symlink(empty, link, process.platform === 'win32' ? 'junction' : 'dir')
+    for (const targetDirectory of [existingChild, currentDirectory, root, userDataPath, profileChild, install, installChild, nonempty, link]) {
+      await expect(selectFreshStorageDirectory({ userDataPath, currentDirectory, targetDirectory, blockedDirectories: [install] }))
+        .rejects.toMatchObject({ code: 'INVALID_STORAGE_PATH' })
+      expect(await readFile(pointer, 'utf8')).toBe(original)
+    }
+  })
+
   it('defaults to the existing user data directory without moving window or browser data', async () => {
     const { source, service } = await fixture()
     await writeFile(join(source, 'window-state.json'), '{"width":900}')

@@ -69,6 +69,7 @@ CREATE TABLE ai_analysis_coverage (
 CREATE TABLE ai_reports (
  task_id INTEGER PRIMARY KEY REFERENCES ai_analysis_tasks(id),
  content_revision TEXT NOT NULL,
+ summary TEXT NOT NULL CHECK(json_valid(summary)),
  data TEXT NOT NULL CHECK(json_valid(data))
 ) STRICT;
 CREATE TABLE ai_threads (

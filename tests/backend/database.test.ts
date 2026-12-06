@@ -20,7 +20,7 @@ test('creates the v19 baseline and reopens it with independent committed reads',
   } finally { store.close(); temp.cleanup() }
 })
 test.each([
-  { version: 18, detail: 'Database schema version 18 is older than baseline version 19', action: /清空旧数据或选择空目录/ },
+  { version: 18, detail: 'Database schema version 18 is older than baseline version 19', action: /请选择新的空目录重新开始，原目录数据不会被删除/ },
   { version: 20, detail: 'Database schema version 20 is newer than supported version 19', action: /升级应用/ },
 ])('rejects v$version without changing its journal mode, records or schema', ({ version, detail, action }) => {
   const temp = temporaryStore()

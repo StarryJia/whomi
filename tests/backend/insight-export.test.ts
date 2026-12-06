@@ -67,6 +67,8 @@ test('临时文件同步失败时保留原文件，关闭文件后可重试', as
 test('默认文件名过滤设备名、路径字符、空名和过长标题', () => {
   expect(insightExportFilename('lPt9.txt')).toBe('_lPt9.txt.md')
   expect(insightExportFilename('cOn')).toBe('_cOn.md')
+  for (const name of ['COM¹', 'LPT²', 'LPT³.txt']) expect(insightExportFilename(name)).toBe('_' + name + '.md')
+  for (const name of ['COM0', 'LPT0', 'COM10']) expect(insightExportFilename(name)).toBe(name + '.md')
   expect(insightExportFilename(' /?* ')).toBe('会话洞察.md')
   expect(insightExportFilename('约<定.:')).toBe('约定.md')
   expect(insightExportFilename('合'.repeat(200)).length).toBeLessThan(150)

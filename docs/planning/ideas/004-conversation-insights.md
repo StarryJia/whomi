@@ -3,7 +3,7 @@
 - 提出日期：2026-11-11。
 - 用户原意：让模型像第三方连续阅读聊天，结合后续证据修正理解，分析自己与双方关系；共同经历融入分析，不另写独立回忆散文。
 - 状态：待维护者验收。首期及后续改进已合入 `main`，当前源码包含 Personalysis 0.4.0、长聊天分段、换模续跑与统一操作日志；已有实现和自动检查不等于解释质量、安装版体验均已验收。
-- 下一步：复核 Markdown 报告的桌面阅读与导出流程，并用四组合成材料执行小规模真实模型格式验证。下表保留换模型、写作效果与桌面遗留项。洞察过程导出仍须确认实施方案与开工授权。
+- 下一步：将合并请求 #62 的 13 项评审修复和离线回归结果交维护者验收，复核 Markdown 报告的桌面阅读与导出流程。四组合成材料的真实模型验证已完成，结果见下文。下表保留换模型、写作效果与桌面遗留项。洞察过程导出仍须确认实施方案与开工授权。
 - 关联：[总跟踪 #10](https://github.com/StarryJia/whomi/issues/10)、[阅读运行 #35](https://github.com/StarryJia/whomi/issues/35)、[解释质量 #49](https://github.com/StarryJia/whomi/issues/49)、[过程导出 #55](https://github.com/StarryJia/whomi/issues/55)、[统一日志 #56](https://github.com/StarryJia/whomi/issues/56)、[Markdown 报告与导出 #60](https://github.com/StarryJia/whomi/issues/60)。
 
 ## 已确认范围与当前实现
@@ -47,6 +47,8 @@
 - 修复并复跑后，`feedback-report.spec.mjs` 与 `insight-ui.spec.mjs` 15 项全通过（`2026-12-05T15-59-15-385Z`），`pi-insights.spec.mjs` 3 项（含 4,600 条长聊天分段与双次过载恢复）全通过（`2026-12-05T16-04-14-502Z`）。连同此前通过的 `insight-markdown-export`、`ai`、`application-logs`（含第 18 与第 20 版数据库拒绝启动及预算超限源映射日志）、`conversation-insights`、`insight-model-resume`、`insight-reading-continuation`，9 组共 29 项实机桌面用例全部通过。
 - 最终离线全量门禁复跑结果：类型检查、后端 78 个文件 1,258 项测试、前端 67 个文件 831 项测试、格式验证 `--dry-run`、网页与桌面构建均通过。
 - 2026-12-06 使用 `gpt-6.2-sol`（OpenAI Responses 协议，30 次请求上限、无金额上限、单组异常阈值 8 次）对四组全合成样本执行真实模型格式验证（完整日志与导出结果保存在本机 Git 忽略目录 `artifacts/issue-60-format-validation/2026-12-05T16-40-08-630Z-Kqf92v/`）：共发出 12 次请求、0 次异常暂停、0 次成稿纠偏。前 3 组正常样本首稿通过率 3/3（`short-later-counterexample` 2 次请求、6 处引用、判定 `??T?`；`long-shared-workload-cards` 5 次请求含 5 次按编号局部回查、16 处引用、判定 `?SFJ`；`counterpart-only` 3 次请求、四维全为 `线索不足`、总览贡献为 0），均生成完整可独立阅读的 `.md` 导出文件；`truncation-guard` 在 64 词元上限处以 `MODEL_OUTPUT_LIMIT` 硬拒绝（2 次请求、0 入库、0 总览贡献），3 组离线截断回放同样 0 误接收。元数据头首稿失败 0 次，`recommendSchemeCFallback = false`，确认采用方案 A（约束 4 键元数据头 + Markdown 正文）。
+
+- 2026-12-06 使用 Codex 6.2 Astra Ultra 对合并请求 #62 执行多轮代码评审与复核，闭环全部 13 项问题（1 项关键级跨段未引用密码/卡片/发送者脱敏及对话发送/重试单次快照读取、8 项重要级含硬性章节引用校验、占位引用标签与跨格式/软换行机械前缀拦截、固定章节顺序、阅读器与导出共享顶层维度标题节点、模型稿脚注与非空超列拒绝、`ai_reports.summary` 轻量化列表及早期第 19 版回填与导出复验、旧版第 18 版资料库无损选空目录重启恢复与首次建库失败兜底、显式默认分析模型不可用时禁止回退，以及 4 项次要级含损坏报告可见删除入口、普通外链导出保留行内格式、Windows 上标设备名过滤与文档同步），第七轮只读终审给出可合并结论。最终全量门禁通过：类型检查、后端 80 个文件 1,348 项测试、前端 67 个文件 834 项测试（合计 2,182 项，零在线模型请求）、四组离线格式回放（三处截断零误接收）、网页与桌面构建均通过；实机 Electron 桌面 Playwright 四组 21 项用例（`application-logs` 含跨进程 `databaseVersionDirection` 日志断言、`insight-markdown-export`、`conversation-insights`、`insight-ui`，日志保存于本机忽略目录 `artifacts/issue-35/2026-12-06T05-04-24-335Z/`）全部通过。注：首轮定向回归中成稿与分段各出现过一次超过 5 秒默认时限，随后全量回归均通过，首次超时根因尚未查明；正常图形界面下旧资料库弹窗重选与重启流程仍待维护者交互复核。
 
 ## 尚未完成的验收
 

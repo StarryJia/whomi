@@ -9,6 +9,7 @@ const violations: Readonly<Record<string, string>> = {
   selfSourceRequired: '有一项判断缺少本人的发言依据。', verbatimExcerpt: '引用的摘录与对应原文不一致。',
   sourceInScope: '引用了当前时段以外的消息。', sourceOutOfScope: '引用了本次分析范围以外的消息。',
   sourceRequired: '缺少可核对的消息引用。', unverifiedSource: '引用的消息无法核实。',
+  sectionCitationRequired: '有一节观察缺少可核对的消息引用。',
   disjointSources: '将同一条消息同时用作依据和反例。', overlappingSources: '将同一条消息同时用作依据和反例。',
   excerptSource: '有一条摘录没有对应的依据或反例。', uncitedExcerpt: '有一条摘录没有对应的引用。',
   duplicateExcerpt: '重复引用了同一条摘录。', eventExcerpt: '有一条事件摘录重复或缺少对应的来源。',

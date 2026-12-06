@@ -106,7 +106,7 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
     const synthesis = group.segments && group.evidenceCards ? { segments: group.segments, evidenceCards: group.evidenceCards } : undefined
     const checkpoint: PiInsightCheckpoint | null = synthesis || truncation ? {
       version: 'pi-insight-v1', taskId: id, checkpoint: null, processing, requests: 0, stalled: 0, input: 0, output: 0,
-      hasSelfMessage: group.messages.some(message => message.isSelf), coverage: { coveredMessageIds: ids, partial: {} },
+      coverage: { coveredMessageIds: ids, partial: {} },
     } : null
     const result = await generatePiInsight({ snapshot, conversationId: '1', model: limited, methodology,
       editablePrompt: synthesis ? '成稿前，请按消息编号局部回查一处卡片中的场景，核对原话。' : '',

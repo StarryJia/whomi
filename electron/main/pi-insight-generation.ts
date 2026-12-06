@@ -12,7 +12,7 @@ import { assembleMethodologyPrompt, type MethodologySnapshot } from '../data/ai/
 import type { RuntimeInput, RuntimeResult } from './ai-service'
 import type { AiOperation } from './ai-operation-diagnostics'
 import { addInsightCoverage, createInsightReader, insightCursor } from './insight-reader'
-import { analyzeInsightTimeCoverage, sectionCitationCorrection } from './insight-time-coverage'
+import { analyzeInsightTimeCoverage, sectionsMissingCitations } from './insight-time-coverage'
 import type { InsightSegmentPlan } from './insight-segmentation'
 import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
 import type { InsightTrace, InsightTraceWriter } from './insight-trace'
@@ -40,7 +40,6 @@ export type PiInsightCheckpoint = {
   workload?: { capacity: InsightCapacity; protection: InsightProtection }
   segments?: readonly InsightSegmentPlan[]
   timeCoverage?: InsightTrace['timeCoverage']
-  hasSelfMessage?: boolean
   pendingTimeCorrection?: string
   report?: InsightReport
 }
@@ -72,7 +71,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
   const { snapshot, signal, operation } = options
   const state: PiInsightCheckpoint = options.checkpoint ?? {
     version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: null,
-    processing: options.processing, hasSelfMessage: false, coverage: { coveredMessageIds: [], partial: {} },
+    processing: options.processing, coverage: { coveredMessageIds: [], partial: {} },
     requests: 0, stalled: 0, input: 0, output: 0,
     ...(options.segments && { segments: options.segments }),
   }
@@ -115,12 +114,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     catalogContext: capacity.contextSource === 'catalog', catalogOutput: capacity.outputSource === 'catalog',
     requestLimit: limits.requests, inputProtection: limits.input, outputProtection: limits.output,
     priorRequests: options.checkpoint ? state.requests : undefined })
-  const readSources = async (ids: readonly string[]) => {
-    const messages = await options.read(ids)
-    if (messages.some(source => source.isSelf)) state.hasSelfMessage = true
-    return messages
-  }
-  const read = createInsightReader(snapshot, readSources,
+  const read = createInsightReader(snapshot, options.read,
     options.synthesis ? { lookupOnly: true, maxContextMessages: maxSynthesisContextMessages } : undefined)
   const ordinals = new Map(snapshot.sources.map((ref, i) => [ref.messageId, i + 1]))
   const calls = new Set<string>()
@@ -352,7 +346,13 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         throw new InsightValidationError('INVALID_EVIDENCE', '请将场景引用指向本次已读的授权消息编号。',
           { site: 'report', rule: 'sourceOutOfScope', fieldPath: 'markdown.citations', expected: true, observed: false })
       }
-      const sources = draft.allCitedMessageIds.length ? await readSources(draft.allCitedMessageIds) : []
+      const missing = sectionsMissingCitations(draft)
+      if (missing.length) {
+        throw new InsightValidationError('INVALID_EVIDENCE', '请为「' + missing.join('」和「') + '」中的具体观察引用对应消息；材料不足时只说明边界，例如「现有材料不足以判断双方的互动方式。」。',
+          { site: 'report', rule: 'sectionCitationRequired', fieldPath: missing[0] === '个人观察' ? 'markdown.aboutYouPersonal' : 'markdown.relationship',
+            expected: true, observed: false })
+      }
+      const sources = draft.allCitedMessageIds.length ? await options.read(draft.allCitedMessageIds) : []
       const selfIds = new Set(sources.filter(source => source.isSelf).map(source => source.id))
       const sourceRef = (messageId: string) => ({ messageId, revision: refs.get(messageId)!.revision })
       function dimension<Axis extends InsightAxis>(axis: Axis): InsightDimensionJudgment<Axis> {
@@ -368,29 +368,16 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         dimensions: { EI: dimension('EI'), SN: dimension('SN'), TF: dimension('TF'), JP: dimension('JP') },
         citations: draft.citations.map(({ id, messageIds }) => ({ id, conversationId: options.conversationId, sources: messageIds.map(sourceRef) })),
       }
-      const sectionCorrection = await sectionCitationCorrection(draft, async () => {
-        if (state.hasSelfMessage !== undefined) return state.hasSelfMessage
-        // 已完成快照或分段续跑可能没有保留读者身份统计；只在缺引时核实。
-        const cited = new Set(draft.allCitedMessageIds)
-        const uncited = snapshot.sources.filter(ref => !cited.has(ref.messageId))
-        for (let start = 0; start < uncited.length && !state.hasSelfMessage; start += 200) {
-          signal.throwIfAborted()
-          await readSources(uncited.slice(start, start + 200).map(ref => ref.messageId))
-        }
-        state.hasSelfMessage ??= false
-        return state.hasSelfMessage
-      })
       const { correctionPrompt, ...metrics } = analyzeInsightTimeCoverage(snapshot, report, segments, evidenceCards.map(card => card.data))
       state.timeCoverage ??= { initial: null, correctionTriggered: false, final: null }
       const initial = !state.timeCoverage.initial
       state.timeCoverage.initial ??= metrics
-      const coverageCorrection = [correctionPrompt, sectionCorrection].filter(Boolean).join('\n')
-      const coverageFacts = { ...metrics, timeCorrection: Boolean(correctionPrompt), sectionCitationCorrection: Boolean(sectionCorrection) }
+      const coverageFacts = { ...metrics, timeCorrection: Boolean(correctionPrompt) }
       if (initial) options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: lastSuccessfulInferenceNumber,
-        data: { ...coverageFacts, site: 'initialTimeCoverage', action: coverageCorrection && !state.timeCoverage.correctionTriggered ? 'correct' : 'accept' } })
-      if (coverageCorrection && !state.timeCoverage.correctionTriggered) {
+        data: { ...coverageFacts, site: 'initialTimeCoverage', action: correctionPrompt && !state.timeCoverage.correctionTriggered ? 'correct' : 'accept' } })
+      if (correctionPrompt && !state.timeCoverage.correctionTriggered) {
         state.timeCoverage.correctionTriggered = true
-        state.pendingTimeCorrection = correction = coverageCorrection
+        state.pendingTimeCorrection = correction = correctionPrompt
         await options.save(state)
         await refreshTrace()
         continue

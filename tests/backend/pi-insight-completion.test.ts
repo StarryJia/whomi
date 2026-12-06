@@ -30,6 +30,10 @@ function finishedCheckpoint(): PiInsightCheckpoint {
 test.each([
   ['缺少元数据', draft.slice(4), 'metadataHeader'],
   ['来源越界', draft.replace('cite:11', 'cite:12'), 'sourceOutOfScope'],
+  ['个人观察缺引', modelInsightMarkdown({ personal: '对方总会提前确认时间。', relationship: section }), 'sectionCitationRequired'],
+  ['相处观察缺引', modelInsightMarkdown({ personal: section, relationship: '材料有限，但你们每次分歧都用散步化解。' }), 'sectionCitationRequired'],
+  ['边界后仍给出明确观察', modelInsightMarkdown({ relationship: '材料有限却能看出你们每次分歧都靠散步化解。' }), 'sectionCitationRequired'],
+  ['把缺少话题作为行为条件', modelInsightMarkdown({ relationship: '缺少共同话题时你们总会改聊周末安排。' }), 'sectionCitationRequired'],
   ['有方向缺少依据', draft.replace('EI: null / insufficient', 'EI: I / mild'), 'selfSourceRequired'],
 ])('%s时记录规则与修正要求，修正后才保存', async (_, bad, rule) => {
   const prompts: string[] = [], events: LogEvent[] = []
@@ -67,28 +71,48 @@ test.each([true, false])('只有对方发言时维度引用必须有本人依据
   expect(report.dimensions.EI).toMatchObject({ direction: null, confidence: 'insufficient', sources: [] })
 })
 
-test('只有材料边界的章节不要求补引，也不为确认身份重读整段快照', async () => {
+test.each([
+  modelInsightMarkdown(),
+  modelInsightMarkdown({ personal: '#### 材料边界\n\n样本不足，暂不展开。', relationship: '没有你的回应，无法判断你的习惯。' }),
+  modelInsightMarkdown({ personal: '材料中只有对方发言。', relationship: '仅有对方的消息，无法判断双方的互动方式。' }),
+  modelInsightMarkdown({ personal: '只有对方发言，无法推断你的习惯。', relationship: '本人未留下回应，也不能据此推断双方的互动方式。' }),
+  modelInsightMarkdown({ personal: '#### 材料边界\n\n样本不足，暂不展开。', relationship: '双方的互动方式暂时无法判断。' }),
+  modelInsightMarkdown({ personal: '现有材料不足以判断双方的沟通习惯。', relationship: '无法判断你们如何处理分歧。' }),
+  modelInsightMarkdown({ personal: '无法判断你们会如何处理分歧。', relationship: '无法判断你们会怎样处理分歧。' }),
+  modelInsightMarkdown({ personal: '样本不足。', relationship: '无法判断你们通常怎样沟通。' }),
+  modelInsightMarkdown({ personal: '本人的表达方式线索不足。', relationship: '#### 样本边界\n\n样本不足。' }),
+])('只有材料边界的章节首稿通过，也不为确认身份重读快照', async text => {
   let calls = 0
   const result = await generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
     read: async () => { throw new Error('无需重读') }, save: async () => {},
-    run: async () => { calls++; return { text: modelInsightMarkdown(), checkpoint: 'done', usage: {} } } })
+    run: async () => { calls++; return { text, checkpoint: 'done', usage: {} } } })
   expect(calls).toBe(1)
   expect(result.citations).toEqual([])
 })
 
-test('只含对方发言的材料作出无引互动推断时要求补引，重交同稿仍拒绝', async () => {
-  let calls = 0, reads = 0
-  const text = modelInsightMarkdown({ relationship: '材料有限，但你们每次分歧都用散步化解。' })
+test.each([
+  '材料有限，但你们每次分歧都用散步化解。',
+  '无法判断对方想法时你总会先问清楚。',
+  '无法判断对方想法成了你们争执的导火索。',
+  '#### 你们每次分歧都靠散步化解\n\n样本不足。',
+])('未引用的行为观察连续两稿均被拒绝，报告保存为零：%s', async relationship => {
+  let calls = 0
+  const events: LogEvent[] = []
+  const text = modelInsightMarkdown({ relationship })
   const run = generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
-    read: async () => { reads++; return (await options.read()).map(source => ({ ...source, isSelf: false })) },
+    read: async () => { throw new Error('无需重读') }, log: event => events.push(event),
     save: async state => { expect(state.report).toBeUndefined() }, run: async input => {
       calls++
-      if (calls === 2) expect(input.prompt).toContain('互动场景')
+      if (calls === 2) {
+        expect(input.prompt).toContain('「你们的相处」')
+        expect(input.prompt).toContain('现有材料不足以判断双方的互动方式。')
+      }
       return { text, checkpoint: 'draft', usage: {} }
     } })
   await expect(run).rejects.toMatchObject({ code: 'INVALID_EVIDENCE' })
   expect(calls).toBe(2)
-  expect(reads).toBe(1)
+  expect(events.filter(event => event.data?.site === 'reportValidation').map(event => event.data))
+    .toMatchObject([{ rule: 'sectionCitationRequired', action: 'correct' }, { rule: 'sectionCitationRequired', action: 'terminate' }])
 })
 
 test('同一章已有场景依据时容许过渡、建议和总结段落单独成段', async () => {

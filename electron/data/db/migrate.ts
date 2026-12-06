@@ -1,6 +1,7 @@
 import type { Store } from './open'
 import { schema, schemaVersion } from './schema'
 import { aiSchema } from '../ai/schema'
+import { backfillInsightReportSummaries } from '../ai/insight-report'
 import { olderDatabaseAction } from '../../../src/shared/failure-presentation'
 import { BoundaryError } from '../../../src/shared/boundary-error'
 import { attachFailure, captureFailure, type LogSink } from '../../../src/shared/log-emitter'
@@ -13,14 +14,18 @@ export class UnsupportedDatabaseVersion extends BoundaryError {
     const detail = versions.fromVersion < versions.toVersion
       ? `Database schema version ${versions.fromVersion} is older than baseline version ${versions.toVersion}`
       : `Database schema version ${versions.fromVersion} is newer than supported version ${versions.toVersion}`
-    attachFailure(this, { ...evidence, err: { ...evidence.err, detail } })
+    attachFailure(this, { ...evidence, err: { ...evidence.err, detail,
+      databaseVersionDirection: versions.fromVersion < versions.toVersion ? 'older' : 'newer' } })
   }
 }
 
 export function migrateStore(store: Pick<Store, 'writer'>, log?: LogSink): void {
   const db = store.writer
   const version = db.pragma('user_version', { simple: true }) as bigint
-  if (version === BigInt(schemaVersion)) return
+  if (version === BigInt(schemaVersion)) {
+    backfillInsightReportSummaries(db)
+    return
+  }
   const data = { fromVersion: Number(version), toVersion: schemaVersion }
   log?.({ sub: 'db', event: 'db.migration.start', data })
   try {

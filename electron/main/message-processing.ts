@@ -68,7 +68,7 @@ function* financialNumbers(input: string, boundaries: TextRange[]): Generator<Te
   yield* separate
   yield* between(separate)
 }
-function cleanCard(text: string) {
+export function cleanCard(text: string) {
   if (!/^\s*(?:<\?xml\s+[^?]*\?>\s*)?<msg[\s>]/.test(text) || !/<appmsg[\s>]/.test(text)) return text
   const values = ['title', 'des', 'url'].flatMap(tag => {
     const value = text.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`))?.[1]

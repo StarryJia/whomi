@@ -1,9 +1,10 @@
 import { dimensionKeys, type InsightReport } from '../../../src/shared/conversation-insights'
+import { localId } from '../../../src/shared/local-id'
 import { extractInsightVisibleDocument } from '../../../src/shared/insight-markdown'
 import { defaultProcessing, type ProcessingSettings } from '../../../src/shared/settings-contract'
-import { bearerTokenPattern, createMessageProcessor, mergeRedactionRanges, passwordValues } from '../../main/message-processing'
+import { bearerTokenPattern, cleanCard, createMessageProcessor, mergeRedactionRanges, passwordValues } from '../../main/message-processing'
 import type { Store } from '../db/open'
-import { readCurrentInsightSources } from './insight-sources'
+import { readVersionedInsightSources, type StoredInsightSourceRef } from './insight-sources'
 
 export type DialogueInsightProfile = {
   riskNotice?: string
@@ -14,26 +15,51 @@ export type DialogueInsightProfile = {
 }
 
 export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, report: InsightReport,
+  snapshot: { expectedTotal: number; sources: readonly StoredInsightSourceRef[] } | null,
   settings: ProcessingSettings = defaultProcessing): DialogueInsightProfile | null {
   const processor = createMessageProcessor(settings, [])
   const refs = report.citations.flatMap(citation => citation.sources)
-  const ids = [...new Set(refs.map(ref => ref.messageId))]
-  const sources = new Map(readCurrentInsightSources(db, conversationId, ids).map(row => [row.id, row]))
-  // 无来源语境时，未加引用的叙述也可能复述同一密码。
+  const citedIds = new Set(refs.map(ref => ref.messageId))
+  const passwords = settings.redact && settings.rules.includes('password')
+  const tokens = settings.redact && settings.rules.includes('token')
+  let ids = [...citedIds]
+  if (passwords || tokens) {
+    if (!snapshot || !Array.isArray(snapshot.sources) || snapshot.sources.length !== snapshot.expectedTotal ||
+      snapshot.sources.some(ref => !ref || !localId(ref.messageId) || typeof ref.revision !== 'string' || !/^[a-f0-9]{64}$/.test(ref.revision))) return null
+    ids = snapshot.sources.map(ref => ref.messageId)
+    if (!ids.length || new Set(ids).size !== ids.length) return null
+  }
+  const sources = new Map(readVersionedInsightSources(db, conversationId, ids).map(row => [row.id, row]))
   if (refs.some(ref => sources.get(ref.messageId)?.revision !== ref.revision)) return null
   const protectedPhrases = new Set<string>()
+  function collectSecrets(input: string) {
+    if (passwords) {
+      for (const match of passwordValues(input)) {
+        if (match[0]) protectedPhrases.add(match[0])
+      }
+    }
+    if (tokens) {
+      for (const match of input.matchAll(bearerTokenPattern)) {
+        if (match[1]) protectedPhrases.add(match[1])
+      }
+    }
+  }
+  if (snapshot && (passwords || tokens)) {
+    // 未引用的原文也可能被报告复述；回复关系补全不改变其中的密码和令牌。
+    for (const ref of snapshot.sources) {
+      const source = sources.get(ref.messageId)
+      if (!source || source.originalRevision !== ref.originalRevision) return null
+      collectSecrets(source.text)
+      const cleaned = cleanCard(source.text)
+      if (cleaned !== source.text) collectSecrets(cleaned)
+      collectSecrets(source.senderName)
+    }
+  }
   const processedSources = new Map<string, string>()
-  for (const source of sources.values()) {
-    const original = source.text
+  for (const id of citedIds) {
+    const source = sources.get(id)!
     const visible = processor.prepare([{ ...source, kind: 'text' }])[0]?.text ?? ''
-    if (visible === original) continue
-    processedSources.set(source.id, visible)
-    if (settings.redact && settings.rules.includes('password')) {
-      for (const match of passwordValues(original)) protectedPhrases.add(match[0])
-    }
-    if (settings.redact && settings.rules.includes('token')) {
-      for (const match of original.matchAll(bearerTokenPattern)) protectedPhrases.add(match[1])
-    }
+    if (visible !== source.text) processedSources.set(source.id, visible)
   }
   const citations = new Map(report.citations.map(citation => [citation.id, citation.sources]))
   const document = extractInsightVisibleDocument(report, (id, label) => {

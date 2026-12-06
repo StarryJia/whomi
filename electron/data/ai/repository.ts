@@ -17,13 +17,13 @@ import type { Store } from '../db/open'
 import type { WriterQueue } from '../import/runner'
 import { confirmedSelfSql } from '../db/self'
 import { validateAiCall } from '../../../src/shared/ai-validation'
-import { defaultInsightTitle, insightScopeTooLargeMessage, insightTitle, isInsightReport, isInsightScope, MAX_INSIGHT_MESSAGES, dimensionKeys, INSIGHT_PROMPT_VERSION, type InsightReportSummary, type InsightCitationInput, type InsightCitationWindow, type InsightReport, type InsightScope, type InsightScopeInput, type InsightSnapshot, type InsightSourceRef } from '../../../src/shared/conversation-insights'
+import { defaultInsightTitle, insightScopeTooLargeMessage, insightTitle, isInsightReport, isInsightReportSummary, isInsightScope, MAX_INSIGHT_MESSAGES, dimensionKeys, INSIGHT_PROMPT_VERSION, type InsightReportSummary, type InsightCitationInput, type InsightCitationWindow, type InsightReport, type InsightScope, type InsightScopeInput, type InsightSnapshot, type InsightSourceRef } from '../../../src/shared/conversation-insights'
 import { defaultModelProtocol, isModelProtocol } from '../../../src/shared/model-protocol'
 import { BoundaryError, localId } from '../../../src/shared/desktop-validation'
 import type { AiModel, AiSkill, AiState, AiThread, AiThreadSummary, AiTurn, AiUsage, AnalysisPreparation, AnalysisTask, AnalysisUsage, PrepareAnalysisInput, ResumeAnalysisModel } from '../../../src/shared/ai-contract'
 import { threadTitle } from './thread-title'
 import { prepareTurnProfile } from './turn-profile'
-import { insightBlockCitationIds, parseStoredInsightMarkdown, sectionBlocks } from '../../../src/shared/insight-markdown'
+import { checkReportDocument, insightReportSummary, readInsightReport, type ReportRow } from './insight-report'
 import type { InsightEvidenceCardRecord } from './insight-evidence-card'
 import { captureInsightSources, previewInsightScope, readCurrentInsightSources, readInsightCitationIds, readInsightSources, type StoredInsightSnapshot, type StoredInsightSourceRef } from './insight-sources'
 
@@ -44,45 +44,6 @@ const analysisViewColumns = ['id', 'conversation_id', 'self_fingerprint', 'model
   'created_at_ms', 'completed_at_ms', 'elapsed_ms', 'pinned', 'state', 'total_messages', 'skipped_messages', 'event_sequence',
   'failure_operation_id', 'failure_at_ms', 'error'] as const
 type AnalysisViewRow = Pick<AnalysisRow, typeof analysisViewColumns[number]>
-type ReportRow = { data: string; content_revision: string | null }
-function checkReportDocument(report: InsightReport, conversationId: bigint) {
-  let root, sections
-  try {
-    root = parseStoredInsightMarkdown(report.markdown, report.riskNotice)
-    sections = sectionBlocks(root)
-  } catch {
-    fail('INVALID_REPORT', '请重新生成这份报告。')
-  }
-  const citations = new Map(report.citations.map(citation => [citation.id, citation]))
-  const linked = new Set(insightBlockCitationIds(root.children))
-  if (linked.size !== citations.size || citations.size !== report.citations.length ||
-    report.citations.some(citation => !linked.has(citation.id) || citation.conversationId !== String(conversationId))) {
-    fail('INVALID_INSIGHT_CITATION', '请重新生成这份报告。')
-  }
-  for (const axis of dimensionKeys) {
-    const judgment = report.dimensions[axis]
-    const linkedSources = new Map<string, string>()
-    for (const id of insightBlockCitationIds(sections.dimensions[axis])) {
-      for (const source of citations.get(id)!.sources) linkedSources.set(source.messageId, source.revision)
-    }
-    if (judgment.sources.length !== linkedSources.size ||
-      judgment.sources.some(source => linkedSources.get(source.messageId) !== source.revision)) {
-      fail('INVALID_INSIGHT_JUDGMENT', '请重新生成这份报告。')
-    }
-  }
-}
-
-function readInsightReport(saved: ReportRow, conversationId: bigint): InsightReport {
-  if (createHash('sha256').update(saved.data).digest('hex') !== saved.content_revision) fail('INVALID_REPORT', '请重新生成这份报告。')
-  try {
-    const report = parse<unknown>(saved.data)
-    if (isInsightReport(report)) {
-      checkReportDocument(report, conversationId)
-      return report
-    }
-  } catch { /* 损坏的存储内容统一使用报告错误。 */ }
-  fail('INVALID_REPORT', '请重新生成这份报告。')
-}
 
 type TurnRow = { methodology_snapshot: string; system_prompt: string | null; thinking_level: ThinkingLevel | null; id: bigint; thread_id: bigint; request_id: string; prompt: string; reference_ids: string; model_id: string; model_version: bigint; skill: string | null; self_fingerprint: string; text: string; state: AiState; attempt: bigint; event_sequence: bigint; error: string | null; checkpoint: string | null }
 type ThreadRow = { pinned: bigint; id: bigint; conversation_id: bigint; title: string; created_at_ms: bigint; updated_at_ms: bigint }
@@ -179,15 +140,18 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     if (!row) fail('INVALID_TASK', '请刷新分析任务后重试。')
     return row
   }
-  function insightSnapshot(row: AnalysisRow): StoredInsightSnapshot {
+  function findInsightSnapshot(row: AnalysisRow): StoredInsightSnapshot | null {
     const saved = reader.prepare('SELECT * FROM ai_insight_snapshots WHERE task_id=?').get(row.id) as InsightSnapshotRow | undefined
-    if (!saved || row.prompt_version !== INSIGHT_PROMPT_VERSION) fail('INSIGHT_SNAPSHOT_UNAVAILABLE', '请重新准备分析。')
+    if (!saved || row.prompt_version !== INSIGHT_PROMPT_VERSION) return null
     return {
       taskId: String(row.id), scope: parse<InsightScope>(saved.scope), timezone: saved.timezone, createdAtMs: Number(saved.created_at_ms),
       sourceStartTimeMs: optionalNumber(saved.source_start_time_ms), sourceEndTimeMs: optionalNumber(saved.source_end_time_ms),
       ...(saved.source_text_bytes === null ? {} : { sourceTextBytes: Number(saved.source_text_bytes) }),
       sources: parse<StoredInsightSourceRef[]>(saved.sources),
     }
+  }
+  function insightSnapshot(row: AnalysisRow): StoredInsightSnapshot {
+    return findInsightSnapshot(row) ?? fail('INSIGHT_SNAPSHOT_UNAVAILABLE', '请重新准备分析。')
   }
   function checkedInsightSources(row: AnalysisRow, snapshot: InsightSnapshot, messageIds: readonly string[]) {
     return readInsightSources(snapshot, messageIds, readCurrentInsightSources(reader, row.conversation_id, messageIds))
@@ -276,15 +240,13 @@ export function createAiRepository(store: Store, write: WriterQueue) {
   }
   function taskView(row: AnalysisViewRow): AnalysisTask {
     const coverage = reader.prepare('SELECT count(*) AS n FROM ai_analysis_coverage WHERE task_id=?').get(row.id) as { n: bigint }
-    const report = reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(row.id) as ReportRow | undefined
+    const report = reader.prepare('SELECT summary,content_revision FROM ai_reports WHERE task_id=?').get(row.id) as Pick<ReportRow, 'summary' | 'content_revision'> | undefined
     let reportSummary: InsightReportSummary | undefined
-    if (report) {
+    if (typeof report?.content_revision === 'string' && /^[0-9a-f]{64}$/.test(report.content_revision)) {
       try {
-        const { format, dimensions } = readInsightReport(report, row.conversation_id)
-        reportSummary = { format, dimensions }
-      } catch (error) {
-        if (!(error instanceof BoundaryError && error.code === 'INVALID_REPORT')) throw error
-      }
+        const summary = parse<unknown>(report.summary)
+        if (isInsightReportSummary(summary)) reportSummary = summary
+      } catch { /* 保留摘要损坏的任务，供用户删除。 */ }
     }
     const current = identity(String(row.conversation_id))
     const valid = row.self_fingerprint === current.fingerprint
@@ -315,19 +277,28 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       ...(row.error ? { error: presentStoredFailure(row.error) } : {}), ...(reportSummary && { reportSummary }),
     }
   }
-  function turnView(row: TurnViewRow): AiTurn {
+  function storedTurn(row: TurnViewRow, usage: AiUsage = {}): AiTurn {
     const skill = row.skill ? parse<RegisteredSkill>(row.skill) : null
+    return {
+      id: String(row.id), threadId: String(row.thread_id), requestId: row.request_id,
+      prompt: row.prompt, referenceIds: parse<string[]>(row.reference_ids), modelId: row.model_id,
+      text: row.text, state: row.state, attempt: Number(row.attempt), usage, eventSequence: Number(row.event_sequence),
+      ...(row.thinking_level && { thinkingLevel: row.thinking_level }),
+      ...(skill && { skillId: skill.id }), ...(row.error && { error: presentStoredFailure(row.error) }),
+    }
+  }
+  function turnView(row: TurnViewRow): AiTurn {
+    const turn = storedTurn(row, aggregate('turn', String(row.id)))
     const snapshot = reader.prepare('SELECT data FROM ai_model_versions WHERE model_id=? AND version=?').get(row.model_id, row.model_version) as { data: string } | undefined
-    let modelIdentity: AiTurn['modelIdentity']
     if (snapshot) {
       try {
         const model = parse<Partial<AiModel>>(snapshot.data)
         if (typeof model?.label === 'string' && model.label.trim() && typeof model.model === 'string' && model.model.trim()) {
-          modelIdentity = { id: row.model_id, version: Number(row.model_version), label: model.label, model: model.model }
+          turn.modelIdentity = { id: row.model_id, version: Number(row.model_version), label: model.label, model: model.model }
         }
       } catch { /* 缺失或损坏的旧模型身份不阻止读取已保存的正文。 */ }
     }
-    return { ...(row.thinking_level ? { thinkingLevel: row.thinking_level } : {}), id: String(row.id), threadId: String(row.thread_id), requestId: row.request_id, prompt: row.prompt, referenceIds: parse<string[]>(row.reference_ids), modelId: row.model_id, ...(modelIdentity ? { modelIdentity } : {}), ...(skill ? { skillId: skill.id } : {}), text: row.text, state: row.state, attempt: Number(row.attempt), usage: aggregate('turn', String(row.id)), eventSequence: Number(row.event_sequence), ...(row.error ? { error: presentStoredFailure(row.error) } : {}) }
+    return turn
   }
   function assertCurrent(row: AnalysisRow) {
     if (row.prompt_version !== INSIGHT_PROMPT_VERSION) fail('PROMPT_CHANGED', '请重新准备分析。')
@@ -482,7 +453,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     },
     getReport(taskId: string): InsightReport {
       const row = analysisRow(taskId)
-      const saved = reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(row.id) as ReportRow | undefined
+      const saved = reader.prepare('SELECT data,summary,content_revision FROM ai_reports WHERE task_id=?').get(row.id) as ReportRow | undefined
       if (row.state !== 'completed' || !saved) fail('REPORT_UNAVAILABLE', '生成完成后再查看文稿。')
       return readInsightReport(saved, row.conversation_id)
     },
@@ -497,7 +468,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       validateAiCall('readInsightCitation', [input])
       const row = reader.prepare("SELECT * FROM ai_analysis_tasks WHERE id=? AND state='completed'").get(id(input.taskId)) as AnalysisRow | undefined
       if (!row || row.prompt_version !== INSIGHT_PROMPT_VERSION) return { status: 'unavailable' }
-      const saved = reader.prepare('SELECT data,content_revision FROM ai_reports WHERE task_id=?').get(row.id) as ReportRow | undefined
+      const saved = reader.prepare('SELECT data,summary,content_revision FROM ai_reports WHERE task_id=?').get(row.id) as ReportRow | undefined
       if (!saved) return { status: 'unavailable' }
       let report: InsightReport
       try {
@@ -616,7 +587,8 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         if (covered.n !== row.total_messages) fail('ANALYSIS_INCOMPLETE', '请继续分析剩余消息。')
         const data = JSON.stringify(report)
         const revision = createHash('sha256').update(data).digest('hex')
-        db.prepare('INSERT INTO ai_reports(task_id,data,content_revision) VALUES(?,?,?)').run(row.id, data, revision)
+        db.prepare('INSERT INTO ai_reports(task_id,data,summary,content_revision) VALUES(?,?,?,?)')
+          .run(row.id, data, JSON.stringify(insightReportSummary(report)), revision)
         const completedAtMs = Date.now()
         db.prepare("UPDATE ai_analysis_tasks SET state='completed',completed_at_ms=?,elapsed_ms=?,error=NULL,event_sequence=event_sequence+1 WHERE id=?")
           .run(completedAtMs, insightElapsedAt(row, completedAtMs, sampledAtMs), row.id)
@@ -715,8 +687,14 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       })())
       return turnView(turnRow(turnId))
     },
-    turnContext(turnId: string, processing?: ProcessingSettings): TurnContext {
-      if (processing !== undefined) validateProcessing(processing)
+    getTurn(turnId: string): { turn: AiTurn; conversationId: string } {
+      const row = reader.prepare(`SELECT ${turnViewColumns.map(column => 't.' + column).join(',')},h.conversation_id
+        FROM ai_turns t JOIN ai_threads h ON h.id=t.thread_id WHERE t.id=?`).get(id(turnId)) as (TurnViewRow & { conversation_id: bigint }) | undefined
+      if (!row) fail('INVALID_TURN', '请重新打开对话。')
+      return { turn: storedTurn(row), conversationId: String(row.conversation_id) }
+    },
+    turnContext(turnId: string, processing: ProcessingSettings = defaultProcessing): TurnContext {
+      validateProcessing(processing)
       const row = turnRow(turnId), conversationId = threadConversation(String(row.thread_id)), self = identity(conversationId)
       if (row.self_fingerprint !== self.fingerprint) fail('IDENTITY_CHANGED', '本人身份已更新，请重新提问。')
       const methodology = parseMethodologySnapshot(row.methodology_snapshot, 'dialogue')
@@ -732,8 +710,22 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         FROM ai_turns WHERE id=?`).get(latestId) as TurnCheckpointRow | undefined
       const checkpoint = latest && latest.model_id === row.model_id && latest.model_version === row.model_version && latest.skill === row.skill &&
         turnPrompt(latest) === turnPrompt(row) && checkpointMethodology(latest.methodology_snapshot) === methodology.fingerprint ? latest.checkpoint : null
-      const selected = repository.listAnalyses(conversationId).find(task => task.state === 'completed' && task.valid && task.reportSummary)
-      const profile = selected ? prepareTurnProfile(reader, id(conversationId), repository.getReport(selected.id), processing) : null
+      let profile: TurnContext['profile'] = null
+      for (const task of repository.listAnalyses(conversationId)) {
+        if (task.state !== 'completed' || !task.valid || !task.reportSummary) continue
+        let report: InsightReport
+        try {
+          report = repository.getReport(task.id)
+        } catch (error) {
+          if (error instanceof BoundaryError && error.code === 'INVALID_REPORT') continue
+          throw error
+        }
+        const needsSnapshot = processing.redact && processing.rules.some(rule => rule === 'password' || rule === 'token')
+        const saved = needsSnapshot ? findInsightSnapshot(analysisRow(task.id)) : null
+        profile = prepareTurnProfile(reader, id(conversationId), report,
+          saved && { expectedTotal: task.totalMessages, sources: saved.sources }, processing)
+        break
+      }
       const skill = row.skill ? parse<RegisteredSkill>(row.skill) : null
       return { methodology, systemPrompt: turnPrompt(row), turn: turnView(row), threadId: String(row.thread_id), conversationId, model: modelSecret(row.model_id, Number(row.model_version)).model, selfFingerprint: self.fingerprint, ...sources(conversationId, parse<string[]>(row.reference_ids)), history, profile, skill, checkpoint }
     },

@@ -4,6 +4,7 @@ import { dirname } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
 import { openStore } from '../../electron/data/db/open'
 import { createAiRepository } from '../../electron/data/ai/repository'
+import type { StoredInsightSourceRef } from '../../electron/data/ai/insight-sources'
 import { prepareTurnProfile } from '../../electron/data/ai/turn-profile'
 import { createSettingsRepository } from '../../electron/data/settings/repository'
 import { createAiService } from '../../electron/main/ai-service'
@@ -176,7 +177,9 @@ describe('processed messages in actual model requests', () => {
     }, refs)
     await repository.completeAnalysis(task.id, report)
     const saved = repository.getReport(task.id)
-    const profile = prepareTurnProfile(store.reader, 1n, saved, settings.get().processing)
+    const { sources } = store.reader.prepare('SELECT sources FROM ai_insight_snapshots WHERE task_id=?').get(task.id) as { sources: string }
+    const taskSnapshot = { expectedTotal: task.totalMessages, sources: JSON.parse(sources) as StoredInsightSourceRef[] }
+    const profile = prepareTurnProfile(store.reader, 1n, saved, taskSnapshot, settings.get().processing)
     expect(profile?.riskNotice).toBe('记录中提到了 [已遮盖]。')
     expect(profile?.personal[0]).toBe('改期\n你使用 [已遮盖] 确认，电话是 [手机号]。')
     expect(profile?.personal[1]).toBe('另一次使用 [已遮盖]。')
@@ -194,10 +197,10 @@ describe('processed messages in actual model requests', () => {
     expect(JSON.stringify(requests[0])).toContain('你使用 [已遮盖]')
     expect(repository.getReport(task.id)).toEqual(saved)
     store.writer.prepare('UPDATE messages SET text=? WHERE id=1').run('已修改。')
-    expect(prepareTurnProfile(store.reader, 1n, saved, settings.get().processing)).toBeNull()
+    expect(prepareTurnProfile(store.reader, 1n, saved, taskSnapshot, settings.get().processing)).toBeNull()
     await repository.deleteAnalysis(task.id)
     store.writer.prepare('DELETE FROM messages WHERE id=1').run()
-    expect(prepareTurnProfile(store.reader, 1n, saved, settings.get().processing)).toBeNull()
+    expect(prepareTurnProfile(store.reader, 1n, saved, taskSnapshot, settings.get().processing)).toBeNull()
   }, 20000)
 
   test('current questions and current and historical references use all corrected transforms on the wire', async () => {

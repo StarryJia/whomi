@@ -333,7 +333,7 @@ describe('独立导出与对话文本', () => {
       previous = index
     }
     expect(output.match(/风险提示/g)).toHaveLength(1)
-    expect(output).toContain('**先核对时间**，再看日程。')
+    expect(output).toContain('**先核对时间**，再看**日程**。')
     expect(output).toContain('参考手写日历和纸条。')
     expect(output).not.toMatch(/cite:|example\.test|<img|、|EI: I|#### EI/i)
     expect(nodeTypes(exported)).not.toEqual(expect.arrayContaining(['link']))
@@ -389,14 +389,15 @@ describe('独立导出与对话文本', () => {
     expect(JSON.stringify(result)).not.toMatch(/cite:|example\.test/)
   })
 
-  test('导出和对话画像均省略阅读页隐藏的脚注和表格多余列', () => {
+  test('存档导出和对话画像均省略阅读页隐藏的脚注和表格多余列', () => {
     const extra = '\n\n时间已确认[^a]。\n\n[^a]: 脚注内的文字\n\n| 时间 |\n| --- |\n| 周五 | 未显示的列 |'
-    const result = parseModelInsightMarkdown(report + extra)
-    for (const content of [result.markdown, formatExportInsightMarkdown({ ...result, ...labels }),
+    const result = { ...parseModelInsightMarkdown(report), markdown: body + extra }
+    for (const content of [formatExportInsightMarkdown({ ...result, ...labels }),
       JSON.stringify(extractInsightVisibleDocument(result))]) {
       expect(content).toContain('周五')
       expect(content).not.toMatch(/脚注内的文字|未显示的列/)
     }
-    expectInvalid(report + extra.replace('脚注内的文字', '[隐藏的引用](cite:42)'), 'citationSyntax')
+    expect(() => parseStoredInsightMarkdown(body + extra.replace('脚注内的文字', '[隐藏的引用](whomi-cite:c1)')))
+      .toThrow(expect.objectContaining({ rule: 'citationSyntax' }))
   })
 })

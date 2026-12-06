@@ -306,14 +306,14 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
   }
   async function submitTask<T extends AnalysisTask | AiTurn>(kind: 'analysis' | 'turn',
     prepare: () => Promise<{ task: T; conversationId: string }>,
-    execute: (task: T, signal: AbortSignal, operation: AiOperation) => Promise<void>) {
+    execute: (task: T, conversationId: string, signal: AbortSignal, operation: AiOperation) => Promise<void>) {
     const operation = kind === 'analysis' ? aiOperation(options.diagnostics, 'insight', 'generate')
       : aiOperation(options.diagnostics, 'conversation', 'send')
     try {
       const { task, conversationId } = await operationContext.run({ opId: operation.id }, prepare)
       available(conversationId)
       if (task.state === 'queued') {
-        if (launch(`${kind}:${task.id}`, conversationId, signal => operationContext.run({ opId: operation.id, taskId: task.id }, execute, task, signal, operation), task.modelId)) return task
+        if (launch(`${kind}:${task.id}`, conversationId, signal => operationContext.run({ opId: operation.id, taskId: task.id }, execute, task, conversationId, signal, operation), task.modelId)) return task
         if (closing) { operation.end('interrupted'); return task }
       }
       // 同一提交可能从数据库取回已运行或已结束的任务。
@@ -494,20 +494,19 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       }
     }
   }
-  async function executeTurn(submitted: AiTurn, signal: AbortSignal, operation: AiOperation) {
+  async function executeTurn(submitted: AiTurn, conversationId: string, signal: AbortSignal, operation: AiOperation) {
     const id = submitted.id
     let latest = submitted
     let writes = Promise.resolve()
     let phase = 'generate'
     operation.event('queued')
     try {
-      let context = await storage<TurnContext>('turnContext', id)
       if (signal.aborted) return
       latest = await saveTurn(id, { state: 'running', error: undefined })
       const result = await schedule(1, async () => {
         if (signal.aborted) throw new DOMException('已停止', 'AbortError')
-        const processing = await options.processing?.(context.conversationId)
-        context = await storage<TurnContext>('turnContext', id, processing?.settings)
+        const processing = await options.processing?.(conversationId)
+        const context = await storage<TurnContext>('turnContext', id, processing?.settings)
         const processor = processing && createMessageProcessor(processing.settings, processing.members)
         const signature = processing ? hash(processing.settings) : undefined
         if (!context.methodology) throw new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '请重新提问。')
@@ -571,7 +570,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             ...captureFailure(secondary), causedBy: evidence.failureId, data: { target: 'turn' } })
           if (activeState(latest)) {
             const snapshot = { ...latest, state: 'failed' as const, error: message, eventSequence: latest.eventSequence + 1 }
-            unsavedTurns.set(id, { ...snapshot, conversationId: active.get('turn:' + id)?.conversationId })
+            unsavedTurns.set(id, { ...snapshot, conversationId })
             publish({ kind: 'turn', snapshot })
           }
         }
@@ -640,7 +639,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     confirmAnalysis: input => control(() => submitTask('analysis', async () => {
       const task = visibleFailure(unsavedAnalyses, await storage<AnalysisTask>('confirmAnalysis', input))
       return { task, conversationId: task.conversationId }
-    }, (task, signal, operation) => {
+    }, (task, _conversationId, signal, operation) => {
       operation.bind(task.id, task.createdAtMs)
       operation.event('queued', { messageCount: task.totalMessages })
       publish({ kind: 'analysis', snapshot: task }, input.token)
@@ -766,16 +765,16 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       const { model } = await storage<{ model: AiModel }>('modelSecret', input.modelId)
       const turn = visibleFailure(unsavedTurns, await storage<AiTurn>('createTurn', { ...input, thinkingLevel: await acceptedThinking(model, input.thinkingLevel) }))
       return { task: turn, conversationId: thread.conversationId }
-    }, (turn, signal, operation) => executeTurn(turn, signal, operation))),
+    }, executeTurn)),
     retryTurn: id => control(async () => {
-      const context = await storage<TurnContext>('turnContext', id)
-      available(context.conversationId)
+      const { turn: previous, conversationId } = await storage<{ turn: AiTurn; conversationId: string }>('getTurn', id)
+      available(conversationId)
       const unsaved = unsavedTurns.get(id)
-      if (unsaved && activeState(context.turn)) await storage('saveTurn', id, { state: 'failed', error: unsaved.error })
+      if (unsaved && activeState(previous)) await storage('saveTurn', id, { state: 'failed', error: unsaved.error })
       const turn = await storage<AiTurn>('beginRetryTurn', id)
       unsavedTurns.delete(id)
       const operation = aiOperation(options.diagnostics, 'conversation', 'send')
-      launch('turn:' + id, context.conversationId, signal => operationContext.run({ opId: operation.id, taskId: id }, executeTurn, turn, signal, operation), turn.modelId)
+      launch('turn:' + id, conversationId, signal => operationContext.run({ opId: operation.id, taskId: id }, executeTurn, turn, conversationId, signal, operation), turn.modelId)
       return turn
     }),
     stopTurn: id => control(async () => { active.get(`turn:${id}`)?.abort.abort(); return saveTurn(id, { state: 'stopped' }) }),

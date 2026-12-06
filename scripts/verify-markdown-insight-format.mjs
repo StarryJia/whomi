@@ -82,7 +82,7 @@ async function main() {
     metadata.failureStage = metadata.status
     metadata.status = 'failed'
     metadata.failureCode = typeof error.code === 'string' && /^[A-Z_0-9]{1,64}$/.test(error.code) ? error.code : 'RUN_FAILED'
-    if (['NO_DEFAULT_ANALYSIS_MODEL', 'PROFILE_READ_FAILED', 'PROFILE_ENCRYPTION_UNAVAILABLE'].includes(metadata.failureCode)) {
+    if (['NO_DEFAULT_ANALYSIS_MODEL', 'EXPLICIT_ANALYSIS_MODEL_UNAVAILABLE', 'PROFILE_READ_FAILED', 'PROFILE_ENCRYPTION_UNAVAILABLE'].includes(metadata.failureCode)) {
       throw new Error(error.message + ' 可用 --profile 指定 Whomi 资料目录。')
     }
     throw new Error('请检查运行目录中的 run.json 和已生成的各组诊断。错误码 ' + metadata.failureCode + '。')
