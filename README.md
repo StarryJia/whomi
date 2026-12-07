@@ -15,7 +15,7 @@
   &nbsp;·&nbsp;
   <a href="https://github.com/StarryJia/whomi/releases"><strong>下载安装包</strong></a>
   &nbsp;·&nbsp;
-  <a href="docs/getting-started.md"><strong>使用指南</strong></a>
+  <a href="https://whomi.fun/docs/quick-start"><strong>使用指南</strong></a>
 </p>
 
 在大模型眼中，每一个字、每一个词，都带着各自的含义与情感。人亦是如此，我们意识到的念头只是冰山一角，水面之下，那些看不见、说不清的部分一直都在刻画着我们。Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别为研究方向，参考[人格证据链（Chain-of-Personality-Evidence，CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架，按「具体情境 → 当场表现 → 长期特质」的思路分析聊天，并整理成可以描述的人格线索。
@@ -51,7 +51,7 @@
 
 ![AI 对话](docs/readme/screenshots/conversation-question.png)
 
-示例演示与虚构聊天文件见[使用指南](docs/getting-started.md)。
+示例演示与虚构聊天文件见[使用指南](https://whomi.fun/docs/quick-start)。
 
 ## 隐私
 
