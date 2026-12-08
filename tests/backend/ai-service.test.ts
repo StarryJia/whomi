@@ -365,9 +365,38 @@ test('processing protects questions, references, profile and old history and dis
   expect(sent.systemPrompt).toContain('示例甲 [邮箱]')
   expect(sent.history.at(-1).text).toBe('示例甲 [手机号]')
   expect(sent.checkpoint).toBeNull()
-  expect(JSON.parse(sent.prompt).references[0]).toMatchObject({ id: '7', sourceIds: ['7'], senderName: 'U2' })
+  for (const payload of [sent.prompt, sent.history[0].text]) {
+    expect(JSON.parse(payload).references).toEqual([
+      { senderName: 'U2', text: '联系 [手机号]', kind: 'text', isSelf: true, sentAtMs: 0 },
+    ])
+  }
   expect(raw.text).toBe('联系 13800138000')
   expect(state.turn.prompt).toContain('example@example.com')
+})
+
+test('未配置消息处理时，本轮和历史引用都只发送对话所需字段', async () => {
+  const state = turnStorage()
+  const current = { senderName: '示例甲', text: '周六见', kind: 'text', isSelf: false, sentAtMs: null }
+  const previous = { senderName: '本人', text: '周末有空吗？', kind: 'text', isSelf: true, sentAtMs: 120_000 }
+  const run = vi.fn<RuntimeRunner['run']>(async () => ({ text: '合成回答', usage: {}, checkpoint: 'fresh' }))
+  const service = createAiService({
+    storage: async (method, args) => {
+      const value = await state.storage(method, args)
+      if (method !== 'turnContext') return value
+      return { ...value,
+        references: [{ ...current, id: '8', sourceIds: ['8'], memberId: '2' }],
+        history: [{ role: 'user', text: '之前怎么约的？', references: [{ ...previous, id: '7', sourceIds: ['7'], memberId: '1' }] },
+          { role: 'assistant', text: '你问了周末是否有空。' }],
+      }
+    },
+    runtime: { run }, secrets: { encrypt: String, decrypt: String },
+  })
+  await service.sendTurn({ threadId: '1', requestId: 'request', prompt: state.turn.prompt, referenceIds: ['8'], modelId: 'm' })
+  await service.idle()
+  expect(state.turn.state).toBe('completed')
+  const { prompt, history } = run.mock.calls[0][0]
+  expect(JSON.parse(prompt).references).toEqual([current])
+  expect(JSON.parse(history![0].text).references).toEqual([previous])
 })
 
 test('connection tests register model work and stopping cancels active and queued requests', async () => {

@@ -117,18 +117,24 @@ describe('processed messages in actual model requests', () => {
     await send('我当时说了什么？', ['1', '3'])
     await send('继续')
     for (const request of requests) {
-      expect(userPayload(request, 0).references.map((ref: { sourceIds: string[] }) => ref.sourceIds)).toEqual([['1'], ['3']])
+      expect(userPayload(request, 0).references).toEqual([
+        { senderName: 'U5', text: '周六见', kind: 'text', isSelf: false, sentAtMs: 0 },
+        { senderName: 'U5', text: '下午两点', kind: 'text', isSelf: false, sentAtMs: 60_000 },
+      ])
       expect(JSON.stringify(request)).not.toContain('未选中的回答')
     }
   }, 20000)
 
   function expectProcessedSources(messages: unknown[]) {
-    expect(messages).toMatchObject([
-      { id: '1', memberId: '3', sourceIds: ['1'], senderName: 'U3', text: '[授权令牌]' },
-      { id: '2', memberId: '4', sourceIds: ['2'], senderName: 'U4', text: '[接口密钥]' },
-      { id: '3', memberId: '5', sourceIds: ['3', '4'], senderName: 'U5', sentAtMs: 240_000, text: '小林约U5明天见。密码：[密码]，明早见\n[银行卡号] 123' },
-      { id: '5', memberId: '2', sourceIds: ['5'], senderName: 'U2', text: '示例标题\nhttps://example.invalid' },
-      { id: '6', memberId: '1', sourceIds: ['6'], senderName: 'U1', text: '[银行卡号] [银行卡号]' },
+    for (const message of messages) {
+      for (const field of ['id', 'sourceIds', 'memberId']) expect(message).not.toHaveProperty(field)
+    }
+    expect(messages).toEqual([
+      { senderName: 'U3', text: '[授权令牌]', kind: 'text', isSelf: false, sentAtMs: 0 },
+      { senderName: 'U4', text: '[接口密钥]', kind: 'text', isSelf: false, sentAtMs: 120_000 },
+      { senderName: 'U5', text: '小林约U5明天见。密码：[密码]，明早见\n[银行卡号] 123', kind: 'text', isSelf: false, sentAtMs: 240_000 },
+      { senderName: 'U2', text: '示例标题\nhttps://example.invalid', kind: 'link', isSelf: false, sentAtMs: 480_000 },
+      { senderName: 'U1', text: '[银行卡号] [银行卡号]', kind: 'text', isSelf: true, sentAtMs: 600_000 },
     ])
   }
 
@@ -141,7 +147,7 @@ describe('processed messages in actual model requests', () => {
     for (const request of requests) {
       expect(userPayload(request, 0)).toMatchObject({
         question: '密码：　[密码]，明早见',
-        references: [{ id: '1', text: '[手机号] [银行卡号]\n{"password":\n  "[密码]"}' }],
+        references: [{ senderName: 'U5', text: '[手机号] [银行卡号]\n{"password":\n  "[密码]"}', kind: 'text', isSelf: false, sentAtMs: 0 }],
       })
     }
     expect(repository.turnContext(turn.id).references[0].text).toBe(reference)

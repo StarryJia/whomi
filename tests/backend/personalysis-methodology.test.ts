@@ -107,7 +107,7 @@ test('方法快照完整往返，字段顺序不影响身份，所有字段损�
 test.each(['insight', 'dialogue'] as const)('拒绝过期或未知的 %s 宿主版本，即使其指纹正确', async mode => {
   const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot } = await import('../../electron/data/ai/methodology')
   const current = createMethodologySnapshot(mode)
-  for (const version of mode === 'insight' ? ['1', '2', '3', '4', '5', '6', '7', '8', '10'] : ['1', '3']) {
+  for (const version of mode === 'insight' ? ['1', '2', '3', '4', '5', '6', '7', '8', '10'] : ['1', '2', '4']) {
     const other = { ...current, hostAdapter: { ...current.hostAdapter, version } }
     other.fingerprint = methodologyFingerprint(other)
     expect(() => parseMethodologySnapshot(JSON.stringify(other))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
@@ -137,8 +137,9 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
     expect(host).toContain('按 messageId 核实具体场景')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
   } else {
-    expect(snapshot.hostAdapter.version).toBe('2')
+    expect(snapshot.hostAdapter.version).toBe('3')
     for (const rule of ['交互反思', '不强制进行 MBTI', 'prior_insight_observations', '已登记的可选技能',
+      '对话界面不显示消息编号', '不解析引用链接语法', '说话人、上下文或简短原话', '不得输出消息编号', '原始数字时间戳', '[...](cite:...)',
       'Whomi 没有修改已保存报告或长期画像的工具', '对话中的修正只影响当前回复', '不得声称报告或画像已更新或保存']) expect(host).toContain(rule)
   }
 })
