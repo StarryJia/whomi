@@ -747,7 +747,12 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     async beginRetryTurn(turnId: string): Promise<AiTurn> {
       await write(() => {
         const row = turnRow(turnId)
-        parseMethodologySnapshot(row.methodology_snapshot, 'dialogue')
+        try {
+          parseMethodologySnapshot(row.methodology_snapshot, 'dialogue')
+        } catch (error) {
+          if (!(error instanceof BoundaryError) || error.code !== 'METHODOLOGY_SNAPSHOT_INVALID') throw error
+          fail(error.code, '这轮回答无法重试，请重新提问。')
+        }
         if (!['stopped', 'failed', 'interrupted'].includes(row.state)) fail('INVALID_STATE')
         const conversationId = threadConversation(String(row.thread_id))
         if (identity(conversationId).fingerprint !== row.self_fingerprint) fail('IDENTITY_CHANGED', '本人身份已更新，请重新提问。')

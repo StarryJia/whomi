@@ -1,9 +1,10 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import { ConversationAcceptancePendingError, createConversationAiClient, isConversationNotSubmitted } from '../../../data/conversation-ai-client'
 import type { AiApi, AiEvent, AiModel, AiThread, AiTurn } from '../../../shared/ai-contract'
 import { expectComposerText, pasteComposerText } from '../../../test/cherry-composer-helpers'
+import { ExceptionNoticeProvider } from '../../ui/exception-notices'
 import type { ConversationAiAdapter, RestoredConversationTurn } from '../types'
 import { ConversationWorkspace } from '../workspace'
 
@@ -24,6 +25,7 @@ async function setup(conversationId: string) {
     listThreads: async () => [thread],
     getThread: vi.fn<AiApi['getThread']>(async () => thread),
     retryTurn: vi.fn<AiApi['retryTurn']>(),
+    sendTurn: vi.fn<AiApi['sendTurn']>(),
     stopTurn: vi.fn<AiApi['stopTurn']>(),
     onEvent: (listener: (event: AiEvent) => void) => {
       listeners.add(listener)
@@ -37,7 +39,7 @@ async function setup(conversationId: string) {
     const view = render(<ConversationWorkspace conversationId={conversationId} title="示例聊天" references={[]}
       adapter={adapter} onClearReferences={() => {}} onJumpReference={() => {}}>
       {({ chatControl }) => chatControl}
-    </ConversationWorkspace>)
+    </ConversationWorkspace>, { wrapper: ExceptionNoticeProvider })
     await user.click(screen.getByRole('button', { name: 'AI 对话' }))
     return view
   }
@@ -56,7 +58,7 @@ async function setup(conversationId: string) {
       expect(transport.stopTurn).not.toHaveBeenCalled()
     }
   }
-  return { open, startRetry, thread, transport, respond, emit: (event: AiEvent) => listeners.forEach(listener => listener(event)) }
+  return { open, startRetry, thread, transport, respond, user, emit: (event: AiEvent) => listeners.forEach(listener => listener(event)) }
 }
 
 async function expectReady() {
@@ -67,6 +69,39 @@ async function expectReady() {
   await pasteComposerText('下一条问题仍可编辑', { replace: true })
   await expectComposerText('下一条问题仍可编辑')
 }
+
+it('第 2 版回答重试被拒后保留旧回答，仍可在同一对话发送草稿', async () => {
+  const { open, thread, transport, user } = await setup('retry-v2-snapshot')
+  const rejection = { code: 'METHODOLOGY_SNAPSHOT_INVALID', action: '这轮回答无法重试，请重新提问。' }
+  transport.retryTurn.mockRejectedValueOnce(rejection)
+  transport.sendTurn.mockImplementation(async input => {
+    const next: AiTurn = { ...input, id: 'next-turn', state: 'completed', text: '补充后的回答', attempt: 1, eventSequence: 3, usage: {} }
+    thread.turns.push(next)
+    return next
+  })
+
+  await open()
+  const messages = within(screen.getByRole('log'))
+  const retry = await messages.findByRole('button', { name: '重试回答' })
+  await pasteComposerText(draft)
+  await user.click(retry)
+  const notice = within(await screen.findByRole('region', { name: '异常提醒' }))
+  expect(notice.getByRole('alert')).toHaveTextContent('发送对话时出错')
+  expect(screen.queryByRole('button', { name: '确认发送状态' })).not.toBeInTheDocument()
+  await user.click(notice.getByRole('button', { name: '展开详情' }))
+  expect(notice.getByText(rejection.action)).toBeVisible()
+  expect(messages.getByText(previousAnswer)).toBeVisible()
+  await expectComposerText(draft)
+
+  await user.click(screen.getByRole('button', { name: '发送给 AI' }))
+  expect(await messages.findByText('补充后的回答')).toBeVisible()
+  expect(messages.getByText(draft)).toBeVisible()
+  expect(messages.getByText('原问题')).toBeVisible()
+  expect(messages.getByText(previousAnswer)).toBeVisible()
+  expect(transport.sendTurn).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ threadId: thread.id, prompt: draft, requestId: expect.any(String) }))
+  expect(transport.sendTurn.mock.calls[0][0].requestId).not.toBe(thread.turns[0].requestId)
+  expect(transport.retryTurn).toHaveBeenCalledExactlyOnceWith(thread.turns[0].id)
+})
 
 it('restores the saved turn and unlocks the next draft when stopped before submitting a retry', async () => {
   const { open, startRetry } = await setup('retry-cancel-before-submit')

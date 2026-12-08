@@ -122,22 +122,33 @@ test('旧回答的方法损坏仅使旧断点失效，新提问仍用有效方�
   expect(() => ai.turnContext(first.id)).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
 })
 
-test('第 2 版对话拒绝重试失败轮次，新提问使用第 3 版重建引用历史', async () => {
-  const { ai, turn, store, thread, service, requests } = await setup()
+test.each(['failed', 'stopped', 'interrupted'] as const)('第 2 版对话拒绝重试 %s 轮次，新提问使用第 3 版重建引用历史', async state => {
+  const { ai, turn, store, thread, service, requests, raw } = await setup()
   const completed = await turn('v2-completed', ['1'])
   await ai.saveTurn(completed.id, { state: 'completed', text: '你提议周末散步。', checkpoint: 'v2-checkpoint' })
-  const failed = await turn('v2-failed', ['1'])
-  await ai.saveTurn(failed.id, { state: 'failed' })
+  const latest = await turn('v2-latest', ['1'])
+  const partialAnswer = '你提到了散步的时间。'
+  const saved = await ai.saveTurn(latest.id, { state, text: partialAnswer })
   const v2 = methodology.createMethodologySnapshot('dialogue')
   v2.hostAdapter.version = '2'
   v2.fingerprint = methodology.methodologyFingerprint(v2)
-  store.writer.prepare('UPDATE ai_turns SET methodology_snapshot=? WHERE id IN (?,?)').run(JSON.stringify(v2), completed.id, failed.id)
+  const snapshot = JSON.stringify(v2)
+  store.writer.prepare('UPDATE ai_turns SET methodology_snapshot=? WHERE id IN (?,?)').run(snapshot, completed.id, latest.id)
 
-  await expect(service.retryTurn(failed.id)).rejects.toMatchObject({ code: 'METHODOLOGY_SNAPSHOT_INVALID' })
+  await expect(service.retryTurn(latest.id)).rejects.toMatchObject({
+    code: 'METHODOLOGY_SNAPSHOT_INVALID', action: '这轮回答无法重试，请重新提问。',
+  })
+  await service.idle()
+  expect(ai.getTurn(latest.id).turn).toMatchObject({
+    state, text: partialAnswer, attempt: saved.attempt, eventSequence: saved.eventSequence,
+  })
+  expect(raw('ai_turns', latest.id)).toBe(snapshot)
+  expect(requests).toHaveLength(0)
+
   const next = await service.sendTurn({ threadId: thread.id, requestId: 'v3', prompt: '后来呢？', referenceIds: [], modelId: 'm' })
   await service.idle()
-  expect(ai.getTurn(failed.id).turn.state).toBe('failed')
-  expect(ai.getTurn(next.id).turn.state).toBe('completed')
+  expect(ai.getTurn(latest.id).turn.state).toBe(state)
+  expect(ai.getTurn(next.id).turn).toMatchObject({ threadId: thread.id, state: 'completed' })
   const { hostAdapter } = ai.turnContext(next.id).methodology
   expect(hostAdapter.version).toBe('3')
   expect(requests).toHaveLength(1)
