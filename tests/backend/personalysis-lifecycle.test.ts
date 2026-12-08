@@ -122,6 +122,34 @@ test('旧回答的方法损坏仅使旧断点失效，新提问仍用有效方�
   expect(() => ai.turnContext(first.id)).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
 })
 
+test('第 2 版对话拒绝重试失败轮次，新提问使用第 3 版重建引用历史', async () => {
+  const { ai, turn, store, thread, service, requests } = await setup()
+  const completed = await turn('v2-completed', ['1'])
+  await ai.saveTurn(completed.id, { state: 'completed', text: '你提议周末散步。', checkpoint: 'v2-checkpoint' })
+  const failed = await turn('v2-failed', ['1'])
+  await ai.saveTurn(failed.id, { state: 'failed' })
+  const v2 = methodology.createMethodologySnapshot('dialogue')
+  v2.hostAdapter.version = '2'
+  v2.fingerprint = methodology.methodologyFingerprint(v2)
+  store.writer.prepare('UPDATE ai_turns SET methodology_snapshot=? WHERE id IN (?,?)').run(JSON.stringify(v2), completed.id, failed.id)
+
+  await expect(service.retryTurn(failed.id)).rejects.toMatchObject({ code: 'METHODOLOGY_SNAPSHOT_INVALID' })
+  const next = await service.sendTurn({ threadId: thread.id, requestId: 'v3', prompt: '后来呢？', referenceIds: [], modelId: 'm' })
+  await service.idle()
+  expect(ai.getTurn(failed.id).turn.state).toBe('failed')
+  expect(ai.getTurn(next.id).turn.state).toBe('completed')
+  const { hostAdapter } = ai.turnContext(next.id).methodology
+  expect(hostAdapter.version).toBe('3')
+  expect(requests).toHaveLength(1)
+  const [request] = requests
+  expect(request.systemPrompt).toContain(hostAdapter.instructions)
+  expect(request.checkpoint).toBeNull()
+  expect(request.history).toEqual([{ role: 'user', text: expect.any(String) }, { role: 'assistant', text: '你提议周末散步。' }])
+  expect(JSON.parse(request.history![0].text)).toEqual({ question: completed.prompt,
+    references: [{ senderName: '本人', text: '周末一起散步', kind: 'text', isSelf: true, sentAtMs: null }],
+  })
+})
+
 test.each([[], ['1']].map(referenceIds => ({ referenceIds })))('引用 $referenceIds 时对话收到先前可见观察', async ({ referenceIds }) => {
   const { ai, service, settings, thread, requests, errors } = await setup()
   const preparation = await ai.prepareAnalysis({ conversationId: '1', modelId: 'm' })

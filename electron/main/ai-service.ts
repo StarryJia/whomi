@@ -510,7 +510,14 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         const processor = processing && createMessageProcessor(processing.settings, processing.members)
         const signature = processing ? hash(processing.settings) : undefined
         if (!context.methodology) throw new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '请重新提问。')
-        const prompt = JSON.stringify({ question: processor ? processor.text(context.turn.prompt) : context.turn.prompt, references: processor ? processor.messages(context.references, context.referenceBreaks) : context.references })
+        function dialogueReferencePayload(references: TurnContext['references'], referenceBreaks?: string[]) {
+          const messages = processor ? processor.messages(references, referenceBreaks) : references
+          return messages.map(({ senderName, text, kind, isSelf, sentAtMs }) => ({ senderName, text, kind, isSelf, sentAtMs }))
+        }
+        const prompt = JSON.stringify({
+          question: processor ? processor.text(context.turn.prompt) : context.turn.prompt,
+          references: dialogueReferencePayload(context.references, context.referenceBreaks),
+        })
         const keyParts = ['thread', context.turn.threadId, context.selfFingerprint, context.model.id, context.model.version, context.skill?.id, context.skill?.version, signature]
         keyParts.push(context.systemPrompt ?? dialogueSystem, context.methodology.fingerprint)
         const key = hash(keyParts)
@@ -525,7 +532,9 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
         if (fixedSize > historyBudget) throw new BoundaryError('CONTEXT_TOO_LARGE', '当前问题或引用超出模型容量，请减少引用或选择更大上下文的模型。')
         let history = context.history.map(item => {
           const question = processor ? processor.text(item.text) : item.text
-          return { role: item.role, text: item.references?.length ? JSON.stringify({ question, references: processor ? processor.messages(item.references, item.referenceBreaks) : item.references }) : question }
+          return { role: item.role, text: item.references?.length
+            ? JSON.stringify({ question, references: dialogueReferencePayload(item.references, item.referenceBreaks) })
+            : question }
         })
         let checkpoint = context.checkpoint
         if (signature && checkpoint) {
