@@ -343,21 +343,27 @@ describe('正式会话 AI 适配器', () => {
     expect(onAccepted).not.toHaveBeenCalled()
     expect(methods.retryTurn).toHaveBeenCalledExactlyOnceWith('turn')
   })
-  it('重试被后端明确拒绝且回查仍为旧尝试时保留原错误', async () => {
+  it.each([
+    ['MODEL_CHANGED', '模型配置已更新，请重新提问。'],
+    ['METHODOLOGY_SNAPSHOT_INVALID', '这轮回答无法重试，请重新提问。'],
+  ])('重试返回 %s 且回查仍为旧尝试时保留原错误', async (code, action) => {
     const { methods, client } = api()
     const thread = { ...await methods.openThread('c'), turns: [turn('failed', 2)] }
     methods.getThread.mockResolvedValue(thread)
-    const rejected = Object.assign(new Error('模型配置已更新，请重新提问。'), { code: 'MODEL_CHANGED' })
+    const rejected = Object.assign(new Error(action), { code })
     methods.retryTurn.mockRejectedValue(rejected)
     const adapter = await createConversationAiClient(client)
     const onAccepted = vi.fn()
     const options = { signal: new AbortController().signal, onAccepted, onText: vi.fn() }
     await expect(adapter.respond({ conversationId: 'c', threadId: 'thread', turnId: 'turn', modelId: 'm', prompt: '提问', references: [] }, options)).rejects.toBe(rejected)
+    expect(isConversationNotSubmitted(rejected)).toBe(true)
     expect(onAccepted).not.toHaveBeenCalled()
+    expect(methods.retryTurn).toHaveBeenCalledExactlyOnceWith('turn')
     expect(methods.getThread.mock.calls).toEqual([['thread'], ['thread']])
   })
   it.each([
     ['MODEL_CHANGED', false],
+    ['METHODOLOGY_SNAPSHOT_INVALID', false],
     ['INVALID_OWNER', true],
     ['CONVERSATION_DELETING', true],
   ] as const)('重试返回 %s 且回查失败时按错误发生阶段判断是否待确认', async (code, uncertain) => {
@@ -427,6 +433,7 @@ describe('正式会话 AI 适配器', () => {
   })
   it.each([
     ['MODEL_CHANGED', true],
+    ['METHODOLOGY_SNAPSHOT_INVALID', true],
     ['INVALID_OWNER', false],
   ] as const)('重试提交后离页且收到 %s 时仅标记明确的入库前拒绝', async (code, notSubmitted) => {
     const { methods, client } = api()
@@ -435,8 +442,9 @@ describe('正式会话 AI 适配器', () => {
     let rejectRetry!: (error: Error) => void
     methods.retryTurn.mockImplementation(() => new Promise((_resolve, reject) => { rejectRetry = reject }))
     const adapter = await createConversationAiClient(client)
+    const onAccepted = vi.fn()
     const outcome = adapter.respond({ conversationId: 'c', threadId: 'thread', turnId: 'turn', modelId: 'm', prompt: '提问', references: [] },
-      { signal: controller.signal, onText: vi.fn() }).catch((error: unknown) => error)
+      { signal: controller.signal, onAccepted, onText: vi.fn() }).catch((error: unknown) => error)
     await vi.waitFor(() => expect(methods.retryTurn).toHaveBeenCalled())
     controller.abort('detach')
     const rejected = Object.assign(new Error('无法重试。'), { code })
@@ -445,6 +453,8 @@ describe('正式会话 AI 适配器', () => {
     if (notSubmitted) expect(error).toBe(rejected)
     else expect(error).toMatchObject({ name: 'AbortError' })
     expect(isConversationNotSubmitted(error)).toBe(notSubmitted)
+    expect(onAccepted).not.toHaveBeenCalled()
+    expect(methods.retryTurn).toHaveBeenCalledExactlyOnceWith('turn')
     expect(methods.stopTurn).not.toHaveBeenCalled()
   })
   it('离页只解除观察，不停止后台；已取消请求不会提交', async () => {

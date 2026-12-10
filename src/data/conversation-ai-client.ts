@@ -15,7 +15,7 @@ const analysisReadBackoff = [500, 1000, 2000]
 const retryPreWriteRejectionCodes = new Set([
   'INVALID_ARGUMENT', 'AI_CLOSED',
   'INVALID_ID', 'INVALID_THREAD', 'INVALID_TURN', 'INVALID_REFERENCE', 'INVALID_MODEL',
-  'INVALID_STATE', 'IDENTITY_CHANGED', 'MODEL_CHANGED',
+  'INVALID_STATE', 'IDENTITY_CHANGED', 'MODEL_CHANGED', 'METHODOLOGY_SNAPSHOT_INVALID',
 ])
 const notSubmittedErrors = new WeakSet<object>()
 
