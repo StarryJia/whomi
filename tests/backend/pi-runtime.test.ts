@@ -11,8 +11,6 @@ import { PiRuntime } from '../../electron/agent/runtime'
 import { diagnoseInsightFailure, insightFailureAction } from '../../electron/agent/insight-request-failure'
 import type { AiModel } from '../../src/shared/ai-contract'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
-import { generateSegmentedInsight, type SegmentedInsightCheckpoint } from '../../electron/main/segmented-insight-generation'
-import { planInsightSegments } from '../../electron/main/insight-segmentation'
 import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { defaultProcessing } from '../../src/shared/settings-contract'
@@ -77,119 +75,6 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     response.writeHead(200, { 'Content-Type': 'text/event-stream' })
     response.end(events.map(event => 'data: ' + JSON.stringify(event) + '\n\n').join(''))
   }
-  function finishResponse(response: ServerResponse, item: object) {
-    frames(response, { type: 'response.output_item.done', output_index: 0, item },
-      { type: 'response.completed', response: { status: 'completed', output: [item], usage: { input_tokens: 15, output_tokens: 5 } } })
-  }
-
-  it('分段提取只发送本段输入，同一任务与模型复用 Responses 缓存键和会话标识', async () => {
-    const headers: (string | string[] | undefined)[] = []
-    server.on('request', request => headers.push(request.headers.session_id))
-    answer = response => finishResponse(response, { type: 'message', role: 'assistant', id: 'msg_card',
-      content: [{ type: 'output_text', text: '本段提取结果' }] })
-    const events: InsightRuntimeEvent[] = []
-    const selected = { ...model, protocol: 'openai-responses' as const }
-    for (const [key, modelSessionKey, prompt] of [
-      ['task-one', 'model-A', '第一段原文'], ['task-one', 'model-A', '第二段原文'],
-      ['task-two', 'model-A', '另一任务原文'], ['task-one', 'model-B', '切换模型后的原文'],
-    ]) {
-      const result = await new PiRuntime(directory).run({ ...input(selected, prompt), key,
-        insightSession: { mode: 'segment', modelSessionKey, processing: defaultProcessing } },
-      { ...options(), insight: { read: vi.fn(), record: async event => { events.push(event) } } })
-      expect(result.checkpoint).toBe('')
-      expect(JSON.stringify(requests.at(-1))).toContain(prompt)
-      expect(JSON.stringify(requests.at(-1))).not.toContain('本段提取结果')
-    }
-    expect(JSON.stringify(requests[1])).not.toContain('第一段原文')
-    expect(events.filter(event => event.type === 'request').map(event => event.kind)).toEqual(Array(4).fill('inference'))
-    const keys = requests.map(request => request.prompt_cache_key)
-    for (const key of keys) expect(key).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
-    expect(keys[1]).toBe(keys[0])
-    expect(new Set(keys).size).toBe(3)
-    expect(headers).toEqual(keys)
-  }, 20000)
-
-  it.each([8192, 6144])('输入上限 %i 的长消息分片为证据卡留出输出并从已保存偏移续读', async maxInputTokens => {
-    const sources = ['x'.repeat(12_000), '尾条'].map((text, i) => ({
-      id: String(i + 1), revision: 'a'.repeat(64), senderName: '本人', isSelf: true, text, replyToMessageId: null, sentAtMs: i,
-    }))
-    const segments = planInsightSegments(sources, 'UTC', 1000)
-    const read = async (ids: readonly string[]) => sources.filter(source => ids.includes(source.id))
-    const runtime = new PiRuntime(directory)
-    const evidence = JSON.stringify({ period: '本段', events: [{ summary: '确认一起参加', options: '', selfChoice: '',
-      counterpartResponse: '', messageIds: ['1'] }], selfSignals: [] })
-    let checkpoint: SegmentedInsightCheckpoint | null = null
-    const offsets: number[] = []
-    const run = async (pauseAfterFirst: boolean) => {
-      const controller = new AbortController()
-      await generateSegmentedInsight({
-        snapshot: { taskId: '7', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0, sourceStartTimeMs: 0, sourceEndTimeMs: 1,
-          sources: sources.map(({ id, revision }) => ({ messageId: id, revision })), sourceTextBytes: sources.reduce((n, item) => n + Buffer.byteLength(item.text), 0) },
-        conversationId: '1', model: { ...model, protocol: 'openai-responses', contextWindow: 8192, maxInputTokens, maxTokens: 2048 },
-        methodology: createMethodologySnapshot('insight'), editablePrompt: '', thinkingLevel: undefined, processing: defaultProcessing,
-        checkpoint, segments, signal: controller.signal, operation: aiOperation(undefined, 'insight', 'generate'),
-        read, readSegment: async ids => { const selected = await read(ids); return { sources: selected, originals: selected } },
-        listCards: async () => [],
-        save: async (state, receipt, card) => {
-          checkpoint = structuredClone(state)
-          if (receipt && !receipt.usage.incomplete && state.fragment) {
-            offsets.push(state.fragment.offset)
-            if (pauseAfterFirst) controller.abort()
-          }
-          if (card) controller.abort()
-        },
-        run: (request, io) => runtime.run(request, { signal: controller.signal, onText: () => {}, insight: io }),
-      })
-    }
-    answer = response => finishResponse(response, { type: 'message', role: 'assistant', id: 'msg_card', content: [
-      { type: 'output_text', text: evidence },
-    ] })
-    await expect(run(true)).rejects.toHaveProperty('name', 'AbortError')
-    expect(offsets).toHaveLength(1)
-    await expect(run(false)).rejects.toHaveProperty('name', 'AbortError')
-    const ends = [...offsets, sources[0].text.length]
-    expect(requests).toHaveLength(ends.length)
-    for (const [i, end] of ends.entries()) {
-      expect(requests[i].max_output_tokens).toBeGreaterThanOrEqual(Buffer.byteLength(evidence))
-      expect(JSON.stringify(requests[i])).toContain(`[片段 ${ends[i - 1] ?? 0}-${end}/${sources[0].text.length}]`)
-    }
-  }, 30000)
-
-  it('综合回查拒绝空参数，按消息编号读取时最多分配 4000 词元', async () => {
-    const lookup = { messageId: '1', before: 20, after: 20 }
-    const continuation = { messageId: '1', offset: 120 }
-    const logs: LogEvent[] = []
-    const calls = [{ before: 'PRIVATE_TOOL_ARGUMENT' }, lookup, continuation]
-    answer = response => {
-      const turn = requests.length
-      finishResponse(response, turn <= calls.length
-        ? { type: 'function_call', id: 'fc_' + turn, call_id: 'call_' + turn, name: 'read_messages', arguments: JSON.stringify(calls[turn - 1]) }
-        : { type: 'message', role: 'assistant', id: 'msg_report', content: [{ type: 'output_text', text: '完成' }] })
-    }
-    const read = vi.fn().mockResolvedValue({ page: { status: 'ok', nextCursor: null, transcript: '周三散步。' }, spans: [] })
-    await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }),
-      insightSession: { mode: 'synthesis', processing: defaultProcessing } },
-    { ...options(), log: e => logs.push(e), insight: { read, record: async () => {} } })
-    const tools = logs.filter(e => e.event === 'tool.end')
-    expect(tools).toHaveLength(3)
-    expect(tools[0]).toMatchObject({ lvl: 'ERROR', callNo: 1, reqNo: 1, failureId: expect.any(String),
-      data: { phase: 'validate', rule: 'schemaValidation', isError: true }, err: { origin: 'tool', detail: expect.stringContaining('messageId') } })
-    expect(tools[1]).toMatchObject({ callNo: 2, data: { availableTokens: 4000, resultStatus: 'ok', isError: false } })
-    expect(JSON.stringify(logs)).not.toMatch(/PRIVATE_TOOL_ARGUMENT|Received arguments:|周三散步/)
-    expect(requests[0]).toMatchObject({ tools: [{ name: 'read_messages', parameters: {
-      required: ['messageId'], additionalProperties: false, properties: {
-        messageId: { type: 'string', minLength: 1 }, before: { type: 'integer', minimum: 0, maximum: 20 },
-        offset: { type: 'integer', minimum: 0 }, after: { type: 'integer', minimum: 0, maximum: 20 },
-      },
-    } }] })
-    expect(requests[0]).not.toHaveProperty('tools.0.parameters.properties.cursor')
-    expect(requests[1]).toMatchObject({ input: expect.arrayContaining([
-      expect.objectContaining({ type: 'function_call_output', call_id: 'call_1', output: expect.stringContaining('messageId') }),
-    ]) })
-    expect(read).toHaveBeenCalledTimes(2)
-    expect(read).toHaveBeenNthCalledWith(1, lookup, 4_000, expect.any(String))
-    expect(read).toHaveBeenNthCalledWith(2, continuation, 4_000, expect.any(String))
-  })
   const busy = { type: 'response.failed', response: { status: 'failed', error: {
     code: 'server_error', message: 'The server is overloaded. Please try again later.' } } }
   function jsonError(response: ServerResponse, status: number, code: string, message: string) {
@@ -232,7 +117,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     answer = response => transport === 'http' ? jsonError(response, 503, code, message)
       : frames(response, { type: 'response.failed', response: { status: 'failed', error: { code, message } } })
     const error = await new PiRuntime(directory).run({ ...input({ ...model, protocol: 'openai-responses' }), opId: 'operation', taskId: 'task',
-      insightSession: { mode: 'segment', processing: defaultProcessing } }, { ...options(), log: event => logs.push(event),
+      insightSession: { processing: defaultProcessing } }, { ...options(), log: event => logs.push(event),
       insight: { read: vi.fn(), record: async event => { events.push(event); if (event.type === 'requestStart') return { reqNo: 41, access: { token: credential, baseUrl: model.baseUrl } } } } })
       .catch(error => error)
     expect(logs).toMatchObject([{ event: 'model.request.start', reqNo: 41 }, { event: 'model.request.end', lvl: 'ERROR', reqNo: 41,
@@ -579,7 +464,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
       const delta = tool ? { role: 'assistant', content: '先查看发言。', tool_calls: [{ index: 0, id: 'call-a', type: 'function', function: { name: 'read_messages', arguments: '{}' } }] }
         : { role: 'assistant', content: compacting ? '压缩笔记：示例联系值 summary@example.org。' : '首次报告' }
       response.end('data: ' + JSON.stringify({ choices: [{ index: 0, delta, finish_reason: tool ? 'tool_calls' : 'stop' }],
-        usage: { prompt_tokens: tool ? 5800 : 20, completion_tokens: 12 } }) + '\n\ndata: [DONE]\n\n')
+        usage: { prompt_tokens: tool ? 7050 : 20, completion_tokens: 12 } }) + '\n\ndata: [DONE]\n\n')
     }
     const privateFolder = 'synthetic-personal-insight-folder'
     const result = await new PiRuntime(join(directory, privateFolder)).run({ ...input({ ...model, contextWindow: 8000 }), insightSession: { processing: defaultProcessing } }, {
@@ -594,8 +479,9 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(receipts.filter(e => e.kind === 'compaction').length).toBeGreaterThan(0)
     expect(receipts.length).toBe(requests.length)
     expect(receipts.every(e => e.success && e.usage.outputTokens === 12)).toBe(true)
-    for (const request of requests) {
-      expect(JSON.stringify(request.messages[0])).toContain('仅依据本轮许可材料回答')
+    for (const [index, request] of requests.entries()) {
+      const expected = receipts[index].kind === 'compaction' ? 'context summarization assistant' : '仅依据本轮许可材料回答'
+      expect(JSON.stringify(request.messages[0])).toContain(expected)
       expect(JSON.stringify(request)).not.toContain(privateFolder)
       expect(JSON.stringify(request)).not.toContain('<cwd>')
     }

@@ -3,9 +3,6 @@ import { exportInsightReport } from './insight-export'
 import { presentDiagnosticFailure } from '../../src/shared/failure-presentation'
 import { InsightValidationError } from './insight-diagnostics'
 import { generatePiInsight, type InsightReceipt, type PiInsightCheckpoint } from './pi-insight-generation'
-import { generateSegmentedInsight, methodologySegmentBudget, type SegmentedInsightCheckpoint } from './segmented-insight-generation'
-import { planSnapshotSegments } from './insight-segmentation'
-import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
 import { createInsightTraceWriter } from './insight-trace'
 import type { AgentRunInput, AgentRunResult, InsightRequestContext, InsightRuntimeCallbacks } from '../agent/protocol'
 import { defaultModelProtocol } from '../../src/shared/model-protocol'
@@ -45,6 +42,14 @@ function explanation(error: unknown) {
   return presentDiagnosticFailure(error, error instanceof InsightValidationError ? { businessDetail: error.businessDetail } : undefined)
 }
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+function readInsightCheckpoint(stored: string | null): PiInsightCheckpoint | null {
+  if (stored === null) return null
+  const checkpoint = parsePrivateJson(stored)
+  if (!checkpoint || typeof checkpoint !== 'object' || !('version' in checkpoint) || checkpoint.version !== 'pi-insight-v1') {
+    throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '当前洞察任务格式已更新，请重新生成。')
+  }
+  return checkpoint as PiInsightCheckpoint
+}
 function minimumTurnOutput(model: AiModel) {
   // Pi 会将 Responses 请求上调至 16；Grok 套餐直接按预算发送。
   return model.protocol === 'openai-responses' && !(model.planAccount && model.planProvider === 'grok-cli') ? 16 : 1
@@ -354,10 +359,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       phase = 'prepare'
       const initial = await storage<AnalysisContext>('analysisContext', id)
       analyzedMessages = initial.task.analyzedMessages
-      const checkpoint: PiInsightCheckpoint | SegmentedInsightCheckpoint | null = initial.checkpoint ? parsePrivateJson(initial.checkpoint) as PiInsightCheckpoint | SegmentedInsightCheckpoint : null
-      if (checkpoint && !['pi-insight-v1', 'segmented-insight-v1'].includes(checkpoint.version)) {
-        throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
-      }
+      const checkpoint = readInsightCheckpoint(initial.checkpoint)
       const methodology = initial.methodology
       if (!methodology) throw new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '请重新发起洞察。')
       const processor = resumeProcessor ?? await analysisProcessor(id, initial.task.conversationId, checkpoint?.processing ?? initial.processing)
@@ -370,17 +372,15 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       elapsedSamples.set(id, elapsedSample)
       notify(running)
       const scopedIds = new Set(initial.snapshot.sources.map(source => source.messageId))
-      const readSegment = async (messageIds: readonly string[]) => {
+      const read = async (messageIds: readonly string[]) => {
         const originals = await storage<InsightSourceMessage[]>('readInsightSources', { taskId: id, messageIds })
-        const sources = originals.map(({ memberId, ...source }) => {
+        return originals.map(({ memberId, ...source }) => {
           const protectedSource = processor.prepare([{ ...source, memberId, kind: 'text' }])[0]
           const reply = source.replyToMessageId
           return { ...source, text: protectedSource?.text ?? '', senderName: protectedSource?.senderName ?? '',
             replyToMessageId: reply !== null && scopedIds.has(reply) ? reply : null }
         })
-        return { originals, sources }
       }
-      const read = async (messageIds: readonly string[]) => (await readSegment(messageIds)).sources
       async function saveElapsed(elapsedMs: number, sampledAtMs: number) {
         const snapshot = await storage<AnalysisTask>('saveInsightElapsed', id, elapsedMs).catch(error => {
           scopedLog({ sub: 'storage', event: 'persist.failed', lvl: 'WARN', ...captureFailure(error), data: { target: 'insightElapsed' } })
@@ -395,55 +395,31 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       const configuredProtocol = initial.model.protocol ?? defaultModelProtocol
       const effectiveProtocol = insightModelProtocol(initial.model)
       const effectiveThinking = await acceptedThinking({ ...initial.model, protocol: effectiveProtocol }, initial.task.thinkingLevel)
-      let lastMode: string | undefined
-      function context(pipeline: string, mode: string) {
-        if (lastMode === mode) return
-        lastMode = mode
-        scopedLog({ sub: 'insight', event: 'insight.context', prevOpId: operation.prevOpId,
-          data: sanitizeLogData({ startReason, pipeline, mode, checkpointVersion: checkpoint?.version ?? null,
-            hostAdapterVersion: initial.methodology?.hostAdapter.version ?? null, modelId: initial.model.id, modelVersion: initial.model.version,
-            provider: initial.model.planProvider ?? (initial.model.planAccount ? 'openai-codex' : effectiveProtocol), configuredProtocol, effectiveProtocol,
-            requestedThinking: initial.task.thinkingLevel ?? null, effectiveThinking: effectiveThinking ?? 'off',
-            ...(startReason === 'modelSwitch' && before && { modelBefore: before.modelId, modelAfter: initial.model.id,
-              coveredBefore: before.analyzedMessages, coveredAfter: initial.task.analyzedMessages, totalBefore: before.totalMessages, totalAfter: initial.task.totalMessages }) }) })
-      }
+      scopedLog({ sub: 'insight', event: 'insight.context', prevOpId: operation.prevOpId,
+        data: sanitizeLogData({ startReason, pipeline: 'pi', mode: 'direct', checkpointVersion: checkpoint?.version ?? null,
+          hostAdapterVersion: initial.methodology?.hostAdapter.version ?? null, modelId: initial.model.id, modelVersion: initial.model.version,
+          provider: initial.model.planProvider ?? (initial.model.planAccount ? 'openai-codex' : effectiveProtocol), configuredProtocol, effectiveProtocol,
+          requestedThinking: initial.task.thinkingLevel ?? null, effectiveThinking: effectiveThinking ?? 'off',
+          ...(startReason === 'modelSwitch' && before && { modelBefore: before.modelId, modelAfter: initial.model.id,
+            coveredBefore: before.analyzedMessages, coveredAfter: initial.task.analyzedMessages, totalBefore: before.totalMessages, totalAfter: initial.task.totalMessages }) }) })
       const report = await withInsightClock(elapsedSample.elapsedMs, signal, saveElapsed, async (sample, persist) => {
-        const save = (state: PiInsightCheckpoint | SegmentedInsightCheckpoint, receipt?: InsightReceipt, card?: InsightEvidenceCardRecord) => persist(async () => {
+        const save = (state: PiInsightCheckpoint, receipt?: InsightReceipt) => persist(async () => {
           const { elapsedMs, sampledAtMs } = sample()
-          const task = await storage<AnalysisTask>('saveInsightCheckpoint', id, JSON.stringify(state), state.coverage.coveredMessageIds, elapsedMs, receipt, card)
+          const task = await storage<AnalysisTask>('saveInsightCheckpoint', id, JSON.stringify(state), state.coverage.coveredMessageIds, elapsedMs, receipt)
           elapsedSample.elapsedMs = elapsedMs
           elapsedSample.sampledAtMs = sampledAtMs
           analyzedMessages = task.analyzedMessages
           notify(task)
         })
-        const common = { snapshot: initial.snapshot, model: initial.model, modelSessionKey: initial.modelSessionKey,
+        return generatePiInsight({ methodology, editablePrompt, checkpoint, snapshot: initial.snapshot, model: initial.model, modelSessionKey: initial.modelSessionKey,
           conversationId: initial.task.conversationId, thinkingLevel: initial.task.thinkingLevel,
           processing: processor.settings, signal, operation, read, save, trace, log: scopedLog,
           onDiagnostic: ({ phase: current, requestNumber }: { phase: string } & Record<string, unknown>) => {
             phase = current
             reqNo = typeof requestNumber === 'number' ? requestNumber : undefined
           },
-          run: (input: RuntimeInput, insight: InsightRuntimeCallbacks) => {
-            context(input.insightSession?.mode ? 'segmented' : 'pi', input.insightSession?.mode ?? 'direct')
-            return runInsightSession(input, insight, signal)
-          },
-        }
-        let segments = checkpoint?.version === 'segmented-insight-v1' ? checkpoint.segments : undefined
-        if (!checkpoint) {
-          const limits = await resolveAgentModelCapacity({ ...initial.model, protocol: insightModelProtocol(initial.model) }, common.thinkingLevel)
-          segments = await planSnapshotSegments(initial.snapshot, read,
-            total => methodologySegmentBudget(limits.maxInputTokens, methodology, editablePrompt, '', total), signal)
-        }
-        if (checkpoint?.version === 'segmented-insight-v1' || (segments && segments.length > 1)) {
-          if (!segments) throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '洞察进度无法恢复，请重新生成。')
-          context('segmented', 'segment')
-          return generateSegmentedInsight({ ...common, methodology, editablePrompt, segments, readSegment,
-            checkpoint: checkpoint?.version === 'segmented-insight-v1' ? checkpoint : null,
-            listCards: () => storage<InsightEvidenceCardRecord[]>('listInsightEvidenceCards', id) })
-        }
-        context('pi', 'direct')
-        return generatePiInsight({ ...common, methodology, editablePrompt,
-          checkpoint: checkpoint?.version === 'pi-insight-v1' ? checkpoint : null, segments })
+          run: (input, insight) => runInsightSession(input, insight, signal),
+        })
       })
       signal.throwIfAborted()
       phase = 'saving'
@@ -725,6 +701,8 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       operation.bind(id, current.createdAtMs)
       return operationContext.run({ opId: operation.id, taskId: id }, async () => {
         try {
+          const context = await storage<AnalysisContext>('analysisContext', id)
+          const saved = readInsightCheckpoint(context.checkpoint)
           let selected: typeof replacement
           if (replacement) {
             const { model } = await storage<{ model: AiModel }>('modelSecret', replacement.modelId)
@@ -736,10 +714,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             await modelSecret(model)
             selected = { ...replacement, thinkingLevel }
           }
-          const context = await storage<AnalysisContext>('analysisContext', id)
-          const saved = context.checkpoint ? parsePrivateJson(context.checkpoint) as PiInsightCheckpoint | SegmentedInsightCheckpoint : null
-          const processor = await analysisProcessor(id, current.conversationId,
-            saved?.version === 'pi-insight-v1' || saved?.version === 'segmented-insight-v1' ? saved.processing : context.processing)
+          const processor = await analysisProcessor(id, current.conversationId, saved?.processing ?? context.processing)
           const task = await storage<AnalysisTask>('resumeAnalysis', id, ...(selected ? [selected] : []))
           operation.event('recovered', { messageCount: task.totalMessages, readCount: task.analyzedMessages })
           if (launch(key, task.conversationId, signal => operationContext.run({ opId: operation.id, taskId: id }, executeAnalysis, task, signal, operation, processor,

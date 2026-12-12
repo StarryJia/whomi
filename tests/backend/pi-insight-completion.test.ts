@@ -48,6 +48,21 @@ test.each([
   expect(result.citations[0]).toEqual({ id: 'c1', conversationId: '2', sources: snapshot.sources })
 })
 
+test('通读后可仅引用末尾的关键互动，一次成稿', async () => {
+  const sources = Array.from({ length: 60 }, (_, i) => ({ messageId: String(i + 1), revision: 'a'.repeat(64) }))
+  const readIds = sources.map(ref => ref.messageId)
+  const scene = '[双方最终商定了新的安排](cite:59,60)。'
+  const text = modelInsightMarkdown({ personal: scene, relationship: scene })
+  const prompts: string[] = []
+  const report = await generatePiInsight({ ...options, snapshot: { ...snapshot, sources }, save: async () => {},
+    checkpoint: { ...finishedCheckpoint(), coverage: { coveredMessageIds: readIds, partial: {} } },
+    read: async ids => ids.map(id => ({ id, revision: 'a'.repeat(64), text: '商量新的安排。', isSelf: id === '59',
+      senderName: id === '59' ? '我' : '对方', sentAtMs: 0, replyToMessageId: null })),
+    run: async input => { prompts.push(input.prompt); return { text, checkpoint: 'done', usage: {} } } })
+  expect(prompts).toHaveLength(1)
+  expect(report.citations[0].sources.map(source => source.messageId)).toEqual(['59', '60'])
+})
+
 test('截断稿即使看似完整且存在未读消息也直接退出，不进入格式纠正', async () => {
   let calls = 0
   await expect(generatePiInsight({ ...options, save: async state => { expect(state.report).toBeUndefined() },

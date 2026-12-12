@@ -112,9 +112,10 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
   return {
     ...(document.riskNotice && { riskNotice: protect({ text: document.riskNotice, segments: [document.riskNotice] }) }),
     introduction: paragraphs(document.introduction ?? []),
-    dimensions: dimensionKeys.map(axis => ({
-      label: document.dimensions[axis].heading, paragraphs: paragraphs(document.dimensions[axis].paragraphs),
-    })),
+    dimensions: dimensionKeys.map(axis => {
+      const dimension = document.dimensions[axis]
+      return { label: protect({ text: dimension.heading, segments: dimension.headingSegments }), paragraphs: paragraphs(dimension.paragraphs) }
+    }),
     personal: paragraphs(document.aboutYouPersonal),
     relationship: paragraphs(document.relationship),
   }

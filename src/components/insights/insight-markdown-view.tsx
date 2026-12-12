@@ -1,9 +1,9 @@
-import type { Heading, PhrasingContent, RootContent, Table, TableRow } from 'mdast'
+import type { PhrasingContent, RootContent, Table, TableRow } from 'mdast'
 import { Fragment, useMemo, type ReactNode } from 'react'
-import { dimensionKeys, type InsightAxis, type InsightCitation } from '../../shared/conversation-insights'
+import { dimensionKeys, type InsightCitation } from '../../shared/conversation-insights'
 import {
-  formatInsightDimensionHeading, formatInsightDirectionLabel, insightCitationId,
-  parseStoredInsightMarkdown, sectionBlocks, type InsightDocumentOptions,
+  formatInsightDocumentHeadings, formatInsightDirectionLabel, insightCitationId,
+  parseStoredInsightMarkdown, type InsightDocumentOptions,
 } from '../../shared/insight-markdown'
 import './insights.css'
 
@@ -51,13 +51,12 @@ export function InsightMarkdownView({
   const document = useMemo(() => {
     try {
       const tree = parseStoredInsightMarkdown(markdown)
-      const { headings } = sectionBlocks(tree)
-      const axes = new Map<Heading, InsightAxis>(dimensionKeys.map(axis => [headings.get(axis)!, axis]))
-      return { tree, axes }
+      formatInsightDocumentHeadings(tree, dimensions)
+      return tree
     } catch {
       return null
     }
-  }, [markdown])
+  }, [markdown, dimensions])
   const citationsById = new Map(citations?.filter(item => item.conversationId === conversationId && item.sources.length > 0)
     .map(item => [item.id, item]))
 
@@ -86,10 +85,7 @@ export function InsightMarkdownView({
     switch (node.type) {
       case 'heading': {
         const Heading = headingTags[node.depth - 1]
-        const axis = document?.axes.get(node)
-        return <Heading>{axis
-          ? formatInsightDimensionHeading(axis, dimensions[axis].direction, dimensions[axis].confidence)
-          : renderChildren(node.children)}</Heading>
+        return <Heading>{renderChildren(node.children)}</Heading>
       }
       case 'paragraph': return <p>{renderChildren(node.children)}</p>
       case 'text': return node.value
@@ -149,7 +145,7 @@ export function InsightMarkdownView({
     {riskNotice && <aside className="insight-safety-notice" role="note" aria-label="风险提示"><p>{riskNotice}</p></aside>}
     <Prediction dimensions={dimensions} />
     <div className="insight-markdown-body">
-      {document ? renderChildren(document.tree.children) : <p>这份报告的内容格式无效，请重新生成。</p>}
+      {document ? renderChildren(document.children) : <p>这份报告的内容格式无效，请重新生成。</p>}
     </div>
   </article>
 }

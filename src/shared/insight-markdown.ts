@@ -72,9 +72,13 @@ function visibleSegments(node: Nodes, segments: string[] = []): string[] {
   return segments
 }
 
-export function insightDimensionFromHeading(node: Heading): InsightAxis | undefined {
+const axisCodePrefix = /^(EI|SN|TF|JP)(?![a-zA-Z0-9_])[\s·:：—-]*/
+
+export function insightDimensionFromHeading(node: Heading, naturalNames = true): InsightAxis | undefined {
   if (node.depth !== 3 && node.depth !== 4) return
-  return /^(EI|SN|TF|JP)(?![a-zA-Z0-9_])/.exec(visibleSegments(node).join('').trim())?.[1] as InsightAxis | undefined
+  const title = visibleSegments(node).join('').trim()
+  const code = axisCodePrefix.exec(title)?.[1] as InsightAxis | undefined
+  return code ?? (naturalNames ? dimensionKeys.find(axis => title.startsWith(axisNames[axis])) : undefined)
 }
 
 export function insightCitationId(url: string): string | undefined {
@@ -380,13 +384,13 @@ function parseInsightTree(body: string, model: boolean): Root {
 type ReportSection = InsightAxis | 'aboutYouPersonal' | 'relationship'
 type ReportHeading = ReportSection | 'aboutYou' | 'personality'
 
-function reportHeading(node: Heading): ReportHeading | undefined {
+function reportHeading(node: Heading, naturalNames: boolean): ReportHeading | undefined {
   const title = visibleSegments(node).join('').trim()
   if (node.depth === 2 && title === '关于你') return 'aboutYou'
   if (node.depth === 2 && title === '你们的相处') return 'relationship'
-  if (node.depth === 3 && title === 'MBTI 人格倾向') return 'personality'
+  if (node.depth === 3 && (title === 'MBTI 人格倾向' || (naturalNames && title === '人格倾向'))) return 'personality'
   if (node.depth === 3 && title === '个人观察') return 'aboutYouPersonal'
-  return insightDimensionFromHeading(node)
+  return insightDimensionFromHeading(node, naturalNames)
 }
 
 const sectionTitles = { ...axisNames, aboutYou: '关于你', personality: 'MBTI 人格倾向', aboutYouPersonal: '个人观察', relationship: '你们的相处' }
@@ -406,6 +410,16 @@ function standaloneSummary(line: string) {
 }
 
 export function sectionBlocks(root: Root, { strictOrder = true } = {}) {
+  try {
+    return collectSectionBlocks(root, { strictOrder })
+  } catch (error) {
+    if (!(error instanceof InsightMarkdownParseError)) throw error
+    // 第 19 版存档可在结论内另写以中文维度名开头的普通子标题。
+    return collectSectionBlocks(root, { strictOrder, naturalNames: false })
+  }
+}
+
+function collectSectionBlocks(root: Root, { strictOrder = true, naturalNames = true } = {}) {
   const blocks: Record<ReportSection, RootContent[]> = { EI: [], SN: [], TF: [], JP: [], aboutYouPersonal: [], relationship: [] }
   const introduction: RootContent[] = []
   const headings = new Map<ReportHeading, Heading>()
@@ -420,7 +434,7 @@ export function sectionBlocks(root: Root, { strictOrder = true } = {}) {
       }
     }
     if (node.type === 'heading') {
-      const section = reportHeading(node)
+      const section = reportHeading(node, naturalNames)
       if (node.depth <= 2 && !section) {
         throw new InsightMarkdownParseError('reportHeading', nodePath(node), '关于你、你们的相处', node.depth,
           '只保留关于你和你们的相处两个二级章节，移除额外的报告标题。')
@@ -527,7 +541,7 @@ function normalizeModelDocument(rawText: string) {
   const root = parseInsightTree(body, true)
   const riskNotice = takeRiskNotice(root)
   const { citations, idsByBlock, allCitedMessageIds } = normalizeCitations(root)
-  const sections = sectionBlocks(root)
+  const sections = collectSectionBlocks(root)
   const messageIdsByCitation = new Map(citations.map(citation => [citation.id, citation.messageIds]))
   const citationIdsIn = (blocks: RootContent[]) => blocks.flatMap(block => idsByBlock.get(block) ?? [])
   function dimension<Axis extends InsightAxis>(axis: Axis) {
@@ -565,7 +579,7 @@ function visibleParagraphs(blocks: RootContent[]) {
 export function extractInsightVisibleDocument({ markdown, riskNotice, dimensions }: InsightDocumentOptions,
   onCitation?: (id: string, label: string) => void) {
   const root = parseStoredInsightMarkdown(markdown, riskNotice)
-  const sections = sectionBlocks(root)
+  const sections = formatInsightDocumentHeadings(root, dimensions)
   if (onCitation) {
     for (const node of descendants(root)) {
       const id = node.type === 'link' && insightCitationId(node.url)
@@ -574,8 +588,9 @@ export function extractInsightVisibleDocument({ markdown, riskNotice, dimensions
   }
   function dimension(axis: InsightAxis) {
     const { direction, confidence } = dimensions[axis]
+    const headingSegments = visibleSegments(sections.headings.get(axis)!)
     return {
-      heading: formatInsightDimensionHeading(axis, direction, confidence),
+      heading: headingSegments.join(''), headingSegments,
       label: formatInsightDirectionLabel(axis, direction, confidence),
       paragraphs: visibleParagraphs(sections.dimensions[axis]),
     }
@@ -762,14 +777,47 @@ type InsightExportOptions = InsightDocumentOptions & {
   reportNumber: string | number
 }
 
+function withoutHeadingPrefix(children: Heading['children'], count: number): Heading['children'] {
+  const kept: Heading['children'] = []
+  for (const child of children) {
+    if (count === 0) {
+      kept.push(child)
+      continue
+    }
+    const length = visibleSegments(child).join('').length
+    if (length <= count) {
+      count -= length
+      continue
+    }
+    if ('children' in child) kept.push({ ...child, children: withoutHeadingPrefix(child.children, count) })
+    else if (child.type === 'text' || child.type === 'inlineCode') kept.push({ ...child, value: child.value.slice(count) })
+    count = 0
+  }
+  return kept
+}
+
+export function formatInsightDocumentHeadings(root: Root, dimensions: MarkdownDimensions) {
+  const sections = sectionBlocks(root)
+  for (const axis of dimensionKeys) {
+    const heading = sections.headings.get(axis)!
+    const title = visibleSegments(heading).join('')
+    const trimmed = title.trimStart()
+    const prefix = axisCodePrefix.exec(trimmed)?.[0] ?? ''
+    const subtitle = trimmed.slice(prefix.length).trimEnd()
+    if (!subtitle || subtitle === axisNames[axis]) {
+      const { direction, confidence } = dimensions[axis]
+      heading.children = [{ type: 'text', value: formatInsightDimensionHeading(axis, direction, confidence) }]
+    } else if (prefix) {
+      heading.children = withoutHeadingPrefix(heading.children, title.length - trimmed.length + prefix.length)
+    }
+  }
+  return sections
+}
+
 export function formatExportInsightMarkdown(options: InsightExportOptions): string {
   const { dimensions, riskNotice } = options
   const root = parseStoredInsightMarkdown(options.markdown, riskNotice)
-  const { headings } = sectionBlocks(root)
-  for (const axis of dimensionKeys) {
-    const { direction, confidence } = dimensions[axis]
-    headings.get(axis)!.children = [{ type: 'text', value: formatInsightDimensionHeading(axis, direction, confidence) }]
-  }
+  formatInsightDocumentHeadings(root, dimensions)
   exportChildren(root)
   liftExportWhitespace(root)
   spaceExportFormatting(root)

@@ -89,11 +89,6 @@ export class InsightValidationError extends BoundaryError {
   }
 }
 
-// Validation observes shapes and counts; a rejected string or object may contain an entire model response.
-export function valueShape(value: unknown): string {
-  return Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value
-}
-
 export function logInsightFailure(log: LogSink | undefined, event: string, error: unknown, data: LogData = {}, causedBy?: string) {
   const evidence = captureFailure(error)
   const { reqNo, ...facts } = data

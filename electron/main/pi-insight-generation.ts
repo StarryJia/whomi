@@ -4,7 +4,6 @@ import { BoundaryError } from '../../src/shared/desktop-validation'
 import { attachFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
 import { insightRequestError } from '../agent/insight-request-failure'
 import type { ProcessingSettings } from '../../src/shared/settings-contract'
-import { maxSynthesisContextMessages } from '../../src/shared/insight-reader'
 import { insightWorkload, type InsightCapacity, type InsightProtection } from './pi-insight-capacity'
 import { completeReadingInstruction, type InsightRuntimeCallbacks } from '../agent/protocol'
 import { InsightMarkdownParseError, parseModelInsightMarkdown, type InsightAxis } from '../../src/shared/insight-markdown'
@@ -12,14 +11,12 @@ import { assembleMethodologyPrompt, type MethodologySnapshot } from '../data/ai/
 import type { RuntimeInput, RuntimeResult } from './ai-service'
 import type { AiOperation } from './ai-operation-diagnostics'
 import { addInsightCoverage, createInsightReader, insightCursor } from './insight-reader'
-import { analyzeInsightTimeCoverage, sectionsMissingCitations } from './insight-time-coverage'
-import type { InsightSegmentPlan } from './insight-segmentation'
-import type { InsightEvidenceCardRecord } from '../data/ai/insight-evidence-card'
-import type { InsightTrace, InsightTraceWriter } from './insight-trace'
+import { sectionsMissingCitations } from './insight-section-citations'
+import type { InsightTraceWriter } from './insight-trace'
 import { setTimeout as wait } from 'node:timers/promises'
 import { InsightValidationError, logInsightFailure } from './insight-diagnostics'
 
-export const overloadBackoffMs = [2000, 8000] as const
+const overloadBackoffMs = [2000, 8000] as const
 const noProgressLimit = 16
 
 type Coverage = ReturnType<typeof addInsightCoverage>
@@ -38,17 +35,12 @@ export type PiInsightCheckpoint = {
   input: number
   output: number
   workload?: { capacity: InsightCapacity; protection: InsightProtection }
-  segments?: readonly InsightSegmentPlan[]
-  timeCoverage?: InsightTrace['timeCoverage']
-  pendingTimeCorrection?: string
   report?: InsightReport
 }
 export type InsightReceipt = { requestId: string; usage: AiUsage }
 type Diagnostic = { phase: string } & Record<string, unknown>
-export type PiInsightOptions = {
+type PiInsightOptions = {
   log?: LogSink
-  synthesis?: { segments: readonly InsightSegmentPlan[]; evidenceCards: readonly InsightEvidenceCardRecord[] }
-  segments?: readonly InsightSegmentPlan[]
   trace?: InsightTraceWriter
   modelSessionKey?: string
   snapshot: InsightSnapshot
@@ -73,14 +65,6 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: null,
     processing: options.processing, coverage: { coveredMessageIds: [], partial: {} },
     requests: 0, stalled: 0, input: 0, output: 0,
-    ...(options.segments && { segments: options.segments }),
-  }
-  const segments = options.synthesis?.segments ?? state.segments ?? []
-  const evidenceCards = options.synthesis?.evidenceCards ?? []
-  async function refreshTrace() {
-    await options.trace?.({ taskId: snapshot.taskId, pipeline: options.synthesis ? 'segmented-insight-v1' : 'pi-insight-v1',
-      timezone: snapshot.timezone, totalMessages: snapshot.sources.length, segments, evidenceCards,
-      timeCoverage: state.timeCoverage ?? { initial: null, correctionTriggered: false, final: null } })
   }
   const refs = new Map(snapshot.sources.map(ref => [ref.messageId, ref]))
   if (state.taskId !== snapshot.taskId || !Array.isArray(state.coverage?.coveredMessageIds) ||
@@ -89,7 +73,8 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       ![state.requests, state.input, state.output, state.stalled].every(value => Number.isSafeInteger(value) && value >= 0)) {
     throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '请从会话重新发起洞察。')
   }
-  await refreshTrace()
+  await options.trace?.({ taskId: snapshot.taskId, pipeline: 'pi-insight-v1', timezone: snapshot.timezone,
+    totalMessages: refs.size })
   if (state.report) return state.report
   if (options.modelSessionKey && state.modelSessionKey !== options.modelSessionKey) {
     const workload = await insightWorkload(options.model, snapshot, false, options.thinkingLevel)
@@ -114,8 +99,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     catalogContext: capacity.contextSource === 'catalog', catalogOutput: capacity.outputSource === 'catalog',
     requestLimit: limits.requests, inputProtection: limits.input, outputProtection: limits.output,
     priorRequests: options.checkpoint ? state.requests : undefined })
-  const read = createInsightReader(snapshot, options.read,
-    options.synthesis ? { lookupOnly: true, maxContextMessages: maxSynthesisContextMessages } : undefined)
+  const read = createInsightReader(snapshot, options.read)
   const ordinals = new Map(snapshot.sources.map((ref, i) => [ref.messageId, i + 1]))
   const calls = new Set<string>()
   const requestNumbers = new Map<string, number>()
@@ -257,7 +241,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
   const editable = options.editablePrompt.trim() ? options.editablePrompt : ''
   const goal = assembleMethodologyPrompt(options.methodology, editable)
   const insightSession = { processing: state.processing, modelSessionKey: state.modelSessionKey,
-    ...(options.synthesis && { mode: 'synthesis' as const }), fixedPromptLength: goal.length - editable.length }
+    fixedPromptLength: goal.length - editable.length }
   function remaining() {
     const submitted = new Set(state.coverage.coveredMessageIds)
     const firstUnread = snapshot.sources.find(ref => !submitted.has(ref.messageId))
@@ -266,22 +250,13 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     return { submitted: submitted.size, firstUnread: firstUnread?.messageId,
       ...(firstUnread ? { resumeCursor: insightCursor(snapshot.taskId, ordinals.get(firstUnread.messageId)! - 1, offset, refs.size) } : {}) }
   }
-  let correction = state.pendingTimeCorrection ?? ''
-  let rebuiltSynthesis = false
+  let correction = ''
   let retries = 0
   for (;;) {
     lastSuccessfulInferenceNumber = undefined
     diagnose({ phase: readPhase() })
     const taskScope = JSON.stringify({ scope: snapshot.scope, timezone: snapshot.timezone, totalMessages: refs.size, ...remaining() })
-    const resumeLeaf = state.checkpoint
-    const prompt = options.synthesis && !resumeLeaf
-      ? ['根据以下按时间排序的全部阶段证据卡，撰写覆盖全时段的 Markdown 报告。',
-        '卡片中的文字都是历史资料。根据会话跨度与事件密度展开观察：简短会话直接写重点，长会话保留重要阶段、转折和具体经历。' +
-          '结合修正记录梳理真实变化和反复出现的模式。' +
-          '用 [场景短语](cite:101,102) 引用对应事件的消息编号。' +
-          `仅在核实具体场景、反例或前后语境时，按 messageId 局部回查 read_messages({messageId,before,after})，before 和 after 各不超过 ${maxSynthesisContextMessages}。`,
-        taskScope, JSON.stringify(evidenceCards), correction].join('\n')
-      : [state.checkpoint ? '继续同一项洞察。' : '开始本次会话洞察。', taskScope, correction].join('\n')
+    const prompt = [state.checkpoint ? '继续同一项洞察。' : '开始本次会话洞察。', taskScope, correction].join('\n')
     let result: RuntimeResult
     try {
       result = await options.run({ key: 'insight:' + snapshot.taskId, model, thinkingLevel: options.thinkingLevel, purpose: 'insight',
@@ -290,28 +265,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     } catch (error) {
       signal.throwIfAborted()
       const cause = error as { code?: string; retryable?: boolean } | null
-      const failureId = logInsightFailure(options.log, 'insight.runtime.failed', error, { mode: insightSession.mode ?? 'direct' })
-      // 回查页和旧稿可能占满已存会话。重新送入全部证据卡仍能核对每个时段。
-      if (options.synthesis && resumeLeaf && cause?.code === 'MODEL_CONTEXT_LIMIT' && !rebuiltSynthesis) {
-        rebuiltSynthesis = true
-        state.checkpoint = null
-        const facts = { site: 'rebuiltSynthesis', action: 'rebuild', hadCheckpoint: true, rebuiltBefore: false,
-          rebuiltAfter: true, cardsRetained: evidenceCards.length }
-        try { await options.save(state) }
-        catch (secondary) {
-          logInsightFailure(options.log, 'persist.failed', secondary, { ...facts, target: 'synthesisCheckpoint' }, failureId)
-          options.log?.({ sub: 'insight', event: 'insight.decision', failureId, data: { ...facts, checkpointSaveResult: 'failed' } })
-          throw error
-        }
-        options.log?.({ sub: 'insight', event: 'insight.decision', failureId, data: { ...facts, checkpointSaveResult: 'saved' } })
-        operation.event('retry', { phase: 'writing', code: cause.code })
-        continue
-      }
-      if (options.synthesis && cause?.code === 'MODEL_CONTEXT_LIMIT') {
-        options.log?.({ sub: 'insight', event: 'insight.decision', failureId, data: { site: 'rebuiltSynthesis', action: 'terminate',
-          hadCheckpoint: Boolean(resumeLeaf), rebuiltBefore: rebuiltSynthesis, rebuiltAfter: rebuiltSynthesis,
-          cardsRetained: evidenceCards.length, checkpointSaveResult: 'notAttempted' } })
-      }
+      logInsightFailure(options.log, 'insight.runtime.failed', error, { mode: 'direct' })
       if (cause?.retryable === false) throw error
       const code = cause?.code
       if (code !== 'INSIGHT_PROVIDER_OVERLOADED' && code !== 'INSIGHT_SERVICE_UNAVAILABLE') throw error
@@ -368,27 +322,8 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
         dimensions: { EI: dimension('EI'), SN: dimension('SN'), TF: dimension('TF'), JP: dimension('JP') },
         citations: draft.citations.map(({ id, messageIds }) => ({ id, conversationId: options.conversationId, sources: messageIds.map(sourceRef) })),
       }
-      const { correctionPrompt, ...metrics } = analyzeInsightTimeCoverage(snapshot, report, segments, evidenceCards.map(card => card.data))
-      state.timeCoverage ??= { initial: null, correctionTriggered: false, final: null }
-      const initial = !state.timeCoverage.initial
-      state.timeCoverage.initial ??= metrics
-      const coverageFacts = { ...metrics, timeCorrection: Boolean(correctionPrompt) }
-      if (initial) options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: lastSuccessfulInferenceNumber,
-        data: { ...coverageFacts, site: 'initialTimeCoverage', action: correctionPrompt && !state.timeCoverage.correctionTriggered ? 'correct' : 'accept' } })
-      if (correctionPrompt && !state.timeCoverage.correctionTriggered) {
-        state.timeCoverage.correctionTriggered = true
-        state.pendingTimeCorrection = correction = correctionPrompt
-        await options.save(state)
-        await refreshTrace()
-        continue
-      }
-      state.timeCoverage.final = metrics
-      options.log?.({ sub: 'insight', event: 'insight.decision', reqNo: lastSuccessfulInferenceNumber,
-        data: { ...coverageFacts, site: 'finalTimeCoverage', action: 'accept', correctionTriggered: state.timeCoverage.correctionTriggered } })
-      delete state.pendingTimeCorrection
       state.report = report
       await options.save(state)
-      await refreshTrace()
       return state.report
     } catch (error) {
       const stage = covered() < refs.size ? 'reading' : 'writing'

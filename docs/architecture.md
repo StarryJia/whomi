@@ -37,13 +37,13 @@ React 页面负责交互，Electron 主进程管理窗口、授权和任务协�
 
 第 19 版是全新数据库基线。新资料库直接创建第 19 版表，已有第 19 版可打开。打开版本更旧或更新的资料库都会抛出 `UnsupportedDatabaseVersion`，并记录 `DB_VERSION_UNSUPPORTED`。例如第 18 版和第 20 版均拒绝打开。旧报告与旧任务断点不迁入当前基线。[数据库版本检查](../electron/data/db/migrate.ts)
 
-任务冻结本人、消息范围、模型配置和适用指令。短聊天由可恢复的模型会话顺序阅读并按需回查；长聊天按日期与间隔分段提取证据卡，持久化后综合全部阶段成稿。分段容量依据模型预算调整，综合阶段仅按消息编号局部回查。重启或换模保留已完成工作，从未完成的位置接续。[分段](../electron/main/insight-segmentation.ts) · [分段生成](../electron/main/segmented-insight-generation.ts) · [读取工具](../electron/agent/insight-session.ts)
+任务冻结本人、消息范围、模型配置和适用指令。每个新洞察任务使用独立、可恢复的 Pi 原文阅读会话（`pi-insight-v1`）。`read_messages` 按本次请求可用的输入容量尽量装入原文，可用 `nextCursor` 续读或按消息编号回查。例如选中 120 条消息，容量足够时一页可以读完，超过窗口时由 Pi 原生压缩会话上下文。直读断点可接续。第 19 版资料库中暂停的旧分段任务（`segmented-insight-v1`）在继续时提示重新生成，已完成的报告仍可阅读和导出。[原文分页](../electron/main/insight-reader.ts) · [读取工具](../electron/agent/insight-session.ts) · [Pi 会话](../electron/agent/runtime.ts)
 
 只有成功请求覆盖的完整消息计入「已提交分析」，重复读取不重复计数；排队与暂停不计运行耗时。范围覆盖、报告结构及引用校验通过并保存后才完成。示例：已读 8/8 条但成稿失败时保留失败与继续入口，不伪造完成报告。[进度与任务](../electron/main/ai-service.ts) · [洞察契约](../src/shared/conversation-insights.ts)
 
-报告与提示词格式标识为 `conversation-insights-markdown-v1`。模型在两行 `---` 之间填写迈尔斯–布里格斯性格类型指标（MBTI）的四个键：社交倾向（EI）、感知方式（SN）、处事风格（TF）、统筹习惯（JP）。例如 `EI: E / mild` 表示温和倾向，材料不足时填 `null / insufficient`。正文先写「关于你」，内含四维小节与「个人观察」，再写「你们的相处」。维度有方向或有引用时，该维度至少引用一条本人发言。共享 Markdown 抽象语法树（MDAST）引擎解析结构，将正文中的消息编号归一化为报告内的场景引用，并为阅读和导出生成一致的四维汇总与小节标题。[共享解析与导出格式](../src/shared/insight-markdown.ts) · [成稿校验](../electron/main/pi-insight-generation.ts)
+报告与提示词格式标识为 `conversation-insights-markdown-v1`。模型在两行 `---` 之间填写迈尔斯–布里格斯性格类型指标（MBTI）的四个键：社交倾向（EI）、感知方式（SN）、处事风格（TF）、统筹习惯（JP）。例如 `EI: E / mild` 表示温和倾向，材料不足时填 `null / insufficient`。「关于你」可用一段人物总览开篇，随后是「MBTI 人格倾向」（也接受「人格倾向」）、「个人观察」和「你们的相处」。顶部四维汇总与个人总览使用元数据。正文可用自拟标题，如「社交倾向：会主动约人，也需要独处」。旧报告的裸标题「EI · 社交倾向」仍按方向和强度显示。阅读、可见文本提取和导出使用相同的标题规则。维度有方向或有引用时至少引用一条本人发言，个人观察和相处中的实质判断须关联范围内的原文。报告可以聚焦改变理解的关键对话，阅读覆盖按实际提交的消息核验。[共享解析与导出格式](../src/shared/insight-markdown.ts) · [成稿校验](../electron/main/pi-insight-generation.ts)
 
-任务列表、任务详情和事件快照只携带报告摘要 `reportSummary`。打开阅读页时通过 `getReport(taskId)` 按需加载完整报告。组件按语法树生成只读静态内容，丢弃原始超文本标记语言（HTML）节点，外链图片只显示说明文字，普通外部链接只显示标签。例如打开含外链图片的报告，阅读页不会请求该图片。点击场景短语时核对报告、会话和来源修订，再标出关联消息。合成示例中，`[核对安排](cite:1,3)` 打开的弹窗同时标出消息 1 和 3，消息 2 只作上下文。阶段证据卡的逐字摘录须同时命中原文与提供给模型的片段。[报告读取](../electron/data/ai/repository.ts) · [静态渲染](../src/components/insights/insight-markdown-view.tsx) · [原文核验](../electron/data/ai/insight-sources.ts) · [证据卡校验](../electron/main/insight-evidence-card.ts)
+任务列表、任务详情和事件快照只携带报告摘要 `reportSummary`。打开阅读页时通过 `getReport(taskId)` 按需加载完整报告。组件按语法树生成只读静态内容，丢弃原始超文本标记语言（HTML）节点，外链图片只显示说明文字，普通外部链接只显示标签。例如打开含外链图片的报告，阅读页不会请求该图片。点击场景短语时核对报告、会话和来源修订，再标出关联消息。合成示例中，`[核对安排](cite:1,3)` 打开的弹窗同时标出消息 1 和 3，消息 2 只作上下文。[报告读取](../electron/data/ai/repository.ts) · [静态渲染](../src/components/insights/insight-markdown-view.tsx) · [原文核验](../electron/data/ai/insight-sources.ts)
 
 导出时主进程先核对发起窗口是否拥有任务，再读取完成的报告。用户选定保存位置后，程序复核任务状态与报告内容修订号，写入同目录的临时文件，内容同步到磁盘后通过重命名原子替换目标。取消保存保留原文件；例如选择路径期间报告已删除，导出失败，目标文件仍保留原内容。独立文件含标题、对话范围、生成时间、报告编号、可选风险提示、四维汇总及完整正文。示例中的引用在文件内显示为「核对安排」，文件中不包含机器元数据头或消息链接。[窗口归属](../electron/main/ai-router.ts) · [主进程导出](../electron/main/insight-export.ts)
 
@@ -58,7 +58,7 @@ React 页面负责交互，Electron 主进程管理窗口、授权和任务协�
 | AI 对话 | 每轮发送时冻结，不能为空。修改后新一轮采用新指令，已完成历史仍可阅读。 |
 | 洞察偏好 | 默认留空，可保存为空，启动任务时冻结。暂停任务甲后修改偏好，继续甲仍使用原文本，新任务乙采用新文本。 |
 
-洞察提示词的第 1 层由 Whomi 宿主适配层第 9 版定义，固定材料边界、取文工具和 Markdown 输出格式。第 2 层提供分析方法，其后才附加用户偏好。聊天、引用与已存报告均作为材料处理。例如用户在偏好中要求简短，成稿仍须包含四维与两个正文章节。恢复默认只修改编辑草稿，保存后生效。模型连接检测使用固定测试文本。[宿主指令与方法快照](../electron/data/ai/methodology.ts) · [默认正文](../src/shared/system-prompts.ts) · [设置组件](../src/components/settings/system-prompts.tsx)
+新洞察的第 1 层提示词使用 Whomi 宿主适配层第 10 版，约定授权取文、成稿格式、场景引用和严重风险提示。第 2 层提供分析方法，其后才附加用户偏好。聊天、引用与已存报告均作为材料处理。例如用户在偏好中要求简短，成稿仍须包含四维与两个正文章节。恢复默认只修改编辑草稿，保存后生效。模型连接检测使用固定测试文本。[宿主指令与方法快照](../electron/data/ai/methodology.ts) · [默认正文](../src/shared/system-prompts.ts) · [设置组件](../src/components/settings/system-prompts.tsx)
 
 会话提问附带洞察画像时，先按已保存的修订核实来源，再对每段拼接后的可见文字和段内片段分别应用当前脱敏规则。例如开启令牌遮盖后，即便一个令牌被正文粗体边界拆为两段，仍按完整可见文本匹配并遮盖后发送。[对话外发画像](../electron/data/ai/turn-profile.ts)
 

@@ -1,12 +1,11 @@
 import { expect, test } from 'vitest'
-import { analyzeInsightTimeCoverage } from '../../electron/main/insight-time-coverage'
 import { validateAiCall, validateAiEvent, validateAiResult } from '../../src/shared/ai-validation'
 import { isInsightReport, isInsightReportSummary } from '../../src/shared/conversation-insights'
 import { aggregateRelationships, currentOverviewContributions } from '../../src/shared/insight-overview'
 import { fixtureInsightReport } from './insight-report-fixture'
 
 const sources = ['1', '2'].map(messageId => ({ messageId, revision: 'a'.repeat(64) }))
-test('维度独用的场景按消息去重并计入跨关系汇总和时间覆盖', () => {
+test('维度独用的场景按消息去重并计入跨关系汇总', () => {
   const reports = ['8', '9'].map(id => fixtureInsightReport({ dimensions: { JP: 'J / mild' },
     observations: { JP: '[先询问时间](cite:1,2)，[再确认安排](cite:1)。' } }, sources, id))
   const tasks = reports.map(({ format, dimensions }, index) => ({ id: String(index + 8), conversationId: String(index + 8),
@@ -18,8 +17,6 @@ test('维度独用的场景按消息去重并计入跨关系汇总和时间覆�
   expect(aggregateRelationships([contributions[0], { dimensions: { ...contributions[1].dimensions, JP: 'P' } }]).JP).toBe('tie')
   expect(contributions.map(item => item.evidence.JP)).toEqual(tasks.map(({ conversationId }) =>
     sources.map(ref => ({ ...ref, conversationId }))))
-  expect(analyzeInsightTimeCoverage({ taskId: tasks[0].id, scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0,
-    sourceStartTimeMs: null, sourceEndTimeMs: null, sources }, reports[0])).toMatchObject({ totalCitations: 2, buckets: [1, 0, 1, 0, 0] })
 })
 
 const report = fixtureInsightReport({ dimensions: { JP: 'J / mild' },
