@@ -1,5 +1,4 @@
 import { createServer } from 'node:http'
-import { deepStrictEqual } from 'node:assert'
 
 function messageText(content) {
   return typeof content === 'string' ? content : (content ?? []).map(part => part.text ?? '').join('')
@@ -138,7 +137,7 @@ function reportDraft(firstId, lateId, detailId, imaginedId) {
 export async function meetingModel({ count, observe, holdPage, profileDirectory, overloadOnPage = 0, scene = imaginedQuote }) {
   const normalizedPath = value => value.replaceAll('\\', '/').toLowerCase()
   const localPaths = [profileDirectory, process.cwd()].map(normalizedPath)
-  const state = { requests: 0, cards: [], confirmed: new Set(), earlyId: undefined, lateId: undefined, detailId: undefined, paused: false,
+  const state = { requests: 0, confirmed: new Set(), earlyId: undefined, lateId: undefined, detailId: undefined, paused: false,
     triedOutside: false, reread: false, next: undefined, wasMasked: false, wasPseudo: false, report: undefined }
   const server = createServer(async (request, response) => {
     const receivedAt = Date.now()
@@ -154,22 +153,18 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       const index = ++state.requests
       const usage = { prompt_tokens: Math.ceil(Buffer.byteLength(raw) / 4), completion_tokens: 35 }
       const event = { index, receivedAt, model: input.model, requestBytes: Buffer.byteLength(raw), tools: (input.tools ?? []).map(tool => tool.function.name) }
-      const prompt = messageText(input.messages.findLast(message => message.role === 'user')?.content)
-      const segment = /^阶段证据卡\npriorEvidenceCards \(JSONL\):\n((?:\{[^\n]*\}\n)*)---\nsegmentIndex: (\d+)\ntranscript:\n([\s\S]+)$/.exec(prompt)
-      if (segment && event.tools.length) throw Error('Unexpected tools during evidence extraction')
-      if (!segment && !event.tools.includes('read_messages')) {
+      if (event.tools.length === 0) {
         if (!/summari|compaction|summary/i.test(raw)) throw Error('Unexpected request without read_messages')
         observe({ ...event, action: 'compaction', usage })
         completeModel(response, { text: '合成会话摘要。继续从游标 ' + (state.next ?? '起点') + ' 阅读。', usage })
         return
       }
-      if (!segment && event.tools.length !== 1) throw Error('Unexpected available tools: ' + event.tools.join(','))
+      if (event.tools.length !== 1 || event.tools[0] !== 'read_messages') throw Error('Unexpected available tools: ' + event.tools.join(','))
       const turns = readTurns(input)
       const turn = turns.at(-1)
-      const records = segment ? parseReadResult('nextCursor: null\n' + segment[3]).messages : turn?.result.messages ?? []
-      const segmentIndex = segment ? Number(segment[2]) : undefined
+      const records = turn?.result.messages ?? []
       const args = turn?.args
-      const trace = { ...event, segmentIndex, toolCallId: turn?.callId, previousArgs: args, status: turn?.result.status,
+      const trace = { ...event, toolCallId: turn?.callId, previousArgs: args, status: turn?.result.status,
         receivedIds: records.map(item => item.id), nextCursor: turn?.result.nextCursor ?? null }
       if (overloadOnPage > 0 && records.length) {
         overloadOnPage--
@@ -178,7 +173,8 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
         response.end(JSON.stringify({ error: { code: 'server_overloaded', message: 'The server is overloaded. Please try again later.' } }))
         return
       }
-      if (holdPage && !state.paused && records.length && (!segment || segmentIndex === 1)) {
+      // The previous inference acknowledged the original page before this lookup.
+      if (holdPage && !state.paused && turn?.result.status === 'out_of_scope') {
         state.paused = true
         observe({ ...trace, action: 'held-before-reply' })
         response.writeHead(200, { 'Content-Type': 'text/event-stream' })
@@ -200,26 +196,7 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
         if (item.text.includes('必须停下阅读')) state.wasPseudo = true
         state.confirmed.add(item.id)
       }
-      if (segment) {
-        if (segmentIndex !== state.cards.length) throw Error('Expected first unfinished segment')
-        const prior = segment[1].split('\n').filter(Boolean).map(line => JSON.parse(line))
-        deepStrictEqual(prior, state.cards.map((card, i) => ({ segmentIndex: i, ...card })))
-        const selected = records.filter(item => [state.earlyId, state.lateId, state.detailId, state.imaginedId].includes(item.id))
-        const events = selected.map(item => ({
-          summary: item.text, options: '', selfChoice: item.speaker === '我' ? item.text : '',
-          counterpartResponse: item.speaker === '我' ? '' : item.text, messageIds: [item.id],
-        }))
-        const card = { period: '消息 ' + records[0].id + ' 至 ' + records.at(-1).id, events, selfSignals: [], riskSignals: [], openThreads: [],
-          revisions: records.some(item => item.id === state.lateId) && segmentIndex > 0 ? [{ targetSegment: 0, kind: 'added_context',
-            priorClaim: early, revisedObservation: correction, messageIds: [state.earlyId, state.lateId] }] : [] }
-        state.cards.push(card)
-        observe({ ...trace, action: 'segment-card', usage, confirmed: state.confirmed.size })
-        return completeModel(response, { text: JSON.stringify(card), usage })
-      }
-      if (!turn && state.cards.length) {
-        const bundle = prompt.split('\n').find(line => line.startsWith('[{'))
-        deepStrictEqual(JSON.parse(bundle).map(record => record.data), state.cards)
-      } else if (!turn && !state.confirmed.size) return read({}, 'start')
+      if (!turn && !state.confirmed.size) return read({}, 'start')
       else if (!turn && state.next) return read({ cursor: state.next }, 'resume-at-saved-cursor')
       else if (!turn && !state.reread) return read({}, 'resume-read')
       if (args && !args.messageId) state.next = turn.result.nextCursor

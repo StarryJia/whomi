@@ -15,9 +15,8 @@ export type InsightRuntimeEvent =
       stopReason?: 'stop' | 'toolUse' | 'length' | 'error' | 'aborted' | 'unknown'; failureCode?: InsightFailureCode; httpStatus?: number; responseReceived?: boolean; reqNo?: number; rawStopReason?: string } & Partial<FailureEvidence>
   | { type: 'summary'; requestId: string; saved: boolean }
 export type InsightRequestContext = { reqNo?: number; fullyReviewed?: number; access?: { token: string; baseUrl: string } }
-export function completeReadingInstruction(count: number, kind: 'inference' | 'compaction' = 'inference') {
-  const next = kind === 'compaction' ? '请在阅读笔记中记明下一步是成稿。' : '请根据已有材料成稿。'
-  return `本次范围的 ${count} 条原文已完整送阅。${next}仅在核查具体依据时按原文编号回查，无须从头顺读。`
+export function completeReadingInstruction(count: number) {
+  return `本次范围的 ${count} 条原文已完整送阅。请根据已有材料成稿。仅在核查具体依据时按原文编号回查，无须从头顺读。`
 }
 export type InsightRuntimeCallbacks = {
   read(request: InsightReadRequest, availableTokens: number, originatingRequestId?: string): Promise<InsightReadResult>
@@ -32,7 +31,7 @@ export type AgentRunInput = { thinkingLevel?: ThinkingLevel;
   taskId?: string
   reqNo?: number
   purpose?: 'insight'
-  insightSession?: { mode?: 'segment' | 'synthesis'; modelSessionKey?: string; processing: ProcessingSettings; headers?: Record<string, string>; fixedPromptLength?: number }
+  insightSession?: { modelSessionKey?: string; processing: ProcessingSettings; headers?: Record<string, string>; fixedPromptLength?: number }
   key: string
   checkpoint?: string | null
   model: AiModel

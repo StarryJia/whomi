@@ -181,12 +181,14 @@ describe('processed messages in actual model requests', () => {
       personal: '#### 改期\n\n你使用 **Scene**[Value7](cite:1) 确认，电话是 **13800**[138000](cite:1)。\n\n另一次使用 **synthetic**[Token12345678](cite:1)。',
       relationship: '对方提到 guest@[northmail.invalid](cite:1)。', riskNotice: '记录中提到了 Notice Only 9。',
     }, refs)
+    report.markdown = report.markdown.replace('JP · 统筹习惯', '统筹习惯：先用 **Scene**Value7 确认约定')
     await repository.completeAnalysis(task.id, report)
     const saved = repository.getReport(task.id)
     const { sources } = store.reader.prepare('SELECT sources FROM ai_insight_snapshots WHERE task_id=?').get(task.id) as { sources: string }
     const taskSnapshot = { expectedTotal: task.totalMessages, sources: JSON.parse(sources) as StoredInsightSourceRef[] }
     const profile = prepareTurnProfile(store.reader, 1n, saved, taskSnapshot, settings.get().processing)
     expect(profile?.riskNotice).toBe('记录中提到了 [已遮盖]。')
+    expect(profile?.dimensions.at(-1)?.label).toBe('统筹习惯：先用 [已遮盖] 确认约定')
     expect(profile?.personal[0]).toBe('改期\n你使用 [已遮盖] 确认，电话是 [手机号]。')
     expect(profile?.personal[1]).toBe('另一次使用 [已遮盖]。')
     expect(profile?.relationship).toEqual(['对方提到 [邮箱]。'])
@@ -247,35 +249,24 @@ describe('processed messages in actual model requests', () => {
     expect(store.reader.prepare('SELECT text FROM messages ORDER BY id').all()).toEqual(originals.map(({ text }) => ({ text })))
   }, 20000)
 
-  test('长消息分片中的事件摘录必须同时出现在原文和发给模型的片段中', async () => {
+  test('按游标读完一条长消息，模型只收到脱敏后的完整原文', async () => {
     const insert = store.writer.prepare("INSERT INTO messages(id,conversation_id,member_id,sender_kind,sender_name,kind,text,ordinal,sent_at_ms) VALUES(?,1,1,'member','本人','text',?,?,0)")
-    insert.run(1, '邮箱是 sample@example.invalid。明天见。' + 'a '.repeat(50_000), 0)
-    insert.run(2, '晚点联系。', 1)
-    const firstFragmentPrompts: string[] = []
+    const original = '邮箱是 sample@example.invalid。' + 'a '.repeat(50_000) + '明天见。'
+    insert.run(1, original, 0)
+    const fragments: string[] = []
     answer = request => {
-      const content = request.messages.findLast(message => message.role === 'user')!.content
-      const prompt = typeof content === 'string' ? content : content.map(part => part.text).join('')
-      if (prompt.startsWith('阶段证据卡')) {
-        const transcript = prompt.split('transcript:\n')[1]
-        const events = []
-        if (transcript.includes('明天见。')) {
-          firstFragmentPrompts.push(transcript)
-          const text = firstFragmentPrompts.length === 1 ? '邮箱是 [邮箱]' : '明天见。'
-          events.push({ summary: '约定见面', options: '', selfChoice: '', counterpartResponse: '', messageIds: ['1'],
-            excerpts: [{ messageId: '1', text }] })
-        }
-        return JSON.stringify({ period: '会面', events, selfSignals: [] })
-      }
+      const page = readTurns(request).at(-1)?.result
+      if (!page) return { read: {} }
+      fragments.push(page.messages[0].text)
+      if (page.nextCursor) return { read: { cursor: page.nextCursor } }
       return modelInsightMarkdown({ personal: '[你提出第二天碰面](cite:1)。', relationship: '[商量碰面](cite:1)。' })
     }
     const prepared = await service.prepareAnalysis({ conversationId: '1', modelId: 'model' })
-    const task = await service.confirmAnalysis({ token: prepared.token, requestId: 'segment-quote-processing' })
+    const task = await service.confirmAnalysis({ token: prepared.token, requestId: 'long-message-processing' })
     await service.idle()
-    expect(repository.getAnalysis(task.id)).toMatchObject({ state: 'completed' })
-    expect(firstFragmentPrompts).toHaveLength(2)
-    expect(firstFragmentPrompts[0]).toContain('[片段 0-')
-    expect(firstFragmentPrompts[1]).toContain('避开脱敏标记')
-    expect(repository.listInsightEvidenceCards(task.id)[0].data.events[0].excerpts).toEqual([{ messageId: '1', text: '明天见。' }])
+    expect(repository.getAnalysis(task.id)).toMatchObject({ state: 'completed', analyzedMessages: 1 })
+    expect(fragments.length).toBeGreaterThan(1)
+    expect(fragments.join('')).toBe(original.replace('sample@example.invalid', '[邮箱]'))
     expect(JSON.stringify(requests)).not.toContain('sample@example.invalid')
   }, 20000)
 })

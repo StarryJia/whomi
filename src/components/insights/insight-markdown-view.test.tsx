@@ -15,8 +15,8 @@ const unknown = { direction: null, confidence: 'insufficient' } as const
 const citation: InsightCitation = { id: 'c1', conversationId: '1', sources: [{ messageId: '10', revision: 'r10' }] }
 function reportBody(relationship: string) {
   return [
-    '## 关于你', '### MBTI 人格倾向', '### EI 占位标题', '发言有限。', '#### SN', '发言有限。',
-    '#### TF', '发言有限。', '#### JP 占位标题', '发言有限。', '### 个人观察', '样本不足。',
+    '## 关于你', '### MBTI 人格倾向', '### EI · 社交倾向', '发言有限。', '#### SN', '发言有限。',
+    '#### TF', '发言有限。', '#### JP · 统筹习惯', '发言有限。', '### 个人观察', '样本不足。',
     '## 你们的相处', relationship,
   ].join('\n\n')
 }
@@ -64,7 +64,21 @@ it('用对应维度的方向和强度替换占位标题，保留其标题级别'
     markdown={reportBody('双方商量日期。')} />)
   expect(screen.getByRole('heading', { level: 3, name: '社交倾向 · I · 温和倾向' })).toBeVisible()
   expect(screen.getByRole('heading', { level: 4, name: '统筹习惯 · 线索不足' })).toBeVisible()
-  expect(screen.queryByText(/占位标题/)).toBeNull()
+})
+
+it('依次展示开篇总览、人格倾向与模型写的维度标题', () => {
+  const ei = '社交倾向：略偏外向，但会按关系分配表达'
+  const markdown = reportBody('双方商量日期。')
+    .replace('### MBTI 人格倾向', '你先提议散步，再一起确认时间。\n\n### 人格倾向')
+    .replace('### EI · 社交倾向', '#### ' + ei)
+    .replace('#### SN', '### SN · 感知方式：先**想象**行程')
+  render(<InsightMarkdownView dimensions={dimensions} markdown={markdown} />)
+  const overview = screen.getByRole('heading', { name: '关于你' }).nextElementSibling
+  expect(overview).toHaveTextContent('你先提议散步，再一起确认时间。')
+  const personality = screen.getByRole('heading', { name: '人格倾向' })
+  expect(overview?.nextElementSibling).toBe(personality)
+  expect(personality.nextElementSibling).toBe(screen.getByRole('heading', { level: 4, name: ei }))
+  expect(screen.getByRole('heading', { level: 3, name: '感知方式：先想象行程' }).querySelector('strong')).toHaveTextContent('想象')
 })
 
 it('保留标题、行内格式、引用块及列表语义，任务项仅供阅读', () => {

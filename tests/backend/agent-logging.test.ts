@@ -46,7 +46,7 @@ it('records a Pi compaction failure before any summary request or receipt', asyn
   const record = vi.fn()
   const diagnostics = new RunDiagnostics({ apiKey: 'test-access', opId: 'op' }, event => logs.push(event))
   const observed = observeInsightSession(session, {} as SessionManager, { read: vi.fn(), record }, defaultProcessing, '',
-    new AbortController().signal, undefined, { maxInputTokens: 1000, maxTokens: 200 }, 'openai-responses', 0, false, diagnostics)
+    new AbortController().signal, undefined, { maxInputTokens: 1000, maxTokens: 200 }, 'openai-responses', 0, diagnostics)
   subscribe.mock.calls[0][0]({ type: 'compaction_end', result: undefined, reason: 'overflow', aborted: false, willRetry: true,
     errorMessage: 'summary rejected test-access' })
   await observed.flush()
@@ -60,7 +60,7 @@ it.each(['invalid_request', 'out_of_scope', 'source_changed', 'insufficient_capa
   const diagnostics = new RunDiagnostics({}, event => logs.push(event))
   diagnostics.begin('inference', 17)
   const { tool } = createInsightTool({ read: async () => ({ page: { status, message: 'private result' }, spans: [] }), record: vi.fn() },
-    3000, vi.fn(), 'reading', diagnostics)
+    3000, diagnostics)
   const result = await tool.execute('id', {}, undefined)
   diagnostics.piToolResult('id', 'read_messages', result, true)
   expect(logs.slice(1)).toMatchObject([{ event: 'tool.end', reqNo: 17, callNo: 1, lvl: 'ERROR', failureId: expect.any(String),
@@ -74,19 +74,18 @@ it('preserves the read failure identity across the host reply and Pi tool result
   const original = Object.assign(new Error('storage busy'), { code: 'SQLITE_BUSY' })
   const root = captureFailure(original, { origin: 'system' })
   const wire = structuredClone(agentFailure(attachFailure(original, root), 'INSIGHT_READ_FAILED', 'tool'))
-  const { tool } = createInsightTool({ read: async () => { throw fromAgentFailure(wire) }, record: vi.fn() }, 2000, vi.fn(), 'reading', diagnostics)
+  const { tool } = createInsightTool({ read: async () => { throw fromAgentFailure(wire) }, record: vi.fn() }, 2000, diagnostics)
   await expect(tool.execute('id', {}, undefined)).rejects.toMatchObject({ failureId: root.failureId })
   diagnostics.piToolResult('id', 'read_messages', { content: [{ text: 'private tool result' }] }, true, true)
   expect(logs).toMatchObject([{ event: 'tool.end', failureId: root.failureId, err: { origin: 'system', code: 'SQLITE_BUSY', detail: 'storage busy', stack: expect.any(Array) },
     data: { phase: 'read', isError: true } }])
 })
 
-it('records denied segment tool calls without sharing model-provided names or arguments', () => {
+it('records denied insight tool calls without sharing model-provided names or arguments', () => {
   const logs: LogEvent[] = []
-  const diagnostics = new RunDiagnostics({ insightSession: { mode: 'segment', processing: defaultProcessing } }, event => logs.push(event))
-  diagnostics.piToolResult('call1', 'read_messages', { content: [{ text: 'private arguments' }] }, true, false)
-  diagnostics.piToolResult('call2', 'private name', {}, true, false)
-  expect(logs).toMatchObject([{ data: { phase: 'authorize', tool: 'read_messages', isError: true } }, { data: { phase: 'authorize', tool: 'unknown' } }])
+  const diagnostics = new RunDiagnostics({}, event => logs.push(event))
+  diagnostics.piToolResult('call', 'private name', { content: [{ text: 'private arguments' }] }, true, false)
+  expect(logs).toMatchObject([{ data: { phase: 'authorize', tool: 'unknown', isError: true } }])
   expect(JSON.stringify(logs)).not.toContain('private')
 })
 

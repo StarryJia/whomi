@@ -58,20 +58,9 @@ function fenceWidth(text: string) {
   return width
 }
 
-// JSON 中的短转义多占一个字节，其他控制符多占五个，未配对代理项由三个字节变为六个。
-function textBytes(text: string, serialized: boolean) {
-  let bytes = Buffer.byteLength(text)
-  if (serialized) {
-    for (const match of text.matchAll(/(["\\\b\t\n\f\r]+)|([\u0000-\u0007\u000b\u000e-\u001f]+)|[\ud800-\udfff]+/gu)) {
-      bytes += match[0].length * (match[1] ? 1 : match[2] ? 5 : 3)
-    }
-  }
-  return bytes
-}
-
-export function measureInsightMessage({ id, senderName, isSelf, sentAtMs, replyToMessageId, text, fragment }: InsightReadMessage, serialized = false): MeasuredInsightMessage {
+export function measureInsightMessage({ id, senderName, isSelf, sentAtMs, replyToMessageId, text, fragment }: InsightReadMessage): MeasuredInsightMessage {
   const width = fenceWidth(text)
-  const bodyBytes = textBytes(text, serialized) + (width ? 4 + 2 * width + (serialized ? 3 : 0) : 2)
+  const bodyBytes = Buffer.byteLength(text) + (width ? 4 + 2 * width : 2)
   return { id, senderName, isSelf, sentAtMs, replyToMessageId, fragment, bodyBytes }
 }
 
@@ -104,9 +93,9 @@ function visitTranscript<T extends TranscriptHeader>(messages: readonly T[], tim
   }
 }
 
-export function measuredTranscriptBytes(messages: readonly MeasuredInsightMessage[], timezone: string, serialized = false) {
-  let bytes = serialized ? 2 : 0
-  visitTranscript(messages, timezone, text => { bytes += textBytes(text, serialized) }, message => { bytes += message.bodyBytes })
+export function measuredTranscriptBytes(messages: readonly MeasuredInsightMessage[], timezone: string) {
+  let bytes = 0
+  visitTranscript(messages, timezone, text => { bytes += Buffer.byteLength(text) }, message => { bytes += message.bodyBytes })
   return bytes
 }
 

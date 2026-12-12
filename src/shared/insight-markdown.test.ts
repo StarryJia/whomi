@@ -382,6 +382,47 @@ describe('中文标点相邻的行内格式', () => {
 })
 
 describe('四维文案与章节', () => {
+  test.each(['人格倾向', 'MBTI 人格倾向'])('提取与导出保留开篇、%s 和有解释的维度标题', personality => {
+    const overview = '你在[约大家碰面](cite:101)时最主动。'
+    const ei = '社交倾向：略偏外向，但会按关系分配表达'
+    const raw = report.replace('EI: I / mild', 'EI: E / clear')
+      .replace('## 关于你', '## 关于你\n\n' + overview + '\n\n### ' + personality)
+      .replace('EI · 社交倾向', ei)
+      .replace('SN · 感知方式', '**SN** · 感知方式：会先**想象**行程')
+      .replace('TF · 处事风格', '处事风格')
+      .replace('JP · 统筹习惯', 'JP · 留出调整的余地')
+    const result = parseModelInsightMarkdown(raw)
+    expect(result.introductionCitationIds).toEqual(['c1'])
+    expect(result.dimensions.EI).toMatchObject({ direction: 'E', confidence: 'clear', citationIds: [] })
+    expect(result.markdown).toContain('## 关于你\n\n你在[约大家碰面](whomi-cite:c1)时最主动。\n\n### ' + personality)
+    const visible = extractInsightVisibleDocument(result)
+    expect(visible.introduction?.map(block => block.text)).toEqual(['你在约大家碰面时最主动。'])
+    expect(visible.dimensions.EI).toMatchObject({ heading: ei, label: 'E · 明显倾向' })
+    expect(visible.dimensions.SN.heading).toBe('感知方式：会先想象行程')
+    expect(visible.dimensions.TF.heading).toBe('处事风格 · 线索不足')
+    expect(visible.dimensions.JP.heading).toBe('留出调整的余地')
+    const output = formatExportInsightMarkdown({ ...result, ...labels })
+    expect(output).toContain('EN?P')
+    expect(output).toContain('## 关于你\n\n你在约大家碰面时最主动。\n\n### ' + personality + '\n\n#### ' + ei)
+    expect(output).toContain('### 感知方式：会先**想象**行程')
+    expect(output).toContain('#### 留出调整的余地')
+  })
+
+  test.each(['EI · 社交倾向', 'EI', '社交倾向'])('占位标题 %s 沿用结构化判断', placeholder => {
+    const result = parseModelInsightMarkdown(report.replace('EI: I / mild', 'EI: E / clear').replace('EI · 社交倾向', placeholder))
+    expect(extractInsightVisibleDocument(result).dimensions.EI.heading).toBe('社交倾向 · E · 明显倾向')
+    expect(formatExportInsightMarkdown({ ...result, ...labels })).toContain('#### 社交倾向 · E · 明显倾向')
+  })
+
+  test('第 19 版相处章节中的中文维度子标题仍可阅读和导出', () => {
+    const saved = parseModelInsightMarkdown(report)
+    saved.markdown += '\n\n#### 社交倾向：先约定下次见面\n\n每次离开前，你们会先约好时间。'
+    const visible = extractInsightVisibleDocument(saved)
+    expect(visible.relationship.at(-2)).toMatchObject({ heading: true, text: '社交倾向：先约定下次见面' })
+    expect(formatExportInsightMarkdown({ ...saved, ...labels })).toContain('#### 社交倾向：先约定下次见面')
+    expectInvalid(metadata + '\n\n' + saved.markdown, 'duplicateHeading')
+  })
+
   test('读者标题与顶栏各只出现一次倾向强度', () => {
     expect(formatInsightDimensionHeading('EI', 'I', 'mild')).toBe('社交倾向 · I · 温和倾向')
     expect(formatInsightDimensionHeading('SN', 'N', 'clear')).toBe('感知方式 · N · 明显倾向')
