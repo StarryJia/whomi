@@ -3,6 +3,7 @@ import { BoundaryError } from '../../../src/shared/desktop-validation'
 import { loadPersonalysis } from '../../vendor/personalysis'
 
 type Mode = 'insight' | 'dialogue'
+export const insightHostVersion = '11'
 export type MethodologySnapshot = {
   schemaVersion: 1
   methodology: { id: string; version: string; sourceRepo: string; sourceCommit: string; sourceSha256: string; bodySha256: string; body: string }
@@ -44,7 +45,7 @@ export function methodologyFingerprint(snapshot: Omit<MethodologySnapshot, 'fing
 
 export function createMethodologySnapshot(mode: Mode): MethodologySnapshot {
   const snapshot = { schemaVersion: 1 as const, methodology: loadPersonalysis(mode),
-    hostAdapter: mode === 'insight' ? { mode, version: '11', instructions: insight }
+    hostAdapter: mode === 'insight' ? { mode, version: insightHostVersion, instructions: insight }
       : { mode, version: '3', instructions: dialogueBoundary + '\n\n' + dialogue } }
   return { ...snapshot, fingerprint: methodologyFingerprint(snapshot) }
 }
@@ -70,7 +71,8 @@ export function parseMethodologySnapshot(raw: string, expectedMode?: Mode): Meth
       !Object.values(m).every(nonempty) || !digest(m.sourceSha256) || !digest(m.bodySha256) ||
       typeof m.sourceCommit !== 'string' || !/^[a-f0-9]{40}$/.test(m.sourceCommit) ||
       !hasFields(h, hostFields) || !Object.values(h).every(nonempty) ||
-      (h.mode === 'insight' ? h.version !== '11' && h.version !== '10' && !legacyInsight : h.mode !== 'dialogue' || h.version !== '3') || (expectedMode !== undefined && h.mode !== expectedMode)) throw invalid()
+      (h.mode === 'insight' ? h.version !== insightHostVersion && h.version !== '10' && !legacyInsight : h.mode !== 'dialogue' || h.version !== '3') ||
+      (expectedMode !== undefined && h.mode !== expectedMode)) throw invalid()
   const snapshot = value as MethodologySnapshot
   if (sha256(snapshot.methodology.body) !== m.bodySha256 || methodologyFingerprint(snapshot) !== value.fingerprint) throw invalid()
   return snapshot

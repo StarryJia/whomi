@@ -7,7 +7,7 @@ import type { ProcessingSettings } from '../../src/shared/settings-contract'
 import { insightWorkload, type InsightCapacity, type InsightProtection } from './pi-insight-capacity'
 import { completeReadingInstruction, type InsightRuntimeCallbacks } from '../agent/protocol'
 import { InsightMarkdownParseError, parseModelInsightMarkdown, type InsightAxis } from '../../src/shared/insight-markdown'
-import { assembleMethodologyPrompt, type MethodologySnapshot } from '../data/ai/methodology'
+import { assembleMethodologyPrompt, insightHostVersion, type MethodologySnapshot } from '../data/ai/methodology'
 import type { RuntimeInput, RuntimeResult } from './ai-service'
 import type { AiOperation } from './ai-operation-diagnostics'
 import { addInsightCoverage, createInsightReader, insightCursor } from './insight-reader'
@@ -257,7 +257,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
     diagnose({ phase: readPhase() })
     const scope = { scope: snapshot.scope, timezone: snapshot.timezone, totalMessages: refs.size }
     const taskScope = JSON.stringify({ ...scope, ...remaining() })
-    const initialScope = options.methodology.hostAdapter.version === '11' && !covered() &&
+    const initialScope = options.methodology.hostAdapter.version === insightHostVersion && !covered() &&
       !Object.keys(state.coverage.partial).length ? JSON.stringify(scope) : undefined
     const prompt = [state.checkpoint ? '继续同一项洞察。' : '开始本次会话洞察。', taskScope, correction].join('\n')
     let result: RuntimeResult

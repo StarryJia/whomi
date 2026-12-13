@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { AgentRunInput, AgentRunResult, InsightRuntimeCallbacks } from './protocol'
-import { createInsightTool, initialInsightPrompt, observeInsightSession } from './insight-session'
+import { createInsightTool, initialInsightPrompt, observeInsightSession, sessionCheckpoint } from './insight-session'
 import { insightRequestError } from './insight-request-failure'
 import type { AiUsage } from '../../src/shared/ai-contract'
 import { modelContextLimit } from '../../src/shared/model-limits'
@@ -244,10 +244,10 @@ export class PiRuntime {
         throw new BoundaryError('MODEL_REQUEST_FAILED')
       }
       const usage = usageSnapshot()
-      const sessionFile = manager.getSessionFile()
-      const leafId = manager.getLeafId()
-      if (!sessionFile || !leafId) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
-      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}), text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint: JSON.stringify({ sessionFile, leafId, transcriptDigest: transcript?.digest }) }
+      const checkpoint = sessionCheckpoint(manager, transcript?.digest)
+      if (!checkpoint) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
+      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}),
+        text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint }
     } catch (error) {
       const timedOut = !options.signal.aborted && input.purpose === 'insight' && error instanceof Error && isProviderTimeout(error)
       const mapped = timedOut ? modelTimeout() : error instanceof Error ? error : new BoundaryError('MODEL_REQUEST_FAILED')

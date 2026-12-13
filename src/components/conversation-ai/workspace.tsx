@@ -1,7 +1,7 @@
 import { BoundaryError } from '../../shared/boundary-error'
 import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { ArrowRight, Pause, Play, Box, Check, ChevronDown, FileText, MessageCircle, PanelLeft, RotateCw, Square, SquarePen, X } from 'lucide-react'
 import * as Select from '@radix-ui/react-select'
 import type { ReferenceRange } from './selection'
@@ -783,8 +783,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const replaceAnalysisTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => { setReplacingAnalysisModel(false) }, [activeTask?.id, analysisState])
   function cancelAnalysisReplacement() {
-    setReplacingAnalysisModel(false)
-    requestAnimationFrame(() => replaceAnalysisTrigger.current?.focus())
+    flushSync(() => setReplacingAnalysisModel(false))
+    replaceAnalysisTrigger.current?.focus()
   }
   const pauseSupported = !!adapter?.continueAnalysis
   const waitingForStart = analysisState === 'running' && pauseSupported &&
@@ -914,7 +914,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
             ? <button type="button" disabled={analysis.stopping || waitingForStart} className="analysis-secondary" onClick={() => { void analysis.stop() }}>
                 {pauseSupported ? <Pause aria-hidden="true" /> : <Square aria-hidden="true" />}{pauseSupported ? '暂停生成' : '停止生成'}</button> : null}
             {analysisState !== 'running' && analysisState !== 'idle' &&
-              <button type="button" className={activeTask?.restartRequired ? 'analysis-primary' : 'analysis-secondary'} disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
+              <button type="button" className={activeTask?.restartRequired ? 'analysis-primary' : 'analysis-secondary'}
+                autoFocus={replacingAnalysisModel && activeTask?.restartRequired} disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
             {analysis.replaceable && <button ref={replaceAnalysisTrigger} type="button" className="analysis-secondary" disabled={analysis.stopping || !!analysis.resuming}
               onClick={() => setReplacingAnalysisModel(true)}>更换模型并继续</button>}
             {analysis.resumable && <button className="analysis-primary" type="button" disabled={analysis.stopping || !!analysis.resuming} onClick={() => { void analysis.run() }}>

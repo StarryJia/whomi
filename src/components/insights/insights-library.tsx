@@ -1,4 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowLeft, ChevronDown, Download, FileText, LoaderCircle, Pencil } from 'lucide-react'
 import type { AiApi, AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
@@ -121,7 +122,10 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
 }) {
   const [replacing, setReplacing] = useState(false)
   const replaceTrigger = useRef<HTMLButtonElement>(null)
-  function cancelReplacement() { setReplacing(false); requestAnimationFrame(() => replaceTrigger.current?.focus()) }
+  function cancelReplacement() {
+    flushSync(() => setReplacing(false))
+    replaceTrigger.current?.focus()
+  }
   const [busy, setBusy] = useState<'正在暂停' | '正在继续' | '正在重试'>()
   const [error, setError] = useState<{ detail: string; attempt: number; operation?: OperationFailure; restartRequired: boolean }>()
   const pending = useRef(false)
@@ -175,7 +179,7 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
           onClick={() => void run()}>{active ? '暂停' : failed ? '重试' : '继续洞察'}</button>}
         {!active && start && <button ref={replaceTrigger} type="button" className="analysis-secondary" disabled={!!busy}
           onClick={() => setReplacing(true)}>更换模型并继续</button>}
-        {restartRequired ? <button type="button" className="analysis-primary" onClick={onOpen}>返回会话</button>
+        {restartRequired ? <button type="button" className="analysis-primary" autoFocus={error?.restartRequired} onClick={onOpen}>返回会话</button>
           : failed && <button type="button" className="analysis-secondary" onClick={onOpen}>返回</button>}
       </div>}
     </div>

@@ -49,6 +49,21 @@ test.each([
   expect(result.citations[0]).toEqual({ id: 'c1', conversationId: '2', sources: snapshot.sources })
 })
 
+test('连续两稿维度冲突时只向模型提供具体修正要求，向用户提示重试', async () => {
+  const prompts: string[] = []
+  const text = draft.replace('JP · 统筹习惯', 'JP · 社交倾向')
+  const run = generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
+    save: async state => { expect(state.report).toBeUndefined() }, run: async input => {
+      prompts.push(input.prompt)
+      return { text, checkpoint: 'draft', usage: {} }
+    } })
+  await expect(run).rejects.toMatchObject({
+    code: 'INVALID_INSIGHT_OUTPUT', businessDetail: '报告中的维度名称与代号不一致，请重试。',
+  })
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('请将 JP 小节的维度名称改为「统筹习惯」')
+})
+
 test('通读后可仅引用末尾的关键互动，一次成稿', async () => {
   const sources = Array.from({ length: 60 }, (_, i) => ({ messageId: String(i + 1), revision: 'a'.repeat(64) }))
   const readIds = sources.map(ref => ref.messageId)

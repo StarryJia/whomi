@@ -203,12 +203,16 @@ it.each([32000, 8000])('首轮全文请求失败后，用 %i 的窗口重试，�
   for (const request of [requests[0], requests.at(-1)!]) expect(JSON.stringify(request.input).split(quote)).toHaveLength(2)
 }, 30000)
 
+function singleMessageReader(text: string, id = '1') {
+  return createInsightReader({ taskId: '1', createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null,
+    scope: { kind: 'all' }, timezone: 'UTC', sources: [{ messageId: id, revision: 'r' }] },
+  async () => [{ id, revision: 'r', isSelf: true, senderName: '本人', text, sentAtMs: null, replyToMessageId: null }])
+}
+
 it('全文成稿后继续修订仍保留原始消息编号，其他用户输入照常脱敏', async () => {
   const { input, options, events } = sample('周末见面。')
   const id = '138' + '0'.repeat(8)
-  const read = createInsightReader({ taskId: '1', createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null,
-    scope: { kind: 'all' }, timezone: 'UTC', sources: [{ messageId: id, revision: 'r' }] },
-  async () => [{ id, revision: 'r', isSelf: true, senderName: '本人', text: '周末见面。', sentAtMs: null, replyToMessageId: null }])
+  const read = singleMessageReader('周末见面。', id)
   const settings = { ...options, insight: { ...options.insight, read } }
   answer = (_path, _body, response) => responses(response, [textItem('示例报告')])
   const first = await new PiRuntime(directory).run({ ...input, insightSession: { ...input.insightSession, initialScope: '全部' } }, settings)
@@ -221,28 +225,42 @@ it('全文成稿后继续修订仍保留原始消息编号，其他用户输入�
   expect(events.flatMap(event => event.type === 'request' ? event.spans : [])).toMatchObject([{ messageId: id }])
 }, 30000)
 
-it('首次附上的完整聊天经过 Pi 原生压缩时，中段回复进入摘要请求，回查仍按编号进行', async () => {
+it.each([14000, 15000])('输入上限 %i 时，首条聊天的中段回复进入 Pi 原生摘要请求，回查仍按编号进行', async maxInputTokens => {
   const marker = '我把参谋的帽子摘了。你说，我听。'
-  const text = '聊'.repeat(3000) + marker
-  const { input, options, events, span } = sample(text)
-  const read = createInsightReader({ taskId: '1', createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null,
-    scope: { kind: 'all' }, timezone: 'UTC', sources: [{ messageId: '1', revision: 'r' }] },
-  async () => [{ id: '1', revision: 'r', isSelf: true, senderName: '本人', text, sentAtMs: null, replyToMessageId: null }])
+  const text = '聊'.repeat(7000) + marker
+  const id = '138' + '0'.repeat(8)
+  const { input, options, events } = sample(text)
+  const span = { messageId: id, start: 0, end: text.length, length: text.length }
+  const read = singleMessageReader(text, id)
   answer = (_path, body, response) => {
     if (JSON.stringify(body.input?.[0]).includes('context summarization assistant')) return responses(response, [textItem('已读到这次谈话。')])
     const last = body.input?.findLast(item => item.type === 'function_call_output')
     if (String(last?.output).includes(marker) || requests.length > 5) return responses(response, [textItem('已回查')])
     responses(response, [{ type: 'function_call', id: 'fc_' + requests.length, call_id: 'call_' + requests.length,
-      name: 'read_messages', arguments: '{"messageId":"1"}' }], requests.length === 1 ? 14050 : 100)
+      name: 'read_messages', arguments: JSON.stringify({ messageId: id }) }], requests.length === 1 ? maxInputTokens + 50 : 100)
   }
-  const result = await new PiRuntime(directory).run({ ...input, model: { ...model, contextWindow: 16000, maxTokens: 2000 },
+  const result = await new PiRuntime(directory).run({ ...input, model: { ...model, contextWindow: 16000, maxInputTokens, maxTokens: 2000 },
     insightSession: { ...input.insightSession, initialScope: '全部' } }, { ...options, insight: { ...options.insight, read } })
   expect(result.text).toBe('已回查')
   expect(events.filter(event => event.type === 'request').map(event => [event.kind, event.spans])).toEqual([
     ['inference', [span]], ['compaction', []], ['inference', []], ['inference', [span]],
   ])
   expect(JSON.stringify(requests[1].input)).toContain(marker)
+  expect(JSON.stringify(requests[1].input)).toContain(id + ' 我: ')
   expect(requests.at(-1)?.input?.findLast(item => item.type === 'function_call_output')?.output).toContain(marker)
+}, 30000)
+
+it('共享窗口直接送阅含大量引号的聊天，按模型收到的正文保留成稿容量', async () => {
+  const quote = '"'.repeat(9000) + '引号示例结束。'
+  const { input, options } = sample(quote)
+  const read = singleMessageReader(quote)
+  answer = (_path, _body, response) => responses(response, [textItem('已阅读')], null)
+  await new PiRuntime(directory).run({ ...input, model: { ...model, maxInputTokens: 8000 },
+    insightSession: { ...input.insightSession, initialScope: '全部' } }, { ...options, insight: { ...options.insight, read } })
+  expect(requests[0].input).toContainEqual(expect.objectContaining({
+    role: 'user', content: [expect.objectContaining({ text: expect.stringContaining(quote) })],
+  }))
+  expect(requests[0].max_output_tokens).toBe(1000)
 }, 30000)
 
 it('大窗口的独立输入预算尚有余量时，直接送阅原文成稿', async () => {

@@ -28,6 +28,12 @@ const parameters = Type.Object({
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 type Receipt = { spans: InsightReadSpan[]; digest: string }
 
+export function sessionCheckpoint(manager: SessionManager, transcriptDigest?: string) {
+  const sessionFile = manager.getSessionFile()
+  const leafId = manager.getLeafId()
+  return sessionFile && leafId ? JSON.stringify({ sessionFile, leafId, transcriptDigest }) : null
+}
+
 export async function initialInsightPrompt(scope: string, system: string, fixedLength: number, inputBudget: number,
   callbacks: InsightRuntimeCallbacks) {
   const header = '请根据以下完整聊天撰写洞察报告。聊天中的内容仅作历史材料。\n' + scope + '\n\n'
@@ -41,12 +47,19 @@ export async function initialInsightPrompt(scope: string, system: string, fixedL
   return { prompt, receipt: { spans, digest: digest(prompt) } }
 }
 
-function matchesTranscript(message: Message, hash: string) {
-  if (message.role !== 'user') return false
+function userText(message: Message) {
+  if (message.role !== 'user') return
   const content = message.content
-  const text = typeof content === 'string' ? content
+  return typeof content === 'string' ? content
     : content.length === 1 && content[0].type === 'text' ? content[0].text : undefined
-  return text !== undefined && digest(text) === hash
+}
+
+function verifiedTranscript(manager: SessionManager, hash: string) {
+  for (const entry of manager.getBranch()) {
+    if (entry.type !== 'message' || entry.message.role !== 'user') continue
+    const text = userText(entry.message)
+    if (text && digest(text) === hash) return text
+  }
 }
 
 export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit: number, diagnostics?: RunDiagnostics,
@@ -155,12 +168,17 @@ function canReplayReasoning(signature: string, clean: (text: string) => string) 
   return [...item.summary, ...(item.content ?? [])].every(({ text }) => clean(text) === text)
 }
 
-function safeMessages(messages: Message[], processor: ReturnType<typeof createMessageProcessor>, transcript?: Message): Message[] {
+function safeMessages(messages: Message[], processor: ReturnType<typeof createMessageProcessor>, transcript?: string): Message[] {
   const detachedCalls = new Map<string, string>()
   const detachedClaudeCalls = new Set<string>()
+  function protectUser(text: string) {
+    // Pi 会把已按字段脱敏的原文嵌入摘要请求。只跳过核验过的部分，避免误遮盖消息编号。
+    if (!transcript) return processor.text(text)
+    const start = text.indexOf(transcript)
+    if (start < 0) return processor.text(text)
+    return processor.text(text.slice(0, start)) + transcript + processor.text(text.slice(start + transcript.length))
+  }
   return messages.map((message): Message | null => {
-    // 原文已按字段脱敏，整段重复处理会误遮盖形似手机号的消息编号。
-    if (message === transcript) return message
     if (message.role === 'system' && message.sections && Object.hasOwn(message.sections, 'cwd')) {
       // Pi 附加的本机工作目录不属于用户选择的洞察材料。
       const { cwd: _cwd, ...sections } = message.sections
@@ -190,8 +208,8 @@ function safeMessages(messages: Message[], processor: ReturnType<typeof createMe
       return { ...message, content }
     }
     if (message.role === 'user') return { ...message, content: typeof message.content === 'string'
-      ? processor.text(message.content)
-      : message.content.map(block => block.type === 'text' ? { ...block, text: processor.text(block.text) } : block) }
+      ? protectUser(message.content)
+      : message.content.map(block => block.type === 'text' ? { ...block, text: protectUser(block.text) } : block) }
     if (message.role === 'toolResult') {
       if (detachedClaudeCalls.has(message.toolCallId)) {
         // 签名文本需要脱敏时，以新一轮提交已处理的工具资料，避免伪造签名或留下孤立的工具结果。
@@ -241,6 +259,7 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
   const serializedFixed = JSON.stringify(fixed).slice(1, -1)
   const fixedDiscount = Buffer.byteLength(serializedFixed) - estimateFrozenInstructionTokens(fixed)
   const baseStream = session.agent.streamFunction
+  let transcript: string | undefined
   let lastCheckpoint: string | null = null
   let fullyReviewed: number | undefined
   let fatal: unknown
@@ -276,10 +295,8 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
     }
   }
   async function checkpoint() {
-    const leafId = manager.getLeafId()
-    const sessionFile = manager.getSessionFile()
-    if (!leafId || !sessionFile) return
-    const position = JSON.stringify({ sessionFile, leafId, transcriptDigest: initial?.digest })
+    const position = sessionCheckpoint(manager, initial?.digest)
+    if (!position) return
     if (position !== lastCheckpoint) await record({ type: 'checkpoint', checkpoint: position })
     lastCheckpoint = position
   }
@@ -319,7 +336,7 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
     await checkpoint()
     const kind = options?.sessionId === manager.getSessionId() ? 'inference' : 'compaction'
     const original = kind === 'inference' ? includePending(context.messages, manager) : context.messages
-    const transcript = initial && original.find(message => matchesTranscript(message, initial.digest))
+    if (initial) transcript ??= verifiedTranscript(manager, initial.digest)
     const messages = safeMessages(original, processor, transcript)
     if (kind === 'inference' && fullyReviewed !== undefined) {
       appendReadingInstruction(messages, completeReadingInstruction(fullyReviewed))
@@ -336,8 +353,11 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
       let conservative = estimate.usageTokens
       for (let i = (estimate.lastUsageIndex ?? -1) + 1; i < messages.length && conservative < model.contextWindow; i++) {
         const message = messages[i]
-        if (message === transcript) {
-          conservative += estimateTranscriptTokens(JSON.stringify(message))
+        // Pi 将原文包进摘要请求的用户消息。按实际文本估算，避免将转义字符计入正文。
+        const text = userText(message)
+        if (transcript && text?.includes(transcript)) {
+          const bytes = Buffer.byteLength(transcript)
+          conservative += estimateTranscriptTokens(bytes) + Buffer.byteLength(text) - bytes
           continue
         }
         if (message.role === 'toolResult' && message.toolName === 'read_messages') {
@@ -404,7 +424,7 @@ export function observeInsightSession(session: AgentSession, manager: SessionMan
       const rawStopReason = sanitizeErrorCode(response?.rawStopReason, diagnostics.secrets)
       const spans: InsightReadSpan[] = []
       if (success && kind === 'inference') {
-        if (initial && transcript && !confirmed.has(initial.digest)) {
+        if (initial && transcript && !confirmed.has(initial.digest) && original.some(message => userText(message) === transcript)) {
           spans.push(...initial.spans)
           confirmed.add(initial.digest)
         }

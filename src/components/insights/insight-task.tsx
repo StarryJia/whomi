@@ -103,7 +103,9 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
 export function InsightFailureNotice({ task, actionFailure, className }: {
   task: AnalysisTask; actionFailure?: { detail: string; operation?: OperationFailure; attempt?: number }; className?: string
 }) {
-  const error = actionFailure?.detail ?? task.error
+  const error = actionFailure?.detail ?? (task.restartRequired
+    ? task.error?.replace(/继续洞察(?:以恢复进度)?(?=[，。]|$)/, '在原会话中选择「再次洞察」')
+    : task.error)
   const failureAtMs = actionFailure ? actionFailure.operation?.failureAtMs : task.failureAtMs
   const failureOperationId = actionFailure ? actionFailure.operation?.operationId : task.failureOperationId
   const noticeKey = actionFailure ? `insight-action:${task.id}:${failureOperationId ?? ''}:${failureAtMs ?? actionFailure.attempt}` : insightTaskFailureKey(task)

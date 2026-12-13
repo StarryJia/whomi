@@ -72,7 +72,7 @@ function visibleSegments(node: Nodes, segments: string[] = []): string[] {
   return segments
 }
 
-const axisCodePrefix = /^(EI|SN|TF|JP)(?![a-zA-Z0-9_])[\s·:：—-]*/
+const axisCodePrefix = /^(EI|SN|TF|JP)(?![a-zA-Z0-9_])[\s·:：—/／|｜-]*/
 
 function dimensionHeadingParts(node: Heading) {
   const title = visibleSegments(node).join('')
@@ -80,7 +80,9 @@ function dimensionHeadingParts(node: Heading) {
   const prefix = axisCodePrefix.exec(trimmed)
   const code = prefix?.[1] as InsightAxis | undefined
   const subtitle = trimmed.slice(prefix?.[0].length ?? 0).trimEnd()
-  const named = dimensionKeys.find(axis => subtitle.startsWith(axisNames[axis]))
+  // 括号等标点可能是自拟标题的一部分，只在核对代号与维度名时跳过。
+  const label = code ? subtitle.replace(/^[\s\p{P}]+/u, '') : subtitle
+  const named = dimensionKeys.find(axis => label.startsWith(axisNames[axis]))
   const prefixLength = prefix ? title.length - trimmed.length + prefix[0].length : 0
   return { code, named, subtitle, prefixLength }
 }

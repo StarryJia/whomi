@@ -414,7 +414,10 @@ describe('四维文案与章节', () => {
     expect(formatExportInsightMarkdown({ ...result, ...labels })).toContain('#### 社交倾向 · E · 明显倾向')
   })
 
-  test.each(['JP · 社交倾向：会主动邀请朋友', '**JP** · **社交倾向**：会主动邀请朋友'])('新稿拒绝维度冲突，旧报告按结构化判断显示和导出：%s', heading => {
+  test.each([
+    'JP · 社交倾向：会主动邀请朋友', '**JP** · **社交倾向**：会主动邀请朋友',
+    'JP / 社交倾向', 'JP｜社交倾向', 'JP（社交倾向）', '**JP** | **社交倾向**：会主动邀请朋友',
+  ])('新稿拒绝维度冲突，旧报告按结构化判断显示和导出：%s', heading => {
     expectInvalid(report.replace('JP · 统筹习惯', heading), 'dimensionHeadingMismatch')
     const saved = parseModelInsightMarkdown(report)
     saved.markdown = saved.markdown.replace('JP · 统筹习惯', heading)
@@ -425,6 +428,16 @@ describe('四维文案与章节', () => {
     expect(exported).toContain('#### 统筹习惯 · P · 温和倾向')
     expect(exported).not.toContain('会主动邀请朋友')
     expect(saved.markdown).toContain(heading)
+  })
+
+  test.each([
+    ['JP / 统筹习惯：先听同行人的意见', '统筹习惯：先听同行人的意见'],
+    ['JP｜「再等等」也要看同伴的社交倾向', '「再等等」也要看同伴的社交倾向'],
+    ['JP（约好时间），地点再议', '（约好时间），地点再议'],
+  ])('维度代号后的自拟标题保留标点和文中的维度名：%s', (heading, title) => {
+    const saved = parseModelInsightMarkdown(report.replace('JP · 统筹习惯', heading))
+    expect(extractInsightVisibleDocument(saved).dimensions.JP.heading).toBe(title)
+    expect(formatExportInsightMarkdown({ ...saved, ...labels })).toContain('#### ' + title)
   })
 
   test('第 19 版相处章节中的中文维度子标题仍可阅读和导出', () => {
