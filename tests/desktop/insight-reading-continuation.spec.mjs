@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { cp, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { meetingChat, completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-insight-model.mjs'
+import { pagedMeetingChat, completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-insight-model.mjs'
 
 test('失败任务重启后连续补读多页，沿用原断点完成并打开报告', async ({}, info) => {
   test.setTimeout(120_000)
@@ -12,7 +12,7 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
   await writeFile(info.outputPath('profile-path.txt'), directory)
   await writeFile(join(directory, 'probe.cjs'), 'module.exports = () => async () => true')
   const file = info.outputPath('合成聚会聊天.json')
-  await writeFile(file, JSON.stringify(meetingChat(8)))
+  await writeFile(file, JSON.stringify(pagedMeetingChat()))
   let initialFailure = true
   let initialCalls = 0
   let earlyStops = 0
@@ -47,7 +47,7 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
       } else {
         const cursor = /"resumeCursor":"([^"]+)"/.exec(typeof last.content === 'string' ? last.content : (last.content ?? []).map(part => part.text ?? '').join(''))?.[1]
         if (!cursor) throw Error('Missing continuation cursor')
-        const id = String(Number(cursor.split('.')[1]) + 1)
+        const id = String(Number(cursor.split(':')[1]) + 1)
         trace.push({ action: 'continue', cursor, id })
         completeModel(response, { read: { messageId: id, before: 0, after: 0 } })
       }
@@ -76,7 +76,7 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
     await launch()
     await page.evaluate(async baseUrl => {
       const provider = await window.whomi.settings.saveProvider({ name: '合成续读服务', baseUrl, protocol: 'openai-completions', enabled: true, apiKey: 'synthetic-only' })
-      const model = await window.whomi.settings.saveModel({ providerId: provider.id, label: '合成续读模型', model: 'example', contextWindow: 128000, maxTokens: 8192, enabled: true })
+      const model = await window.whomi.settings.saveModel({ providerId: provider.id, label: '合成续读模型', model: 'example', contextWindow: 16000, maxTokens: 8192, enabled: true })
       await window.whomi.settings.selectModel('analysis', model.id)
     }, 'http://127.0.0.1:' + server.address().port + '/v1')
     await app.close(); await launch()

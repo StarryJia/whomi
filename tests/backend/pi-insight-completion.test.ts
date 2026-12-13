@@ -29,6 +29,9 @@ function finishedCheckpoint(): PiInsightCheckpoint {
 
 test.each([
   ['缺少元数据', draft.slice(4), 'metadataHeader'],
+  ['维度代号与名称冲突', draft.replace('JP · 统筹习惯', 'JP · 社交倾向：会主动邀请朋友'), 'dimensionHeadingMismatch'],
+  ['中文维度名后代号冲突', draft.replace('JP · 统筹习惯', '统筹习惯（EI）'), 'dimensionHeadingMismatch'],
+  ['标题给出元数据没有的判断', draft.replace('JP · 统筹习惯', '统筹习惯 · P · 明显倾向'), 'dimensionHeadingMismatch'],
   ['来源越界', draft.replace('cite:11', 'cite:12'), 'sourceOutOfScope'],
   ['个人观察缺引', modelInsightMarkdown({ personal: '对方总会提前确认时间。', relationship: section }), 'sectionCitationRequired'],
   ['相处观察缺引', modelInsightMarkdown({ personal: section, relationship: '材料有限，但你们每次分歧都用散步化解。' }), 'sectionCitationRequired'],
@@ -46,6 +49,36 @@ test.each([
   expect(prompts[1]).toContain('[场景短语](cite:101,102)')
   expect(events.find(event => event.event === 'insight.validation.failed')?.data).toMatchObject({ rule, fieldPath: expect.any(String) })
   expect(result.citations[0]).toEqual({ id: 'c1', conversationId: '2', sources: snapshot.sources })
+})
+
+test('连续两稿维度冲突时只向模型提供具体修正要求，向用户提示重试', async () => {
+  const prompts: string[] = []
+  const text = draft.replace('JP · 统筹习惯', 'JP · 社交倾向')
+  const run = generatePiInsight({ ...options, checkpoint: finishedCheckpoint(),
+    save: async state => { expect(state.report).toBeUndefined() }, run: async input => {
+      prompts.push(input.prompt)
+      return { text, checkpoint: 'draft', usage: {} }
+    } })
+  await expect(run).rejects.toMatchObject({
+    code: 'INVALID_INSIGHT_OUTPUT', businessDetail: '报告中的维度标题与判断不一致，请重试。',
+  })
+  expect(prompts).toHaveLength(2)
+  expect(prompts[1]).toContain('请将 JP 小节的维度名称改为「统筹习惯」')
+})
+
+test('通读后可仅引用末尾的关键互动，一次成稿', async () => {
+  const sources = Array.from({ length: 60 }, (_, i) => ({ messageId: String(i + 1), revision: 'a'.repeat(64) }))
+  const readIds = sources.map(ref => ref.messageId)
+  const scene = '[双方最终商定了新的安排](cite:59,60)。'
+  const text = modelInsightMarkdown({ personal: scene, relationship: scene })
+  const prompts: string[] = []
+  const report = await generatePiInsight({ ...options, snapshot: { ...snapshot, sources }, save: async () => {},
+    checkpoint: { ...finishedCheckpoint(), coverage: { coveredMessageIds: readIds, partial: {} } },
+    read: async ids => ids.map(id => ({ id, revision: 'a'.repeat(64), text: '商量新的安排。', isSelf: id === '59',
+      senderName: id === '59' ? '我' : '对方', sentAtMs: 0, replyToMessageId: null })),
+    run: async input => { prompts.push(input.prompt); return { text, checkpoint: 'done', usage: {} } } })
+  expect(prompts).toHaveLength(1)
+  expect(report.citations[0].sources.map(source => source.messageId)).toEqual(['59', '60'])
 })
 
 test('截断稿即使看似完整且存在未读消息也直接退出，不进入格式纠正', async () => {

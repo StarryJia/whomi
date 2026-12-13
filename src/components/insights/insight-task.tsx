@@ -100,10 +100,19 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
   </div>
 }
 
+function restartFailureText(error: string) {
+  const action = '请在原会话中选择「再次洞察」。'
+  if (error.endsWith(action)) return error
+  const obsoleteAction = /(?:^|[，。])请(?!求)(?=[^。]*(?:继续|重试|再试|接续模型|重新(?:开始|发起)洞察))/
+  const reason = error.split(obsoleteAction, 1)[0].trim().replace(/[。，]$/, '')
+  return reason ? reason + '，' + action : action
+}
+
 export function InsightFailureNotice({ task, actionFailure, className }: {
-  task: AnalysisTask; actionFailure?: { detail: string; operation?: OperationFailure; attempt?: number }; className?: string
+  task: AnalysisTask; actionFailure?: { detail: string; operation?: OperationFailure; attempt?: number; restartRequired?: boolean }; className?: string
 }) {
-  const error = actionFailure?.detail ?? task.error
+  const restart = actionFailure ? actionFailure.restartRequired : task.restartRequired
+  const error = restart && task.error ? restartFailureText(task.error) : actionFailure?.detail ?? task.error
   const failureAtMs = actionFailure ? actionFailure.operation?.failureAtMs : task.failureAtMs
   const failureOperationId = actionFailure ? actionFailure.operation?.operationId : task.failureOperationId
   const noticeKey = actionFailure ? `insight-action:${task.id}:${failureOperationId ?? ''}:${failureAtMs ?? actionFailure.attempt}` : insightTaskFailureKey(task)
@@ -151,9 +160,9 @@ export function InsightRing({ percentage }: { percentage?: number }) {
   </svg>
 }
 
-export function InsightStatus({ status }: { status: '排队中' | '生成中' | '已暂停' | '生成失败' | '已完成' | '正在暂停' | '正在重试' | '正在继续' | '已停止' }) {
+export function InsightStatus({ status }: { status: '排队中' | '生成中' | '已暂停' | '生成失败' | '已完成' | '正在暂停' | '正在重试' | '正在继续' | '已停止' | '需重新生成' }) {
   return <span className="insight-status" data-status={status} role="status">
-    {status === '已暂停' ? <Pause aria-hidden="true" /> : status === '生成失败' ? <CircleAlert aria-hidden="true" />
+    {status === '已暂停' ? <Pause aria-hidden="true" /> : status === '生成失败' || status === '需重新生成' ? <CircleAlert aria-hidden="true" />
       : status === '已完成' ? <Check aria-hidden="true" /> : <span className="insight-status-dot" aria-hidden="true" />}
     {status}
   </span>

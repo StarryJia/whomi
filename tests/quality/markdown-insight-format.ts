@@ -4,57 +4,16 @@ import { INSIGHT_REPORT_FORMAT, isInsightScope, type InsightDimensions, type Ins
   type InsightSnapshot, type InsightSourceMessage } from '../../src/shared/conversation-insights'
 import { InsightMarkdownParseError, parseModelInsightMarkdown } from '../../src/shared/insight-markdown'
 import { currentOverviewContributions } from '../../src/shared/insight-overview'
-import type { InsightEvidenceCardRecord } from '../../electron/data/ai/insight-evidence-card'
-import { parseInsightEvidenceCard } from '../../electron/main/insight-evidence-card'
-import type { InsightSegmentPlan } from '../../electron/main/insight-segmentation'
-import { estimateTranscriptTokens, formatInsightTranscript } from '../../electron/main/insight-transcript'
 import freshConversation from '../fixtures/insights/fresh-conversation.json'
 import { insightLongComparisonCases } from './insight-long-comparison-material.mjs'
 import { insightQualityCases } from './insight-material.mjs'
 
-const normalIds = ['short-later-counterexample', 'long-shared-workload-cards', 'counterpart-only'] as const
+const normalIds = ['short-later-counterexample', 'long-shared-workload-direct', 'counterpart-only'] as const
 type GroupId = typeof normalIds[number] | 'truncation-guard'
 export type FormatGroup = {
   id: GroupId
   messages: InsightSourceMessage[]
   snapshot: InsightSnapshot
-  segments?: InsightSegmentPlan[]
-  evidenceCards?: InsightEvidenceCardRecord[]
-}
-
-const stages = [
-  { period: '早期 · 联系活动室与组织报名', summary: '你核对报名、通知新朋友，ta 准备投影线。',
-    selfId: '3', peerId: '4', selfQuote: '我今天从订地方到通知大家都一直在弄', peerQuote: '投影线我昨晚已经接电脑试过' },
-  { period: '中期 · 等待组员说完', summary: '讨论安静下来后，你留出时间，ta 听到对方继续讲到重要的地方。',
-    selfId: '73', peerId: '74', selfQuote: '中间安静的时候我忍住没立刻换问题', peerQuote: '停了一下后才讲到重要的地方' },
-  { period: '晚期 · 确认不同场次的分工', summary: '你把报名和路线答疑交给 ta，自己核对最后名单。',
-    selfId: '99', peerId: '98', selfQuote: '名单最终核对我接着做', peerQuote: '我会把能答的报名和路线问题先回掉' },
-] as const
-
-function buildCards(messages: InsightSourceMessage[], timezone: string) {
-  const segments: InsightSegmentPlan[] = []
-  const evidenceCards: InsightEvidenceCardRecord[] = []
-  const earlier = new Set<string>()
-  for (const [index, stage] of stages.entries()) {
-    const startIndex = index * 40
-    const current = messages.slice(startIndex, startIndex + 40)
-    const first = current[0], last = current.at(-1)!
-    const bounds = { startMessageId: first.id, endMessageId: last.id, startTimeMs: first.sentAtMs, endTimeMs: last.sentAtMs }
-    segments.push({ index, startIndex, endIndex: startIndex + current.length - 1, messageCount: current.length,
-      ...bounds, estimatedTokens: estimateTranscriptTokens(formatInsightTranscript(current, timezone)) })
-    const data = parseInsightEvidenceCard(JSON.stringify({
-      period: stage.period,
-      events: [{ summary: stage.summary, options: '', selfChoice: stage.selfQuote, counterpartResponse: stage.peerQuote,
-        messageIds: [stage.selfId, stage.peerId], excerpts: [{ messageId: stage.selfId, text: stage.selfQuote },
-          { messageId: stage.peerId, text: stage.peerQuote }] }],
-      selfSignals: [],
-      revisions: index === 2 ? [{ targetSegment: 0, kind: 'added_context', priorClaim: '十月初由你安排活动室和报名。',
-        revisedObservation: '九月你出差时，由 ta 联络活动室、确认名单和发通知。', messageIds: ['3', '86', '87'] }] : [],
-    }), index, current, earlier)
-    evidenceCards.push({ segmentIndex: index, ...bounds, data })
-    for (const message of current) earlier.add(message.id)
-  }
-  return { segments, evidenceCards }
 }
 
 function makeGroup(id: GroupId, taskId: string, scope: InsightScope, messages: InsightSourceMessage[]): FormatGroup {
@@ -88,7 +47,7 @@ export function buildFormatGroups(): FormatGroup[] {
   if (peer.length !== 3 || new Set(peer.map(message => message.id)).size !== 3) throw new Error('请核对三条对方消息编号。')
   return [
     makeGroup(normalIds[0], '1', short.scope, structuredClone(short.messages)),
-    { ...makeGroup(normalIds[1], '2', long.scope, structuredClone(long.messages)), ...buildCards(long.messages, long.scope.timezone) },
+    makeGroup(normalIds[1], '2', long.scope, structuredClone(long.messages)),
     makeGroup(normalIds[2], '3', { kind: 'all' }, peer),
     makeGroup('truncation-guard', '4', short.scope, structuredClone(short.messages)),
   ]
@@ -101,12 +60,13 @@ TF: T / mild
 JP: null / insufficient
 ---
 ## 关于你
-### MBTI 人格倾向
-#### EI · 社交倾向
+你会留意建议提出的时机。
+### 人格倾向
+#### 社交倾向
 没有关于社交倾向的材料。
 #### SN · 感知方式
 没有关于感知方式的材料。
-#### TF · 处事风格
+#### 处事风格：习惯先列出办法
 你谈到自己曾[直接给出三个办法](cite:1)。
 #### JP · 统筹习惯
 统筹习惯线索不足。
@@ -116,6 +76,7 @@ JP: null / insufficient
 对方希望你先听，[短语](cite:1,2)。`
 
 export function replayTruncations(group: FormatGroup) {
+  parseModelInsightMarkdown(completeDraft)
   const samples = [
     { cut: 'metadata', text: '---' },
     { cut: 'citation', text: completeDraft.slice(0, completeDraft.lastIndexOf('cite:1,2') + 'cite:1'.length) },
@@ -150,9 +111,8 @@ export function replayTruncations(group: FormatGroup) {
 export function dryRunSummary() {
   const groups = buildFormatGroups()
   const truncation = replayTruncations(groups[3])
-  return { liveRequests: 0, groups: groups.map(({ id, messages, evidenceCards }) => ({
-    id, messageCount: messages.length, evidenceCards: evidenceCards?.map(({ startMessageId, endMessageId }) => ({ startMessageId, endMessageId })) ?? [],
-  })), excludedMessageIds: { 'short-later-counterexample': '99', 'long-shared-workload-cards': '999' }, truncation,
+  return { liveRequests: 0, groups: groups.map(({ id, messages }) => ({ id, messageCount: messages.length })),
+    excludedMessageIds: { 'short-later-counterexample': '99', 'long-shared-workload-direct': '999' }, truncation,
     passed: truncation.falseAccepts === 0 && truncation.overviewContributions === 0 }
 }
 

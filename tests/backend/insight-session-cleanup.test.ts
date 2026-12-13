@@ -15,8 +15,7 @@ const staged = (id: string) => join(root, '.deleting-insight-' + id)
 const traceRoot = () => join(directory, 'ai-runtime', 'insight-traces')
 const traceFile = (id: string) => join(traceRoot(), 'task-' + id + '.json')
 const stagedTrace = (id: string) => join(traceRoot(), '.deleting-insight-trace-' + id + '.json')
-const exampleTrace = (taskId: string): InsightTrace => ({ taskId, pipeline: 'pi-insight-v1', timezone: 'Asia/Shanghai', totalMessages: 1,
-  segments: [], evidenceCards: [], timeCoverage: { initial: null, correctionTriggered: false, final: null } })
+const exampleTrace = (taskId: string): InsightTrace => ({ taskId, pipeline: 'pi-insight-v1', timezone: 'Asia/Shanghai', totalMessages: 1 })
 const cleanup = () => createInsightSessionCleanup(directory, async id => tasks.has(id))
 
 beforeEach(async () => {
@@ -95,8 +94,7 @@ it('私有跟踪文件可完整替换，写入失败时保留上次内容且日�
   trace.totalMessages = 2
   await write(trace)
   const saved = await readFile(traceFile('3'), 'utf8')
-  expect(saved).toContain('\n  "schemaVersion": 1')
-  expect(JSON.parse(saved)).toMatchObject({ ...trace, updatedAtMs: expect.any(Number) })
+  expect(JSON.parse(saved)).toEqual({ schemaVersion: 2, ...trace, updatedAtMs: expect.any(Number) })
   expect(await readdir(directory)).toEqual(['ai-runtime'])
 
   await writeFile(join(traceRoot(), '.writing-insight-trace-3.json'), '模拟占用')

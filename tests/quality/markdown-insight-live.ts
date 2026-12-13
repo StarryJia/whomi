@@ -56,7 +56,7 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
   const repo = createAiRepository(store, async operation => operation())
   const aborted = new AbortController()
   const failures: Failure[] = []
-  let drafts = 0, corrections = 0, lookups = 0, attempts = 0
+  let drafts = 0, corrections = 0, attempts = 0
   let exported = false, returnedLength = false, failureCode: string | undefined, apiKey = ''
   let taskId: string | undefined
   const truncation = group.id === 'truncation-guard'
@@ -81,8 +81,7 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
       failures.push({ ...fact, draft: drafts })
       guard.validationFailure(group.id, fact)
     }
-    if (entry.event === 'insight.decision' && data?.action === 'correct' &&
-        (data.site === 'reportValidation' || data.site === 'initialTimeCoverage')) {
+    if (entry.event === 'insight.decision' && data?.action === 'correct' && data.site === 'reportValidation') {
       corrections++
       if (corrections > 1) throw Object.assign(new Error('请复核第二次成稿纠偏。'), { code: 'correctionLimit' })
     }
@@ -103,21 +102,20 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
     const limited = { ...model, contextWindow: capacity.contextWindow,
       maxInputTokens: Math.min(32_000, capacity.maxInputTokens), maxTokens: Math.min(truncation ? 64 : 3072, capacity.maxTokens) }
     if (truncation && limited.maxTokens !== 64) throw new Error('截断样本需要模型支持 64 个输出词元。')
-    const synthesis = group.segments && group.evidenceCards ? { segments: group.segments, evidenceCards: group.evidenceCards } : undefined
-    const checkpoint: PiInsightCheckpoint | null = synthesis || truncation ? {
+    const checkpoint: PiInsightCheckpoint | null = truncation ? {
       version: 'pi-insight-v1', taskId: id, checkpoint: null, processing, requests: 0, stalled: 0, input: 0, output: 0,
       coverage: { coveredMessageIds: ids, partial: {} },
     } : null
     const result = await generatePiInsight({ snapshot, conversationId: '1', model: limited, methodology,
-      editablePrompt: synthesis ? '成稿前，请按消息编号局部回查一处卡片中的场景，核对原话。' : '',
-      signal: aborted.signal, processing, thinkingLevel: undefined, checkpoint, synthesis, operation: aiOperation(undefined, 'insight', 'verify'), log,
+      editablePrompt: '',
+      signal: aborted.signal, processing, thinkingLevel: undefined, checkpoint, operation: aiOperation(undefined, 'insight', 'verify'), log,
       onDiagnostic: fields => record('generation', fields),
       read: async messageIds => repo.readInsightSources({ taskId: id, messageIds }),
       save: async (state, receipt) => { await repo.saveInsightCheckpoint(id, JSON.stringify(state), state.coverage.coveredMessageIds, undefined, receipt) },
       run: async (input, callbacks) => {
         // 截断试验的首个推理请求直接携带七条原文，64 个词元全部留给成稿。
         const prompt = truncation ? input.prompt + '\n以下是本次全部原文，请直接交稿。\n' + formatInsightTranscript(group.messages, snapshot.timezone) : input.prompt
-        record('run', { mode: input.insightSession?.mode ?? 'reading', prompt, maxInputTokens: limited.maxInputTokens, maxTokens: limited.maxTokens })
+        record('run', { prompt, maxInputTokens: limited.maxInputTokens, maxTokens: limited.maxTokens })
         const result = await runtime.run({ ...input, prompt, apiKey }, { signal: aborted.signal, onText: () => {}, log, insight: {
           async record(event) {
             if (event.type === 'request') record('receipt', { ...event, checkpoint: undefined })
@@ -132,7 +130,6 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
             record('tool.start', { requestId, tool: 'read_messages', request, available })
             const result = await callbacks.read(request, available, requestId)
             record('tool.result', { requestId, status: result.page.status, messageIds: result.spans.map(span => span.messageId) })
-            if (synthesis && result.page.status === 'ok' && result.spans.some(span => span.messageId === request.messageId)) lookups++
             return result
           },
         } })
@@ -145,10 +142,9 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
     })
     await repo.completeAnalysis(id, result)
     if (truncation) throw Object.assign(new Error('截断样本生成了完整报告。'), { code: 'truncationAccepted' })
-    if (synthesis && lookups === 0) throw Object.assign(new Error('请复核成稿前的局部回查。'), { code: 'missingLocalLookup' })
     if (group.id === 'counterpart-only') {
       const visible = extractInsightVisibleDocument(result)
-      const body = [...visible.aboutYouPersonal, ...visible.relationship, ...Object.values(visible.dimensions).flatMap(axis => axis.paragraphs)]
+      const body = [...visible.introduction ?? [], ...visible.aboutYouPersonal, ...visible.relationship, ...Object.values(visible.dimensions).flatMap(axis => axis.paragraphs)]
       const boundary = body.filter(p => /(?:(?:缺少|缺乏|没有|未见|看不到|未包含|未出现|未提供|不含).{0,16}(?:你|本人)|(?:只|仅|都是|均为|全是|均来自).{0,16}(?:对方|ta)|(?:你|本人).{0,14}(?:没有|未出现|缺失|缺少)|(?:材料|信息|依据|线索|记录).{0,8}(?:不足|有限))/i.test(p.text))
       record('materialBoundary', { paragraphs: boundary.map(p => p.text) })
       if (!boundary.length || Object.values(result.dimensions).some(axis => axis.direction !== null || axis.confidence !== 'insufficient' || axis.sources.length > 0)) {
@@ -173,7 +169,7 @@ export async function verifyFormatGroup(group: Group, options: RunOptions, guard
     const onlineRejected = truncation && returnedLength && failureCode === 'MODEL_OUTPUT_LIMIT' && !storedReports && !overviewContributions
     const passed = truncation ? onlineRejected : !failureCode && storedReports === 1 && exported
     return { id: group.id, passed, exported, onlineRejected, storedReports, overviewContributions, failureCode,
-      requests: attempts, corrections, failures, drafts, lookups }
+      requests: attempts, corrections, failures, drafts }
   } finally { store.close() }
 }
 

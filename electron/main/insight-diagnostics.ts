@@ -48,6 +48,7 @@ function describeValidation(facts: LogData, segmentNo?: LogValue, corrected = fa
     return
   }
   if (site !== 'evidenceCard' && site !== 'report' && site !== 'modelOutput' && site !== 'evidence') return
+  if (site === 'report' && rule === 'dimensionHeadingMismatch') return '报告中的维度标题与判断不一致，请重试。'
   if (site === 'report' && rule === 'incompleteCoverage' && typeof expected === 'number' && typeof observed === 'number' &&
     Number.isSafeInteger(expected) && Number.isSafeInteger(observed) && observed >= 0 && expected > observed) {
     return '还有 ' + (expected - observed) + ' 条原文未读完。' + (corrected ? '补读后仍未完成，请继续洞察。' : '请继续洞察。')
@@ -87,11 +88,6 @@ export class InsightValidationError extends BoundaryError {
   get businessDetail(): string {
     return describeValidation(this.validation, this.segmentNo, this.corrected) ?? this.ruleAction
   }
-}
-
-// Validation observes shapes and counts; a rejected string or object may contain an entire model response.
-export function valueShape(value: unknown): string {
-  return Array.isArray(value) ? 'array' : value === null ? 'null' : typeof value
 }
 
 export function logInsightFailure(log: LogSink | undefined, event: string, error: unknown, data: LogData = {}, causedBy?: string) {

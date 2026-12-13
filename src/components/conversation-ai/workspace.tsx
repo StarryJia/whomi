@@ -1,7 +1,7 @@
 import { BoundaryError } from '../../shared/boundary-error'
 import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
-import { createPortal } from 'react-dom'
+import { createPortal, flushSync } from 'react-dom'
 import { ArrowRight, Pause, Play, Box, Check, ChevronDown, FileText, MessageCircle, PanelLeft, RotateCw, Square, SquarePen, X } from 'lucide-react'
 import * as Select from '@radix-ui/react-select'
 import type { ReferenceRange } from './selection'
@@ -178,13 +178,13 @@ function retryAdvanced(turn: RestoredConversationTurn, pending: UnconfirmedSubmi
   return !!baseline && (turn.eventSequence ?? -1) > (baseline.eventSequence ?? -1) &&
     (baseline.attempt === undefined || (turn.attempt ?? -1) > baseline.attempt)
 }
-export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, openAnalysisOnEntry = false, identityRevision = 0, title, messageCount, sourceStartTimeMs, sourceEndTimeMs, approveAnalysisEntry, references, onClearReferences, onRestoreReferences, onJumpReference, onEndReferenceView, onOpenAnalysisResult, onConfigureModels, adapter, children }: {
+export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, initialAnalysisRestartRequired, openAnalysisOnEntry = false, identityRevision = 0, title, messageCount, sourceStartTimeMs, sourceEndTimeMs, approveAnalysisEntry, references, onClearReferences, onRestoreReferences, onJumpReference, onEndReferenceView, onOpenAnalysisResult, onConfigureModels, adapter, children }: {
   conversationId: string; identityRevision?: number; title: string; messageCount?: number; references: readonly ReferenceRange[]
   onClearReferences: () => void; onJumpReference: (ids: readonly string[], targetId?: string, pending?: boolean) => void
   onRestoreReferences?: (references: readonly ReferenceRange[]) => void
   onEndReferenceView?: () => void
   onConfigureModels?: (onReturn: () => void) => void
-  openAnalysisOnEntry?: boolean; initialAnalysisTaskId?: string
+  openAnalysisOnEntry?: boolean; initialAnalysisTaskId?: string; initialAnalysisRestartRequired?: boolean
   sourceStartTimeMs?: number | null; sourceEndTimeMs?: number | null
   approveAnalysisEntry?: (trigger: HTMLButtonElement) => boolean
   onOpenAnalysisResult?: (taskId: string) => void
@@ -235,7 +235,9 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const [responding, setBusy] = useState(false)
   const busy = responding || turns.some(turn => turn.status === 'running')
   const [analysisOpen, setAnalysisOpen] = useState(openAnalysisOnEntry)
-  const analysis = useAnalysisTask(adapter, conversationId, identityRevision, initialAnalysisTaskId, openAnalysisOnEntry)
+  const analysis = useAnalysisTask(adapter, conversationId, identityRevision, {
+    initialTaskId: initialAnalysisTaskId, restartRequired: initialAnalysisRestartRequired, fromMemory: openAnalysisOnEntry,
+  })
   const { confirming: analysisConfirming, setConfirming: setAnalysisConfirming, phase: analysisState,
     error: analysisError, setError: setAnalysisError, progress, result: analysisResult, creationFailure } = analysis
   const [preparation, setPreparation] = useState<AnalysisPreparation>()
@@ -783,8 +785,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const replaceAnalysisTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => { setReplacingAnalysisModel(false) }, [activeTask?.id, analysisState])
   function cancelAnalysisReplacement() {
-    setReplacingAnalysisModel(false)
-    requestAnimationFrame(() => replaceAnalysisTrigger.current?.focus())
+    flushSync(() => setReplacingAnalysisModel(false))
+    replaceAnalysisTrigger.current?.focus()
   }
   const pauseSupported = !!adapter?.continueAnalysis
   const waitingForStart = analysisState === 'running' && pauseSupported &&
@@ -795,6 +797,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     stopped: pauseSupported ? '已暂停' : '已停止', failed: '生成失败' } as const
   const statusTitle = analysis.stopping ? '正在暂停' : analysis.resuming === 'continue' ? '正在继续'
     : analysis.resuming === 'retry' ? '正在重试'
+    : activeTask?.restartRequired ? '需重新生成'
     : analysisState === 'running' && activeTask?.state === 'queued' ? '排队中' : titles[analysisState]
   const closeAnalysis = () => {
     setReplacingAnalysisModel(false)
@@ -832,6 +835,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     if (!analysisAnchor.current) return
     if (approveAnalysisEntry?.(analysisAnchor.current) === false) { closeAnalysis(); return }
     if (creationFailure) setAnalysisScope(creationFailure.scope ?? { kind: 'all' })
+    else if (activeTask?.restartRequired && activeTask.scope) setAnalysisScope(activeTask.scope)
     else if (!retryBeforeCreation) setAnalysisScope({ kind: 'all' })
     confirmAnalysis()
   }
@@ -912,7 +916,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
             ? <button type="button" disabled={analysis.stopping || waitingForStart} className="analysis-secondary" onClick={() => { void analysis.stop() }}>
                 {pauseSupported ? <Pause aria-hidden="true" /> : <Square aria-hidden="true" />}{pauseSupported ? '暂停生成' : '停止生成'}</button> : null}
             {analysisState !== 'running' && analysisState !== 'idle' &&
-              <button type="button" className="analysis-secondary" disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
+              <button type="button" className={activeTask?.restartRequired ? 'analysis-primary' : 'analysis-secondary'}
+                autoFocus={replacingAnalysisModel && activeTask?.restartRequired} disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
             {analysis.replaceable && <button ref={replaceAnalysisTrigger} type="button" className="analysis-secondary" disabled={analysis.stopping || !!analysis.resuming}
               onClick={() => setReplacingAnalysisModel(true)}>更换模型并继续</button>}
             {analysis.resumable && <button className="analysis-primary" type="button" disabled={analysis.stopping || !!analysis.resuming} onClick={() => { void analysis.run() }}>

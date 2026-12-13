@@ -18,13 +18,13 @@ import type { WriterQueue } from '../import/runner'
 import { confirmedSelfSql } from '../db/self'
 import { validateAiCall } from '../../../src/shared/ai-validation'
 import { defaultInsightTitle, insightScopeTooLargeMessage, insightTitle, isInsightReport, isInsightReportSummary, isInsightScope, MAX_INSIGHT_MESSAGES, dimensionKeys, INSIGHT_PROMPT_VERSION, type InsightReportSummary, type InsightCitationInput, type InsightCitationWindow, type InsightReport, type InsightScope, type InsightScopeInput, type InsightSnapshot, type InsightSourceRef } from '../../../src/shared/conversation-insights'
+import { parseInsightCheckpoint } from '../../insight-checkpoint'
 import { defaultModelProtocol, isModelProtocol } from '../../../src/shared/model-protocol'
 import { BoundaryError, localId } from '../../../src/shared/desktop-validation'
 import type { AiModel, AiSkill, AiState, AiThread, AiThreadSummary, AiTurn, AiUsage, AnalysisPreparation, AnalysisTask, AnalysisUsage, PrepareAnalysisInput, ResumeAnalysisModel } from '../../../src/shared/ai-contract'
 import { threadTitle } from './thread-title'
 import { prepareTurnProfile } from './turn-profile'
 import { checkReportDocument, insightReportSummary, readInsightReport, type ReportRow } from './insight-report'
-import type { InsightEvidenceCardRecord } from './insight-evidence-card'
 import { captureInsightSources, previewInsightScope, readCurrentInsightSources, readInsightCitationIds, readInsightSources, type StoredInsightSnapshot, type StoredInsightSourceRef } from './insight-sources'
 
 export type AiSourceMessage = { id: string; senderName: string; text: string; isSelf: boolean; kind: string; sentAtMs: number | null; memberId: string | null }
@@ -250,6 +250,12 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     }
     const current = identity(String(row.conversation_id))
     const valid = row.self_fingerprint === current.fingerprint
+    // 只在数据进程逐条检查未完成的任务，避免在列表中传递含聊天原文的断点。
+    let restartRequired = false
+    if (valid && ['stopped', 'interrupted', 'failed'].includes(row.state)) {
+      const stored = reader.prepare('SELECT checkpoint FROM ai_analysis_tasks WHERE id=?').pluck().get(row.id) as string | null
+      restartRequired = stored !== null && !parseInsightCheckpoint(stored, String(row.id))
+    }
     const counterpartName = row.state === 'completed' && valid && current.kind === 'direct' && current.selfName !== null
       ? readCounterpartName(row.conversation_id) : undefined
     const insight = reader.prepare('SELECT scope,timezone,source_start_time_ms AS start,source_end_time_ms AS end FROM ai_insight_snapshots WHERE task_id=?').get(row.id) as { scope: string; timezone: string; start: bigint | null; end: bigint | null } | undefined
@@ -272,6 +278,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       sourceStartTimeMs: optionalNumber(insight?.start ?? null), sourceEndTimeMs: optionalNumber(insight?.end ?? null),
       pinned: !!row.pinned, state: row.state, analyzedMessages: Number(coverage.n), totalMessages: Number(row.total_messages),
       skippedMessages: Number(row.skipped_messages), usage: aggregate('analysis', String(row.id)), valid, eventSequence: Number(row.event_sequence),
+      ...(restartRequired && { restartRequired }),
       ...(isOperationId(row.failure_operation_id) && { failureOperationId: row.failure_operation_id }),
       ...(row.failure_at_ms != null && { failureAtMs: Number(row.failure_at_ms) }),
       ...(row.error ? { error: presentStoredFailure(row.error) } : {}), ...(reportSummary && { reportSummary }),
@@ -529,18 +536,8 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       })
       return repository.getAnalysis(taskId)
     },
-    listInsightEvidenceCards(taskId: string): InsightEvidenceCardRecord[] {
-      const rows = reader.prepare(`SELECT segment_index, start_message_id, end_message_id, start_time_ms, end_time_ms, data
-        FROM ai_insight_evidence_cards WHERE task_id=? ORDER BY segment_index ASC`).all(id(taskId)) as {
-        segment_index: bigint; start_message_id: bigint; end_message_id: bigint; start_time_ms: bigint | null; end_time_ms: bigint | null; data: string
-      }[]
-      return rows.map(row => ({
-        segmentIndex: Number(row.segment_index), startMessageId: String(row.start_message_id), endMessageId: String(row.end_message_id),
-        startTimeMs: optionalNumber(row.start_time_ms), endTimeMs: optionalNumber(row.end_time_ms), data: parse(row.data),
-      }))
-    },
     async saveInsightCheckpoint(taskId: string, checkpoint: string, completedMessageIds: readonly string[], elapsedMs?: number,
-      receipt?: Pick<UsageRecord, 'requestId' | 'usage'>, card?: InsightEvidenceCardRecord): Promise<AnalysisTask> {
+      receipt?: Pick<UsageRecord, 'requestId' | 'usage'>): Promise<AnalysisTask> {
       if (!text(checkpoint, 16 * 1024 * 1024) || !Array.isArray(completedMessageIds) || completedMessageIds.some(messageId => !localId(messageId)) ||
         (elapsedMs !== undefined && (!Number.isSafeInteger(elapsedMs) || elapsedMs < 0))) fail('INVALID_INSIGHT_CHECKPOINT', '请继续分析。')
       const coverage = new Set(completedMessageIds)
@@ -556,20 +553,6 @@ export function createAiRepository(store: Store, write: WriterQueue) {
         }
         const added = completedMessageIds.filter(messageId => !previous.has(messageId))
         if (added.length) checkedInsightSources(row, snapshot, added)
-        if (card && added.length) {
-          const count = db.prepare('SELECT count(*) FROM ai_insight_evidence_cards WHERE task_id=?').pluck().get(row.id)
-          const range = snapshot.sources.slice(previous.size, coverage.size)
-          if (card.segmentIndex !== Number(count) || range[0]?.messageId !== card.startMessageId ||
-              range.at(-1)?.messageId !== card.endMessageId || range.some(ref => previous.has(ref.messageId) || !coverage.has(ref.messageId))) {
-            fail('INVALID_INSIGHT_CHECKPOINT', '请继续分析。')
-          }
-          db.prepare(`INSERT INTO ai_insight_evidence_cards
-            (task_id,segment_index,start_message_id,end_message_id,start_time_ms,end_time_ms,data,created_at_ms)
-            VALUES (?,?,?,?,?,?,?,?)`).run(row.id, card.segmentIndex, id(card.startMessageId), id(card.endMessageId),
-            card.startTimeMs, card.endTimeMs, JSON.stringify(card.data), Date.now())
-        } else if (card && !isDeepStrictEqual(repository.listInsightEvidenceCards(taskId)[card.segmentIndex], card)) {
-          fail('INVALID_INSIGHT_CHECKPOINT', '请继续分析。')
-        }
         const elapsed = elapsedMs ?? row.elapsed_ms
         if (receipt) insertUsage({ ownerKind: 'analysis', ownerId: taskId, requestId: receipt.requestId, usage: receipt.usage })
         if (!receipt && !added.length && checkpoint === row.checkpoint && BigInt(elapsed) === row.elapsed_ms) return

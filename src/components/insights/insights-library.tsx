@@ -1,8 +1,9 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { ArrowLeft, ChevronDown, Download, FileText, LoaderCircle, Pencil } from 'lucide-react'
 import type { AiApi, AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
-import type { InsightCitation, InsightReport } from '../../shared/conversation-insights'
+import { requiresInsightRestart, type InsightCitation, type InsightReport } from '../../shared/conversation-insights'
 import type { ListArrangement } from '../../shared/desktop-api'
 import { actionError } from '../ui/managed-row'
 import { ExceptionNotice, ExceptionNoticeScope } from '../ui/exception-notices'
@@ -121,9 +122,12 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
 }) {
   const [replacing, setReplacing] = useState(false)
   const replaceTrigger = useRef<HTMLButtonElement>(null)
-  function cancelReplacement() { setReplacing(false); requestAnimationFrame(() => replaceTrigger.current?.focus()) }
+  function cancelReplacement() {
+    flushSync(() => setReplacing(false))
+    replaceTrigger.current?.focus()
+  }
   const [busy, setBusy] = useState<'正在暂停' | '正在继续' | '正在重试'>()
-  const [error, setError] = useState<{ detail: string; attempt: number; operation?: OperationFailure }>()
+  const [error, setError] = useState<{ detail: string; attempt: number; operation?: OperationFailure; restartRequired: boolean }>()
   const pending = useRef(false)
   const attempt = useRef(0)
   const status = insightTaskFailed(task) ? '生成失败'
@@ -134,7 +138,8 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
   const elapsed = useInsightRunDuration(task)
   const count = '已提交分析 ' + formatInsightNumber(task.analyzedMessages) + ' / ' + formatInsightNumber(task.totalMessages) + ' 条'
   const number = insightTaskNumber(task)
-  const start = active ? onStop : task.valid ? onContinue : undefined
+  const restartRequired = task.restartRequired || error?.restartRequired
+  const start = active ? onStop : task.valid && !restartRequired ? onContinue : undefined
   async function run(replacement?: ResumeAnalysisModel) {
     if (!start || pending.current) return
     pending.current = true
@@ -146,7 +151,11 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
       else await start(task.id)
       setReplacing(false)
     }
-    catch (cause) { setError({ detail: actionError(cause), attempt: currentAttempt, operation: operationFailure(cause) }) }
+    catch (cause) {
+      const restartRequired = requiresInsightRestart(cause)
+      if (restartRequired) setReplacing(false)
+      setError({ detail: actionError(cause), attempt: currentAttempt, operation: operationFailure(cause), restartRequired })
+    }
     finally { pending.current = false; setBusy(undefined) }
   }
   return <li className="insight-task-row" data-insight-task={task.id} onClick={event => {
@@ -159,18 +168,19 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
       </button>
       <div className="insight-task-row-status">
         {!failed && <InsightRing percentage={insightPercentage(task.analyzedMessages, task.totalMessages)} />}
-        <div><InsightStatus status={busy ?? status} />
-          {!failed && <span> · {count}</span>}
-          {failed && task.analyzedMessages > 0 && <span>，已保留进度</span>}
-          <small>{failed && count + ' · '}已运行 {insightElapsed(elapsed)} · {insightSpeed(task.analyzedMessages, elapsed)}</small>
+        <div><InsightStatus status={busy ?? (restartRequired ? '需重新生成' : status)} />
+          {restartRequired ? <small>{count}</small> : !failed && <span> · {count}</span>}
+          {failed && !restartRequired && task.analyzedMessages > 0 && <span>，已保留进度</span>}
+          <small>{failed && !restartRequired && count + ' · '}已运行 {insightElapsed(elapsed)} · {insightSpeed(task.analyzedMessages, elapsed)}</small>
         </div>
       </div>
       {!replacing && <div className="insight-task-row-actions">
         {start && <button className={active ? 'analysis-secondary insight-pause-button' : 'analysis-primary'} type="button" disabled={!!busy}
           onClick={() => void run()}>{active ? '暂停' : failed ? '重试' : '继续洞察'}</button>}
-        {!active && task.valid && onContinue && <button ref={replaceTrigger} type="button" className="analysis-secondary" disabled={!!busy}
+        {!active && start && <button ref={replaceTrigger} type="button" className="analysis-secondary" disabled={!!busy}
           onClick={() => setReplacing(true)}>更换模型并继续</button>}
-        {failed && <button type="button" className="analysis-secondary" onClick={onOpen}>返回</button>}
+        {restartRequired ? <button type="button" className="analysis-primary" autoFocus={error?.restartRequired} onClick={onOpen}>返回会话</button>
+          : failed && <button type="button" className="analysis-secondary" onClick={onOpen}>返回</button>}
       </div>}
     </div>
     <div className="insight-task-row-details">

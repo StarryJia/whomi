@@ -6,7 +6,6 @@ import { expect, onTestFinished, test, vi } from 'vitest'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
 import { createSettingsRepository } from '../../electron/data/settings/repository'
-import { parseInsightEvidenceCard } from '../../electron/main/insight-evidence-card'
 import { readInstalledAnalysisModel } from '../../scripts/real-insight-profile.mjs'
 import { presetAccountId } from '../../src/shared/settings-contract'
 import { buildFormatGroups, dryRunSummary, FormatRequestGuard, replayTruncations, scoreFormatRun } from '../quality/markdown-insight-format'
@@ -68,37 +67,19 @@ test.each([undefined, null, ''])('未选择分析模型（%s）时使用唯一�
 test('四组材料使用授权范围的原始编号，纯对方样本剥离指向本人消息的回复', () => {
   const [short, long, peer, truncation] = buildFormatGroups()
   expect([short.id, long.id, peer.id, truncation.id]).toEqual([
-    'short-later-counterexample', 'long-shared-workload-cards', 'counterpart-only', 'truncation-guard',
+    'short-later-counterexample', 'long-shared-workload-direct', 'counterpart-only', 'truncation-guard',
   ])
   expect(short.messages.map(m => m.id)).toEqual(['1', '2', '3', '4', '5', '6', '7'])
   expect(short.messages.some(m => m.id === '99')).toBe(false)
   expect(long.messages.map(m => m.id)).toEqual(Array.from({ length: 120 }, (_, i) => String(i + 1)))
   expect(long.messages.some(m => m.id === '999')).toBe(false)
-  expect(Object.keys(long).sort()).toEqual(['evidenceCards', 'id', 'messages', 'segments', 'snapshot'])
+  expect(Object.keys(long).sort()).toEqual(['id', 'messages', 'snapshot'])
   expect(peer.messages.map(m => [m.id, m.isSelf, m.replyToMessageId])).toEqual([
     ['2', false, null], ['3', false, null], ['10', false, null],
   ])
   expect(truncation.messages).toEqual(short.messages)
   for (const group of [short, long, peer, truncation]) {
     expect(group.snapshot.sources).toEqual(group.messages.map(m => ({ messageId: m.id, revision: m.revision })))
-  }
-})
-
-test('三张固定证据卡按 1–40、41–80、81–120 实际编号与逐字原文分段校验', () => {
-  const group = buildFormatGroups()[1]
-  expect(group.evidenceCards).toHaveLength(3)
-  expect(group.segments).toHaveLength(3)
-  const earlier = new Set<string>()
-  for (const [index, card] of group.evidenceCards!.entries()) {
-    const start = index * 40
-    const segment = group.messages.slice(start, start + 40)
-    const bounds = { startMessageId: String(start + 1), endMessageId: String(start + 40),
-      startTimeMs: segment[0].sentAtMs, endTimeMs: segment.at(-1)!.sentAtMs }
-    expect(group.segments![index]).toMatchObject({ index, startIndex: start, endIndex: start + 39, messageCount: 40, ...bounds })
-    expect(card).toMatchObject({ segmentIndex: index, ...bounds })
-    expect(parseInsightEvidenceCard(JSON.stringify(card.data), index, segment, earlier)).toEqual(card.data)
-    expect(card.data.events[0].excerpts).toHaveLength(2)
-    for (const message of segment) earlier.add(message.id)
   }
 })
 
@@ -159,7 +140,7 @@ test('同一规则跨字段再次失败时写入两轮诊断并立即停止该�
 })
 
 const rejected = { onlineRejected: true, offlineFalseAccepts: 0, overviewContributions: 0 }
-const normalIds = ['short-later-counterexample', 'long-shared-workload-cards', 'counterpart-only']
+const normalIds = ['short-later-counterexample', 'long-shared-workload-direct', 'counterpart-only']
 const passes = normalIds.map(id => ({ id, corrections: 0, passed: true, exported: true, failures: [] }))
 const missing = (draft: number, rule = 'metadataHeader', fieldPath = 'metadata') => ({ rule, draft, fieldPath, expected: '---', observed: '缺少起始行' })
 
@@ -195,10 +176,11 @@ test('命令行离线构造四组，不读取已配置模型或发出模型请�
   expect(JSON.parse(stdout)).toMatchObject(dryRunSummary())
 }, 35_000)
 
-test.each(['counterpart-only', 'truncation-guard', 'short-later-counterexample'])('隔离资料库验证运行器的 %s 入库、总览与文件结果', async id => {
+test.each([...normalIds, 'truncation-guard'])('隔离资料库验证运行器的 %s 入库、总览与文件结果', async id => {
   const group = buildFormatGroups().find(group => group.id === id)!
   const truncated = id === 'truncation-guard'
   const earlyDraft = id === 'short-later-counterexample'
+  const long = id === 'long-shared-workload-direct'
   const scratch = mkdtempSync(join(tmpdir(), 'whomi-format-store-'))
   onTestFinished(() => rmSync(scratch, { recursive: true, force: true }))
   const output = join(scratch, 'results')
@@ -213,6 +195,15 @@ test.each(['counterpart-only', 'truncation-guard', 'short-later-counterexample']
   const audit = vi.fn()
   const guard = new FormatRequestGuard({ audit })
   let requestCount = 0
+  const overview = '约活动室时，你会把报名人数核对一遍。'
+  const heading = '统筹习惯：先核对报名人数'
+  const relationship = long ? 'ta [提醒你说明新入口](cite:2)。' : 'ta 曾[希望先说完](cite:2)。'
+  const draft = long ? modelInsightMarkdown({ dimensions: { JP: 'J / mild' },
+    observations: { JP: '你会[核对报名表上的人数](cite:1)。' },
+    personal: '你愿意[帮新朋友确认入口](cite:3)。', relationship })
+    .replace('## 关于你', '## 关于你\n\n' + overview)
+    .replace('#### JP · 统筹习惯', '#### ' + heading)
+    : modelInsightMarkdown({ personal: earlyDraft ? '你会[先询问对方](cite:3)。' : '现有材料仅包含对方发言。', relationship })
   const runtime = vi.fn<Parameters<typeof verifyFormatGroup>[4]['run']>(async (input, { insight }) => {
     expect(input.model.maxTokens).toBe(truncated ? 64 : 3072)
     expect(input.model.maxInputTokens).toBe(32_000)
@@ -220,23 +211,29 @@ test.each(['counterpart-only', 'truncation-guard', 'short-later-counterexample']
     const requestId = 'r' + ++requestCount
     await insight!.record({ type: 'requestStart', kind: 'inference', requestId })
     const skipRead = truncated || (earlyDraft && requestId === 'r1')
-    const spans = skipRead ? [] : (await insight!.read({}, 4_000, requestId)).spans
+    const spans = skipRead ? [] : (await insight!.read({}, 32_000, requestId)).spans
+    if (long) expect(spans.map(span => span.messageId)).toEqual(group.messages.map(message => message.id))
     const usage = { inputTokens: 600, outputTokens: truncated ? 64 : 200 }
     await insight!.record({ type: 'request', kind: 'inference', requestId, checkpoint: 'leaf', success: true,
       spans, usage, stopReason: truncated ? 'length' : 'stop' })
-    return { checkpoint: 'leaf', usage, ...(truncated ? { stopReason: 'length' as const, text: '---' } : {
-      text: modelInsightMarkdown({ personal: earlyDraft ? '你会[先询问对方](cite:3)。' : '现有材料仅包含对方发言。', relationship: 'ta 曾[希望先说完](cite:2)。' }),
-    }) }
+    return { checkpoint: 'leaf', usage, ...(truncated ? { stopReason: 'length' as const, text: '---' } : { text: draft }) }
   })
   const result = await verifyFormatGroup(group, { modelId, scratch, output, maxRequests: 30, anomalyLimit: 8 },
     guard, () => 'synthetic-credential', { run: runtime })
   expect(result).toMatchObject({ passed: true, requests: earlyDraft ? 2 : 1, corrections: earlyDraft ? 1 : 0, exported: !truncated, onlineRejected: truncated,
-    overviewContributions: 0, storedReports: truncated ? 0 : 1, failureCode: truncated ? 'MODEL_OUTPUT_LIMIT' : undefined })
+    overviewContributions: long ? 1 : 0, storedReports: truncated ? 0 : 1, failureCode: truncated ? 'MODEL_OUTPUT_LIMIT' : undefined })
   expect(runtime).toHaveBeenCalledTimes(earlyDraft ? 2 : 1)
   if (earlyDraft) expect(result.failures).toMatchObject([{ draft: 1, rule: 'incompleteCoverage' }])
   expect(audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'requestStart', groupId: id, totalRequests: 1 }))
   const diagnostics = readFileSync(join(output, id, 'diagnostics.jsonl'), 'utf8')
   expect(diagnostics).not.toContain('synthetic-credential')
   expect(diagnostics).toContain('"outputTokens":' + (truncated ? 64 : 200))
-  if (!truncated) expect(readFileSync(join(output, id, 'report.md'), 'utf8')).toContain('ta 曾希望先说完。')
+  if (!truncated) {
+    const exported = readFileSync(join(output, id, 'report.md'), 'utf8')
+    expect(exported).toContain(long ? 'ta 提醒你说明新入口。' : 'ta 曾希望先说完。')
+    if (long) {
+      expect(exported).toContain(overview)
+      expect(exported).toContain('#### ' + heading)
+    }
+  }
 })

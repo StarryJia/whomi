@@ -13,6 +13,10 @@ export const INSIGHT_REPORT_FORMAT = 'conversation-insights-markdown-v1'
 export const INSIGHT_PROMPT_VERSION = 'conversation-insights-markdown-v1'
 export const insightScopeTooLargeMessage = '单次洞察最多支持 50,000 条消息，请缩小日期范围后分段分析。'
 
+export function requiresInsightRestart(error: unknown) {
+  return !!error && typeof error === 'object' && 'code' in error && error.code === 'INVALID_INSIGHT_CHECKPOINT'
+}
+
 export type InsightScope =
   | { kind: 'all' }
   | { kind: 'dates'; startDate: string; endDate: string; timezone: string }

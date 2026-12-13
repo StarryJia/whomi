@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { AgentRunInput, AgentRunResult, InsightRuntimeCallbacks } from './protocol'
-import { createInsightTool, observeInsightSession } from './insight-session'
+import { createInsightTool, initialInsightPrompt, insightInstructionTokens, observeInsightSession, sessionCheckpoint } from './insight-session'
 import { insightRequestError } from './insight-request-failure'
 import type { AiUsage } from '../../src/shared/ai-contract'
 import { modelContextLimit } from '../../src/shared/model-limits'
@@ -24,15 +24,6 @@ function failure(code: string, action: string) {
 }
 function abortError() { return new DOMException('回答已停止。', 'AbortError') }
 
-function segmentSessionId(taskKey: string, modelSessionKey = '') {
-  // 用 UUIDv8 承载自定义摘要，让无历史的分段请求复用服务端缓存。
-  const hash = createHash('sha256').update(`${taskKey}\0${modelSessionKey}\0segment`).digest()
-  hash[6] = (hash[6] & 0x0f) | 0x80
-  hash[8] = (hash[8] & 0x3f) | 0x80
-  const hex = hash.toString('hex', 0, 16)
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
-}
-
 export class PiRuntime {
   constructor(readonly directory: string) {}
   async run(input: AgentRunInput, options: { signal: AbortSignal; onText: (text: string) => void; insight?: InsightRuntimeCallbacks; log?: LogSink }): Promise<AgentRunResult> {
@@ -43,7 +34,7 @@ export class PiRuntime {
     const baseUrl = modelProtocolBaseUrl(input.model.baseUrl, configuredApi)
     const api = input.insightSession ? insightModelProtocol(input.model) : configuredApi
     const useInsightResponses = !!input.insightSession && api === 'openai-responses' && baseUrl === 'https://api.openai.com/v1'
-    const { createAgentSession, createExtensionRuntime, ModelRuntime, SettingsManager, SessionManager } = await import('@earendil-works/pi-coding-agent')
+    const { createAgentSession, createExtensionRuntime, DEFAULT_COMPACTION_SETTINGS, ModelRuntime, SettingsManager, SessionManager } = await import('@earendil-works/pi-coding-agent')
     const { isContextOverflow, isRetryableAssistantError } = await import('@earendil-works/pi-ai')
     options.signal.throwIfAborted()
     const agentDir = join(this.directory, 'ai-runtime')
@@ -52,13 +43,13 @@ export class PiRuntime {
     const sessionDir = join(agentDir, 'sessions', key)
     mkdirSync(cwd, { recursive: true })
     const autonomous = input.insightSession
-    const extracting = autonomous?.mode === 'segment'
-    if (!extracting) mkdirSync(sessionDir, { recursive: true })
+    mkdirSync(sessionDir, { recursive: true })
     let manager: ReturnType<typeof SessionManager.create>
-    if (extracting) manager = SessionManager.inMemory(cwd, { id: segmentSessionId(input.key, autonomous.modelSessionKey) })
-    else if (input.checkpoint) {
+    let transcriptDigest: string | undefined
+    if (input.checkpoint) {
       try {
-        const checkpoint = parsePrivateJson(input.checkpoint) as { sessionFile: unknown; leafId: unknown }
+        const checkpoint = parsePrivateJson(input.checkpoint) as { sessionFile: unknown; leafId: unknown; transcriptDigest?: unknown }
+        if (autonomous && typeof checkpoint.transcriptDigest === 'string') transcriptDigest = checkpoint.transcriptDigest
         if (typeof checkpoint.sessionFile !== 'string' || typeof checkpoint.leafId !== 'string' ||
           !existsSync(checkpoint.sessionFile) || dirname(realpathSync(checkpoint.sessionFile)) !== realpathSync(sessionDir) ||
           !checkpoint.sessionFile.endsWith('.jsonl')) throw new Error('invalid checkpoint')
@@ -108,10 +99,17 @@ export class PiRuntime {
         else manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: item.text }], api, provider, model: model.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'stop', timestamp: Date.now() })
       }
     }
-    const compaction = autonomous && !autonomous.mode ? {
-      enabled: true,
-      reserveTokens: limits.contextWindow - limits.maxInputTokens + Math.ceil(limits.maxInputTokens / 5),
-      keepRecentTokens: Math.floor(limits.maxInputTokens / 4),
+    const instructionTokens = autonomous ? insightInstructionTokens(input.systemPrompt, autonomous.fixedPromptLength ?? 0) : 0
+    // 小窗口扣除指令后，最多预留剩余空间的一半给输出，避免压缩后仍无法读取首条原文。
+    const outputReserve = Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, outputLimit, Math.floor((limits.contextWindow - instructionTokens) / 2))
+    const reserveTokens = Math.max(limits.contextWindow - limits.maxInputTokens, outputReserve)
+    const inputBudget = limits.contextWindow - reserveTokens
+    const compaction = autonomous ? {
+      enabled: true, reserveTokens,
+      // 原生保留量超过整个输入窗口时，为摘要与后续原文留出空间。
+      keepRecentTokens: DEFAULT_COMPACTION_SETTINGS.keepRecentTokens >= inputBudget
+        ? Math.min(outputLimit, Math.max(0, inputBudget - outputLimit))
+        : DEFAULT_COMPACTION_SETTINGS.keepRecentTokens,
     } : { enabled: false }
     const settingsManager = SettingsManager.inMemory({ compaction, retry: { enabled: false, provider: { maxRetries: 0 } }, cacheWarming: 'off' })
     const extensions = { extensions: [], errors: [], runtime: createExtensionRuntime() }
@@ -128,10 +126,20 @@ export class PiRuntime {
       extendResources: () => {},
       reload: async () => {},
     }
-    const reader = autonomous && options.insight && !extracting ? createInsightTool(options.insight, limits.maxInputTokens, () => {
-      // When usage is unreported, our conservative page estimate can run out before Pi's threshold.
-      settingsManager.applyOverrides({ compaction: { ...compaction, reserveTokens: limits.contextWindow } })
-    }, autonomous.mode === 'synthesis' ? 'synthesis' : 'reading', diagnostics) : undefined
+    const reader = autonomous && options.insight ? createInsightTool(options.insight, inputBudget, diagnostics, () => {
+      // 无用量时 Pi 可能低估中文原文。仅本次压缩保留最后一轮工具调用，以便按原游标重试。
+      settingsManager.applyOverrides({ compaction: { reserveTokens: limits.contextWindow, keepRecentTokens: 0 } })
+    }) : undefined
+    const retryTranscript = !!(transcriptDigest && autonomous?.initialScope)
+    if (retryTranscript) {
+      // 上次全文尚未确认送达。沿用同一会话，按当前模型容量重建首条，避免重放两份原文。
+      manager.resetLeaf()
+      transcriptDigest = undefined
+    }
+    const initial = (!input.checkpoint || retryTranscript) && autonomous?.initialScope && options.insight
+      ? await initialInsightPrompt(autonomous.initialScope, instructionTokens, inputBudget, options.insight)
+      : undefined
+    const transcript = initial?.receipt ?? (transcriptDigest ? { digest: transcriptDigest, spans: [] } : undefined)
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, resourceLoader: loader, settingsManager, sessionManager: manager,
       tools: reader ? ['read_messages'] : [], customTools: reader ? [reader.tool] : [], thinkingLevel: thinkingLevel ?? 'off' })
     if (useInsightResponses || capabilities?.supportsReasoningInclude === false) {
@@ -152,7 +160,7 @@ export class PiRuntime {
     }
     const observed = autonomous && options.insight
       ? observeInsightSession(session, manager, options.insight, autonomous.processing, input.systemPrompt, options.signal, reader,
-        { maxTokens: outputLimit, maxInputTokens: limits.maxInputTokens }, api, autonomous.fixedPromptLength, autonomous.mode !== undefined, diagnostics)
+        { maxTokens: outputLimit, maxInputTokens: limits.maxInputTokens }, api, autonomous.fixedPromptLength, diagnostics, transcript)
       : undefined
     let text = ''
     let firstTokenMs: number | undefined
@@ -221,7 +229,7 @@ export class PiRuntime {
     options.signal.addEventListener('abort', abort, { once: true })
     try {
       if (options.signal.aborted) throw abortError()
-      await session.prompt(input.prompt, { expandPromptTemplates: false })
+      await session.prompt(initial?.prompt ?? input.prompt, { expandPromptTemplates: false })
       await observed?.flush()
       if (options.signal.aborted) throw options.signal.reason?.name === 'TimeoutError' ? modelTimeout() : abortError()
       if (stopReason === 'aborted') throw failure('UPSTREAM_ABORTED', '模型服务中断了回答，请重试。')
@@ -239,11 +247,10 @@ export class PiRuntime {
         throw new BoundaryError('MODEL_REQUEST_FAILED')
       }
       const usage = usageSnapshot()
-      if (extracting) return { text: observed!.lastText(), usage, checkpoint: '', ...(stopReason === 'length' && { stopReason: 'length' as const, ...diagnostics.lastFailure }) }
-      const sessionFile = manager.getSessionFile()
-      const leafId = manager.getLeafId()
-      if (!sessionFile || !leafId) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
-      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}), text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint: JSON.stringify({ sessionFile, leafId }) }
+      const checkpoint = sessionCheckpoint(manager, transcript?.digest)
+      if (!checkpoint) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
+      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}),
+        text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint }
     } catch (error) {
       const timedOut = !options.signal.aborted && input.purpose === 'insight' && error instanceof Error && isProviderTimeout(error)
       const mapped = timedOut ? modelTimeout() : error instanceof Error ? error : new BoundaryError('MODEL_REQUEST_FAILED')

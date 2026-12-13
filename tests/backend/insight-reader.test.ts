@@ -55,7 +55,7 @@ test('第二位群成员出现后整页标记变短时，仍取实际容量内�
   const sources = samples.map(({ id, revision }) => ({ messageId: id, revision }))
   const tool = createInsightReader({ ...snapshot, sources }, async ids => samples.filter(m => ids.includes(m.id)))
   const tokens = (count: number) => estimateTranscriptTokens(formatInsightReadPage({
-    status: 'ok', transcript: formatInsightTranscript(samples.slice(0, count), 'UTC'), nextCursor: `32.${count}.0.45`,
+    status: 'ok', transcript: formatInsightTranscript(samples.slice(0, count), 'UTC'), nextCursor: `32:${count}:0:45`,
   }))
   const budget = tokens(41)
   expect(tokens(40)).toBeGreaterThan(budget)
@@ -102,11 +102,21 @@ test('预算只能放入一个表情时完整返回一对代理码元，再少�
   const original = { ...messages[0], text: '📅'.repeat(120) }
   const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => m.id === original.id ? original : m))
   const transcript = formatInsightTranscript([{ ...original, text: '📅', fragment: { start: 0, end: 2, length: original.text.length } }], 'UTC')
-  const page = { status: 'ok' as const, transcript, nextCursor: '32.0.2.8' }
+  const page = { status: 'ok' as const, transcript, nextCursor: '32:0:2:8' }
   const budget = estimateTranscriptTokens(formatInsightReadPage(page))
   expect(await tool({}, budget)).toEqual({ page, spans: [{ messageId: original.id, start: 0, end: 2, length: original.text.length }] })
   expect(await tool({}, budget - 1)).toMatchObject({ page: { status: 'insufficient_capacity' }, spans: [] })
   expect(await tool({ cursor: '32.0.1.8' }, 1000)).toMatchObject({ page: { status: 'invalid_request' }, spans: [] })
+})
+
+test('旧断点的点分游标可接续，拒绝混用分隔符和跨任务的游标', async () => {
+  const tool = createInsightReader(snapshot, read)
+  const resumed = await tool({ cursor: '32:3:0:8' }, 1000)
+  expect(resumed.spans[0].messageId).toBe('13')
+  expect(await tool({ cursor: '32.3.0.8' }, 1000)).toEqual(resumed)
+  for (const cursor of ['32.3:0:8', '31:3:0:8']) {
+    expect(await tool({ cursor }, 1000)).toMatchObject({ page: { status: 'invalid_request' }, spans: [] })
+  }
 })
 
 test('远距离回复可定位前文，范围外回复不提供编号，回查不改变通读位置', async () => {
@@ -126,49 +136,6 @@ test('远距离回复可定位前文，范围外回复不提供编号，回查�
   expect(next.page.status).toBe('ok')
   expect([...firstIds, ...next.spans.map(span => span.messageId)]).toEqual(messages.map(message => message.id))
   expect((await tool({ messageId: '9' }, 1000)).page.status).toBe('out_of_scope')
-})
-
-test('综合回查只接受带消息编号的局部范围，拒绝顺读游标及超过 20 条的上下文', async () => {
-  const reads: string[][] = []
-  const tool = createInsightReader(snapshot, async ids => { reads.push([...ids]); return read(ids) },
-    { lookupOnly: true, maxContextMessages: 20 })
-  for (const request of [{}, { cursor: '32.0.0.8' }, { messageId: '12', cursor: '32.0.0.8' },
-    { messageId: '  ' }, { messageId: '12', before: 21 }, { messageId: '12', after: 21 }]) {
-    expect(await tool(request, 1000)).toMatchObject({ page: { status: 'invalid_request', message: expect.stringContaining('messageId') }, spans: [] })
-  }
-  expect(reads).toEqual([])
-  const local = await tool({ messageId: '12', before: 1, after: 0 }, 1000)
-  expect(local.page).toMatchObject({ status: 'ok', nextCursor: null })
-  expect(local.spans.map(span => span.messageId)).toEqual(['11', '12'])
-  expect((await tool({ messageId: '12', before: 20, after: 20 }, 1000)).spans).toHaveLength(messages.length)
-  expect((await tool({ messageId: '9' }, 1000)).page.status).toBe('out_of_scope')
-})
-
-test('综合回查的前文占满容量时仍能取到目标，返回截断的消息也不发续读游标', async () => {
-  const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => ({ ...m, text: '引文'.repeat(1000) })),
-    { lookupOnly: true, maxContextMessages: 20 })
-  const result = await tool({ messageId: '12', before: 2, after: 2 }, 100)
-  expect(result.page).toMatchObject({ status: 'ok', nextCursor: null })
-  expect(result.spans).toEqual([{ messageId: '12', start: 0, end: expect.any(Number), length: 2000 }])
-  expect(result.spans[0].end).toBeLessThan(2000)
-  expect(estimateTranscriptTokens(formatInsightReadPage(result.page))).toBeLessThanOrEqual(100)
-})
-
-test('综合回查按同一消息编号和片段结束位置续读到末句', async () => {
-  const ending = '我最终取消了聚会'
-  const target = { ...messages[0], text: '中'.repeat(6000) + ending }
-  const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => m.id === target.id ? target : m),
-    { lookupOnly: true, maxContextMessages: 20 })
-  const first = await tool({ messageId: target.id }, 4000)
-  const firstPage = formatInsightReadPage(first.page)
-  expect(firstPage).not.toContain(ending)
-  const marker = firstPage.match(/片段 0-(\d+)\/6008/)
-  expect(marker).not.toBeNull()
-  const offset = Number(marker![1])
-  const last = await tool({ messageId: target.id, offset }, 4000)
-  expect(last.spans).toEqual([{ messageId: target.id, start: offset, end: 6008, length: 6008 }])
-  expect(formatInsightReadPage(last.page)).toContain(ending)
-  expect(estimateTranscriptTokens(formatInsightReadPage(last.page))).toBeLessThanOrEqual(4000)
 })
 
 test('超长脱敏原话可完整拼接，重启后只有所有分片成功提交才累计一条', async () => {

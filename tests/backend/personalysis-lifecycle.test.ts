@@ -70,7 +70,7 @@ test('维度引用未知场景时提示核对编号与本人发言，修正后�
   expect(requests).toHaveLength(2)
   expect(requests[1].checkpoint).toBe('draft')
   expect(requests[1].systemPrompt).toBe(requests[0].systemPrompt)
-  for (const rule of ['完整 Markdown 报告', '[场景短语](cite:101,102)', 'isSelf 为 true 的本人发言']) expect(requests[1].prompt).toContain(rule)
+  for (const rule of ['完整 Markdown 报告', '[场景短语](cite:101,102)', '标为「我」的本人发言']) expect(requests[1].prompt).toContain(rule)
   expect(ai.getReport(task.id).dimensions.EI).toMatchObject({ direction: null, sources: [{ messageId: '1' }] })
   expect(await ai.readInsightCitation({ taskId: task.id, citationId: 'c1' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
 })
@@ -226,7 +226,7 @@ test('八千窗口裁剪历史但保留完整系统指令；固定内容过大�
   expect(requests).toHaveLength(1)
 })
 
-test('八千窗口压缩长报告时仍保留完整场景句子与方向强度', async () => {
+test.each(['JP · 统筹习惯', '统筹习惯：先核对报名人数'])('八千窗口压缩长报告时保留完整场景句子与方向强度：%s', async heading => {
   const { ai, service, thread, requests, runtime } = await setup()
   const personal = '你提议在周末见面。'
   const relationship = '对方确认了时间。'
@@ -235,7 +235,7 @@ test('八千窗口压缩长报告时仍保留完整场景句子与方向强度',
     const result = await base(input, callbacks)
     return callbacks.insight ? { ...result, text: modelInsightMarkdown({
       dimensions: { JP: 'J / mild' }, observations: { JP: '[你提前确定见面安排](cite:1)。' + personal.repeat(1600) },
-      personal: '[你提议在周末见面](cite:1)。', relationship: '[对方确认了时间](cite:1)。' }) } : result
+      personal: '[你提议在周末见面](cite:1)。', relationship: '[对方确认了时间](cite:1)。' }).replace('JP · 统筹习惯', heading) } : result
   }
   const prep = await ai.prepareAnalysis({ conversationId: '1', modelId: 'm' })
   await service.confirmAnalysis({ token: prep.token, requestId: 'report' })
@@ -244,7 +244,7 @@ test('八千窗口压缩长报告时仍保留完整场景句子与方向强度',
   await service.idle()
   expect(ai.getThread(thread.id).turns[0].state).toBe('completed')
   const prompt = requests.at(-1)!.systemPrompt
-  for (const text of [personal, relationship, '温和倾向']) expect(prompt).toContain(text)
+  for (const text of [personal, relationship, '统筹习惯 · J · 温和倾向']) expect(prompt).toContain(text)
   expect(prompt).not.toContain(personal.repeat(2))
   expect(prompt).not.toContain('whomi-cite:')
 })

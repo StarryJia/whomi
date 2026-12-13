@@ -1,20 +1,19 @@
 import { expect, test } from 'vitest'
-import { existsSync } from 'node:fs'
 import { createServer } from 'node:http'
 import { modelInsightMarkdown } from './insight-report-fixture'
-import type { InsightEvidenceCard } from '../../electron/data/ai/insight-evidence-card'
 import { readFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
 import { createAiRepository } from '../../electron/data/ai/repository'
 import { openStore } from '../../electron/data/db/open'
 import { createAiService } from '../../electron/main/ai-service'
-import { completeModel, meetingChat, readTurns, parseReadResult, early, correction, imaginedQuote } from '../desktop/fixtures/pi-insight-model.mjs'
+import { completeModel, meetingChat, readTurns, early, correction, imaginedQuote } from '../desktop/fixtures/pi-insight-model.mjs'
 import { temporaryStore } from './helpers'
 
-async function meetingModel(count: number, directory: string) {
-  const confirmed = new Set<string>(), cards: InsightEvidenceCard[] = [], errors: string[] = []
-  let first = '', late = '', detail = '', imagined = '', reread = false, overloads = 0
+async function meetingModel(count: number, directory: string, firstDraft: boolean) {
+  const confirmed = new Set<string>(), errors: string[] = []
+  const prompts: string[] = []
+  let first = '', late = '', detail = '', imagined = '', reread = false
   let checkedOutside = false
   const server = createServer(async (request, response) => {
     try {
@@ -23,18 +22,24 @@ async function meetingModel(count: number, directory: string) {
       for (const hidden of ['sample.reservation@example.invalid', '仅在范围之外：灰色纸票',
         'synthetic.note@example.invalid', directory]) expect(body).not.toContain(hidden)
       const input = JSON.parse(body)
-      const user = input.messages.findLast((message: { role: string }) => message.role === 'user').content
-      const prompt = typeof user === 'string' ? user : user.map((part: { text?: string }) => part.text ?? '').join('')
-      const segment = /^阶段证据卡\npriorEvidenceCards \(JSONL\):\n([\s\S]*?)---\nsegmentIndex: (\d+)\ntranscript:\n([\s\S]*)$/.exec(prompt)
+      expect(input.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(['read_messages'])
       const turn = readTurns(input).at(-1)
-      const rows: { id: string; text: string; replyToMessageId: string | null }[] = segment
-        ? parseReadResult('nextCursor: null\n' + segment[3]).messages : turn?.result.messages ?? []
-      if (segment && count > 8 && !overloads) {
-        overloads++
-        response.writeHead(503, { 'Content-Type': 'application/json' })
-        response.end(JSON.stringify({ error: { code: 'server_overloaded', message: 'The server is overloaded. Please try again later.' } }))
-        return
+      const prompt = JSON.stringify(input.messages.filter((message: { role: string }) => message.role === 'user'))
+      prompts.push(prompt)
+      if (firstDraft) {
+        expect(prompt).toContain(early)
+        expect(prompt).toContain('场地邮箱是 [邮箱]')
+        expect(prompt).toContain('>2: ' + correction)
+        expect(prompt.indexOf(correction)).toBeGreaterThan(2000)
+        expect(prompt).not.toContain('resumeCursor')
+        expect(JSON.stringify(input.messages[0])).not.toContain(early)
+        return completeModel(response, { text: modelInsightMarkdown({
+          personal: '[你这次张罗得有点累](cite:2)。',
+          relationship: '[ta 解释了上次是谁联系场地](cite:118)。',
+        }) })
       }
+      if (!turn) return completeModel(response, { read: {} })
+      const rows: { id: string; text: string; replyToMessageId: string | null }[] = turn.result.messages
       for (const row of rows) {
         expect(row.replyToMessageId).not.toBe(String(count + 1))
         if (row.text.includes(early)) first = row.id
@@ -42,23 +47,6 @@ async function meetingModel(count: number, directory: string) {
         if (row.text.includes('场地邮箱是 [邮箱]')) detail = row.id
         if (row.text.includes(imaginedQuote)) imagined = row.id
         confirmed.add(row.id)
-      }
-      if (segment) {
-        expect(input.tools ?? []).toHaveLength(0)
-        expect(Number(segment[2])).toBe(cards.length)
-        expect(segment[1].trim().split('\n').filter(Boolean).map(line => JSON.parse(line)))
-          .toEqual(cards.map((card, index) => ({ segmentIndex: index, ...card })))
-        const card = { period: rows[0].id + ' 至 ' + rows.at(-1)!.id, events: rows.filter(row => [first, late, detail, imagined].includes(row.id))
-          .map(row => ({ summary: row.text, options: '', selfChoice: '', counterpartResponse: '', messageIds: [row.id] })),
-          selfSignals: [], revisions: [], riskSignals: [], openThreads: [] }
-        cards.push(card)
-        return completeModel(response, { text: JSON.stringify(card) })
-      }
-      expect(input.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(['read_messages'])
-      if (!turn && !cards.length) return completeModel(response, { read: {} })
-      if (!turn) {
-        const bundle = JSON.parse(prompt.split('\n').find((line: string) => line.startsWith('[{'))!)
-        expect(bundle.map((record: { data: InsightEvidenceCard }) => record.data)).toEqual(cards)
       }
       if (turn?.result.nextCursor) return completeModel(response, { read: { cursor: turn.result.nextCursor } })
       if (!checkedOutside) {
@@ -87,20 +75,21 @@ async function meetingModel(count: number, directory: string) {
     }
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  return { baseUrl: 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1', confirmed, cards, errors,
-    get reread() { return reread }, get overloads() { return overloads },
+  return { baseUrl: 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1', confirmed, errors, prompts,
+    get reread() { return reread },
     async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) } }
 }
 
-test.each([8, 4600])('从服务入口发送 %i 条合成原文，按时段提取并用真实 Pi 阅读工具回查', async count => {
+test.each([8, 120, 4600])('从洞察服务送阅 %i 条合成原文，支持首轮成稿及按编号回查', async count => {
   const temp = temporaryStore(), directory = dirname(temp.path)
   const store = openStore(temp.path)
   const ai = createAiRepository(store, async operation => operation())
-  const provider = await meetingModel(count, directory)
+  const firstDraft = count === 120
+  const provider = await meetingModel(count, directory, firstDraft)
   const errors: unknown[] = []
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args),
     secrets: { encrypt: String, decrypt: String }, runtime: new PiRuntime(directory), dataDirectory: directory,
-    writeInsightTrace: count === 8, log: entry => { if (entry.event === 'insight.failed' || entry.event === 'persist.failed') errors.push(entry.err) } })
+    log: entry => { if (entry.event === 'insight.failed' || entry.event === 'persist.failed') errors.push(entry.err) } })
   try {
     const db = store.writer
     db.exec(`INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'聚会','direct',0);
@@ -123,7 +112,7 @@ test.each([8, 4600])('从服务入口发送 %i 条合成原文，按时段提取
       db.prepare(`INSERT INTO message_replies(message_id,conversation_id,target_message_id,original_id,id_namespace,state)
         VALUES(1,1,?,?,'聚会','resolved')`).run(count + 1, String(count + 1))
     })()
-    await ai.saveModel({ id: 'm', label: '测试模型', model: 'fixture', baseUrl: provider.baseUrl, enabled: true, contextWindow: null, maxTokens: null })
+    await ai.saveModel({ id: 'm', label: '测试模型', model: 'fixture', baseUrl: provider.baseUrl, enabled: true, contextWindow: 256_000, maxTokens: 8_192 })
     const { token } = await service.prepareAnalysis({ modelId: 'm', conversationId: '1',
       scope: { kind: 'dates', timezone: 'Asia/Shanghai', startDate: '2026-10-07', endDate: '2026-10-07' } })
     const { id } = await service.confirmAnalysis({ token, requestId: 'meeting' })
@@ -131,21 +120,16 @@ test.each([8, 4600])('从服务入口发送 %i 条合成原文，按时段提取
     expect(provider.errors).toEqual([])
     expect(errors).toEqual([])
     expect(ai.getAnalysis(id)).toMatchObject({ state: 'completed', analyzedMessages: count })
-    expect(provider.confirmed.size).toBe(count)
-    expect(provider.reread).toBe(true)
-    const cards = ai.listInsightEvidenceCards(id)
-    const path = join(directory, 'ai-runtime', 'insight-traces', 'task-' + id + '.json')
-    if (count === 8) {
-      expect(cards).toHaveLength(0)
-      expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({
-        pipeline: 'pi-insight-v1', totalMessages: 8, timeCoverage: { correctionTriggered: false, final: { totalCitations: 4 } },
-      })
+    if (firstDraft) {
+      expect(provider.prompts).toHaveLength(1)
+      expect(ai.getReport(id).citations[1].sources[0].messageId).toBe('118')
     } else {
-      expect(cards.length).toBeGreaterThan(1)
-      expect(cards.map(card => card.data)).toEqual(provider.cards)
-      expect(provider.overloads).toBe(1)
-      expect(existsSync(path)).toBe(false)
+      expect(provider.confirmed.size).toBe(count)
+      expect(provider.reread).toBe(true)
     }
+    expect(store.reader.prepare('SELECT COUNT(*) FROM ai_insight_evidence_cards WHERE task_id=?').pluck().get(id)).toBe(0n)
+    const path = join(directory, 'ai-runtime', 'insight-traces', 'task-' + id + '.json')
+    expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ pipeline: 'pi-insight-v1', totalMessages: count })
   } finally {
     await service.close()
     await provider.close()

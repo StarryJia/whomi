@@ -85,7 +85,7 @@ export class RunDiagnostics {
   private readonly reportedTools = new Set<string>()
   lastFailure?: FailureEvidence
 
-  constructor(private readonly input: Pick<AgentRunInput, 'apiKey' | 'opId' | 'taskId' | 'reqNo' | 'insightSession'> = {},
+  constructor(private readonly input: Pick<AgentRunInput, 'apiKey' | 'opId' | 'taskId' | 'reqNo'> = {},
     private readonly sink?: LogSink) {
     this.addSecret(input.apiKey)
     this.requestNo = (input.reqNo ?? 1) - 1
@@ -130,7 +130,7 @@ export class RunDiagnostics {
   }
   piToolResult(id: string, name: string, result: unknown, isError: boolean, executed?: boolean) {
     if (!isError || this.reportedTools.has(id)) return
-    const disallowed = name !== 'read_messages' || this.input.insightSession?.mode === 'segment'
+    const disallowed = name !== 'read_messages'
     const content = fields(result).content
     const first = Array.isArray(content) ? fields(content[0]) : {}
     const text = !disallowed && typeof first.text === 'string' ? sanitizeToolValidationError(first.text, this.secrets) : undefined

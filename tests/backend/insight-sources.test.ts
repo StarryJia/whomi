@@ -281,7 +281,7 @@ test('报告拒绝未完整覆盖、跨会话或版本不符的来源', async ()
   }
 })
 
-test('断点和覆盖在重开后可读取，新分段与回执一起保存并随任务及会话删除', async () => {
+test('直读断点与回执在重开后保留，第 19 版历史证据卡随任务及会话删除', async () => {
   const { repository, temp, store } = await setup()
   const preparation = await repository.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const oldTask = await repository.confirmAnalysis({ token: preparation.token, requestId: 'v17' })
@@ -295,21 +295,15 @@ test('断点和覆盖在重开后可读取，新分段与回执一起保存并�
   expect(upgrade).not.toHaveBeenCalled()
   const ai = createAiRepository(upgraded, async operation => operation())
   expect(ai.analysisContext(oldTask.id)).toMatchObject({ checkpoint: 'pi-checkpoint', task: { analyzedMessages: 1, elapsedMs: 300 } })
-  expect(ai.listInsightEvidenceCards(oldTask.id)).toEqual([])
-
-  const card = { segmentIndex: 0, startMessageId: '1', endMessageId: '1', startTimeMs: start, endTimeMs: start,
-    data: { period: '10 月初', events: [], selfSignals: [], revisions: [], riskSignals: [], openThreads: [] } }
-  const nextCard = { ...card, segmentIndex: 1, startMessageId: '4', endMessageId: '4', startTimeMs: end, endTimeMs: end }
-  const receipt = { requestId: 'segment-0', usage: { inputTokens: 15, outputTokens: 3 } }
+  const receipt = { requestId: 'read-1', usage: { inputTokens: 15, outputTokens: 3 } }
   const prep = await ai.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const task = await ai.confirmAnalysis({ token: prep.token, requestId: 'after-upgrade' })
-  await expect(ai.saveInsightCheckpoint(task.id, 'bad', ['1'], 100, { ...receipt, usage: { inputTokens: -1 } }, card))
+  await expect(ai.saveInsightCheckpoint(task.id, 'bad', ['1'], 100, { ...receipt, usage: { inputTokens: -1 } }))
     .rejects.toHaveProperty('code', 'INVALID_USAGE')
-  expect(ai.listInsightEvidenceCards(task.id)).toEqual([])
   expect(ai.analysisContext(task.id)).toMatchObject({ checkpoint: null, task: { analyzedMessages: 0, usage: {} } })
-  await ai.saveInsightCheckpoint(task.id, 'first', ['1'], 100, receipt, card)
-  await ai.saveInsightCheckpoint(task.id, 'first', ['1'], 100, receipt, card)
-  await ai.saveInsightCheckpoint(task.id, 'second', ['1', '4'], 200, undefined, nextCard)
+  await ai.saveInsightCheckpoint(task.id, 'first', ['1'], 100, receipt)
+  await ai.saveInsightCheckpoint(task.id, 'first', ['1'], 100, receipt)
+  await ai.saveInsightCheckpoint(task.id, 'second', ['1', '4'], 200)
   await ai.saveAnalysis(task.id, { state: 'stopped' })
   upgraded.close()
 
@@ -317,18 +311,22 @@ test('断点和覆盖在重开后可读取，新分段与回执一起保存并�
   cleanup.push(() => reopened.close())
   const restored = createAiRepository(reopened, async operation => operation())
   expect(reopened.reader.pragma('user_version', { simple: true })).toBe(19n)
-  expect(restored.listInsightEvidenceCards(task.id)).toEqual([card, nextCard])
   expect(restored.analysisContext(task.id)).toMatchObject({ checkpoint: 'second', task: { analyzedMessages: 2, usage: receipt.usage } })
 
   const otherPrep = await restored.prepareAnalysis({ conversationId: '1', modelId: 'example', scope: october })
   const other = await restored.confirmAnalysis({ token: otherPrep.token, requestId: 'purge-conversation' })
-  await restored.saveInsightCheckpoint(other.id, 'first', ['1'], 100, receipt, card)
+  await restored.saveInsightCheckpoint(other.id, 'first', ['1'], 100, receipt)
+  const seedCard = reopened.writer.prepare(`INSERT INTO ai_insight_evidence_cards
+    (task_id,segment_index,start_message_id,end_message_id,start_time_ms,end_time_ms,data,created_at_ms)
+    VALUES(?,0,1,1,0,0,'{}',0)`)
+  seedCard.run(task.id)
+  seedCard.run(other.id)
+  const cardTasks = () => reopened.reader.prepare('SELECT task_id FROM ai_insight_evidence_cards ORDER BY task_id').pluck().all().map(String)
   reopened.writer.pragma('foreign_keys=OFF')
   await restored.deleteAnalysis(task.id)
-  expect(restored.listInsightEvidenceCards(task.id)).toEqual([])
-  expect(restored.listInsightEvidenceCards(other.id)).toEqual([card])
+  expect(cardTasks()).toEqual([other.id])
   purgeConversation(reopened, '1')
-  expect(restored.listInsightEvidenceCards(other.id)).toEqual([])
+  expect(cardTasks()).toEqual([])
 })
 
 async function completeOctoberReport(repository: Awaited<ReturnType<typeof setup>>['repository'], requestId: string) {
