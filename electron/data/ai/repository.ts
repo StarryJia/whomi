@@ -249,6 +249,10 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     }
     const current = identity(String(row.conversation_id))
     const valid = row.self_fingerprint === current.fingerprint
+    // 只检查未完成的旧任务，列表不传递包含聊天原文的断点。
+    const restartRequired = valid && ['stopped', 'interrupted', 'failed'].includes(row.state) &&
+      reader.prepare(`SELECT CASE WHEN json_valid(checkpoint) THEN json_extract(checkpoint, '$.version') END
+        FROM ai_analysis_tasks WHERE id=?`).pluck().get(row.id) === 'segmented-insight-v1'
     const counterpartName = row.state === 'completed' && valid && current.kind === 'direct' && current.selfName !== null
       ? readCounterpartName(row.conversation_id) : undefined
     const insight = reader.prepare('SELECT scope,timezone,source_start_time_ms AS start,source_end_time_ms AS end FROM ai_insight_snapshots WHERE task_id=?').get(row.id) as { scope: string; timezone: string; start: bigint | null; end: bigint | null } | undefined
@@ -271,6 +275,7 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       sourceStartTimeMs: optionalNumber(insight?.start ?? null), sourceEndTimeMs: optionalNumber(insight?.end ?? null),
       pinned: !!row.pinned, state: row.state, analyzedMessages: Number(coverage.n), totalMessages: Number(row.total_messages),
       skippedMessages: Number(row.skipped_messages), usage: aggregate('analysis', String(row.id)), valid, eventSequence: Number(row.event_sequence),
+      ...(restartRequired && { restartRequired }),
       ...(isOperationId(row.failure_operation_id) && { failureOperationId: row.failure_operation_id }),
       ...(row.failure_at_ms != null && { failureAtMs: Number(row.failure_at_ms) }),
       ...(row.error ? { error: presentStoredFailure(row.error) } : {}), ...(reportSummary && { reportSummary }),

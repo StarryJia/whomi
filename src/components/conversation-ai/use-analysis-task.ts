@@ -1,6 +1,7 @@
 import { presentDiagnosticFailure as failure } from '../../shared/failure-presentation'
 import { useEffect, useRef, useState } from 'react'
 import type { AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
+import { requiresInsightRestart } from '../../shared/conversation-insights'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
 import type { AnalysisProgress, AnalysisResult, ConversationAiAdapter } from './types'
 
@@ -44,11 +45,10 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
   const operation = useRef<AbortController | undefined>(undefined)
   const generation = useRef(0)
   const task = progress?.task
-  const resumable = !!(task?.valid && adapter?.continueAnalysis && !blocked &&
+  const canContinue = !!(task?.valid && !task.restartRequired && adapter?.continueAnalysis &&
     (phase === 'stopped' || phase === 'failed' || phase === 'interrupted'))
-
-  const replaceable = !!(task?.valid && adapter?.continueAnalysis && (!blocked || modelUnavailable) &&
-    (phase === 'stopped' || phase === 'failed' || phase === 'interrupted'))
+  const resumable = canContinue && !blocked
+  const replaceable = canContinue && (!blocked || modelUnavailable)
 
   function receive(snapshot: AnalysisTask) {
     setResuming(undefined)
@@ -112,7 +112,9 @@ export function useAnalysisTask(adapter: ConversationAiAdapter | undefined, conv
         setProgress(undefined)
       } else {
         reject(cause, accepted ? 'generation' : 'action')
-        if (cannotResume(cause)) {
+        if (requiresInsightRestart(cause)) {
+          setProgress(value => value?.task ? { ...value, task: { ...value.task, restartRequired: true } } : value)
+        } else if (cannotResume(cause)) {
           setBlocked(true)
           setModelUnavailable(!!cause && typeof cause === 'object' && 'code' in cause && ['MODEL_CHANGED', 'INVALID_MODEL'].includes(String(cause.code)))
         }

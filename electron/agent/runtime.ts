@@ -102,9 +102,9 @@ export class PiRuntime {
     const compaction = autonomous ? {
       enabled: true, reserveTokens,
       // 原生保留量超过整个输入窗口时，为摘要与后续原文留出空间。
-      ...(DEFAULT_COMPACTION_SETTINGS.keepRecentTokens >= inputBudget && {
-        keepRecentTokens: Math.min(outputLimit, Math.max(0, inputBudget - outputLimit)),
-      }),
+      keepRecentTokens: DEFAULT_COMPACTION_SETTINGS.keepRecentTokens >= inputBudget
+        ? Math.min(outputLimit, Math.max(0, inputBudget - outputLimit))
+        : DEFAULT_COMPACTION_SETTINGS.keepRecentTokens,
     } : { enabled: false }
     const settingsManager = SettingsManager.inMemory({ compaction, retry: { enabled: false, provider: { maxRetries: 0 } }, cacheWarming: 'off' })
     const extensions = { extensions: [], errors: [], runtime: createExtensionRuntime() }
@@ -121,7 +121,10 @@ export class PiRuntime {
       extendResources: () => {},
       reload: async () => {},
     }
-    const reader = autonomous && options.insight ? createInsightTool(options.insight, limits.maxInputTokens, diagnostics) : undefined
+    const reader = autonomous && options.insight ? createInsightTool(options.insight, limits.maxInputTokens, diagnostics, () => {
+      // 无用量时 Pi 可能低估中文原文。仅本次压缩保留最后一轮工具调用，以便按原游标重试。
+      settingsManager.applyOverrides({ compaction: { reserveTokens: limits.contextWindow, keepRecentTokens: 0 } })
+    }) : undefined
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, resourceLoader: loader, settingsManager, sessionManager: manager,
       tools: reader ? ['read_messages'] : [], customTools: reader ? [reader.tool] : [], thinkingLevel: thinkingLevel ?? 'off' })
     if (useInsightResponses || capabilities?.supportsReasoningInclude === false) {
@@ -171,6 +174,7 @@ export class PiRuntime {
       reported = protocolUsage(api, data, reported)
     }
     const unsubscribe = session.subscribe(event => {
+      if (reader && event.type === 'compaction_end') settingsManager.applyOverrides({ compaction })
       if (event.type === 'agent_end' && observed?.isFullyReviewed()) {
         const last = event.messages.at(-1)
         // Pi 在 agent_end 后检查阈值。成稿后无需给下一轮腾空间，窗口溢出仍交给 Pi 恢复。

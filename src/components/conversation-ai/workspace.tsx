@@ -795,6 +795,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     stopped: pauseSupported ? '已暂停' : '已停止', failed: '生成失败' } as const
   const statusTitle = analysis.stopping ? '正在暂停' : analysis.resuming === 'continue' ? '正在继续'
     : analysis.resuming === 'retry' ? '正在重试'
+    : activeTask?.restartRequired ? '需重新生成'
     : analysisState === 'running' && activeTask?.state === 'queued' ? '排队中' : titles[analysisState]
   const closeAnalysis = () => {
     setReplacingAnalysisModel(false)
@@ -832,6 +833,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
     if (!analysisAnchor.current) return
     if (approveAnalysisEntry?.(analysisAnchor.current) === false) { closeAnalysis(); return }
     if (creationFailure) setAnalysisScope(creationFailure.scope ?? { kind: 'all' })
+    else if (activeTask?.restartRequired && activeTask.scope) setAnalysisScope(activeTask.scope)
     else if (!retryBeforeCreation) setAnalysisScope({ kind: 'all' })
     confirmAnalysis()
   }
@@ -912,7 +914,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
             ? <button type="button" disabled={analysis.stopping || waitingForStart} className="analysis-secondary" onClick={() => { void analysis.stop() }}>
                 {pauseSupported ? <Pause aria-hidden="true" /> : <Square aria-hidden="true" />}{pauseSupported ? '暂停生成' : '停止生成'}</button> : null}
             {analysisState !== 'running' && analysisState !== 'idle' &&
-              <button type="button" className="analysis-secondary" disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
+              <button type="button" className={activeTask?.restartRequired ? 'analysis-primary' : 'analysis-secondary'} disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
             {analysis.replaceable && <button ref={replaceAnalysisTrigger} type="button" className="analysis-secondary" disabled={analysis.stopping || !!analysis.resuming}
               onClick={() => setReplacingAnalysisModel(true)}>更换模型并继续</button>}
             {analysis.resumable && <button className="analysis-primary" type="button" disabled={analysis.stopping || !!analysis.resuming} onClick={() => { void analysis.run() }}>

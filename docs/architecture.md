@@ -37,11 +37,13 @@ React 页面负责交互，Electron 主进程管理窗口、授权和任务协�
 
 第 19 版是全新数据库基线。新资料库直接创建第 19 版表，已有第 19 版可打开。打开版本更旧或更新的资料库都会抛出 `UnsupportedDatabaseVersion`，并记录 `DB_VERSION_UNSUPPORTED`。例如第 18 版和第 20 版均拒绝打开。旧报告与旧任务断点不迁入当前基线。[数据库版本检查](../electron/data/db/migrate.ts)
 
-任务冻结本人、消息范围、模型配置和适用指令。每个新洞察任务使用独立、可恢复的 Pi 原文阅读会话（`pi-insight-v1`）。`read_messages` 按本次请求可用的输入容量尽量装入原文，可用 `nextCursor` 续读或按消息编号回查。例如选中 120 条消息，容量足够时一页可以读完，超过窗口时由 Pi 原生压缩会话上下文。直读断点可接续。第 19 版资料库中暂停的旧分段任务（`segmented-insight-v1`）在继续时提示重新生成，已完成的报告仍可阅读和导出。[原文分页](../electron/main/insight-reader.ts) · [读取工具](../electron/agent/insight-session.ts) · [Pi 会话](../electron/agent/runtime.ts)
+任务冻结本人、消息范围、模型配置和适用指令。每个新洞察任务使用独立、可恢复的 Pi 原文阅读会话（`pi-insight-v1`）。`read_messages` 按本次请求可用的输入容量尽量装入原文，可用 `nextCursor` 续读或按消息编号回查。例如选中 120 条消息，容量足够时一页可以读完，超过窗口时由 Pi 原生压缩会话上下文。直读断点可接续。第 19 版资料库中未完成的旧分段任务（`segmented-insight-v1`）显示「需重新生成」并保留已读进度。选择「再次洞察」会带回原日期范围，确认后另建任务。已完成的报告仍可阅读和导出。[原文分页](../electron/main/insight-reader.ts) · [读取工具](../electron/agent/insight-session.ts) · [Pi 会话](../electron/agent/runtime.ts)
+
+当一次读取独占可用容量仍放不下原文时，Whomi 请求 Pi 提前压缩，随后恢复原来的触发阈值和近期内容保留量。模型服务未报告用量时，这能避免中文分页反复卡在同一位置。Pi 1.4.0 生成摘要时对每次工具结果只取前 2,000 个字符，首次送阅仍按实际容量分页。例如一页中段的澄清可能未进入摘要，后续可按消息编号回查。阅读覆盖只证明原文已提交分析，不保证摘要记住了每条消息。[Pi 摘要规则](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/docs/compaction.md#L291) · [长页回查测试](../tests/backend/pi-insight-responses-resume.test.ts)
 
 只有成功请求覆盖的完整消息计入「已提交分析」，重复读取不重复计数；排队与暂停不计运行耗时。范围覆盖、报告结构及引用校验通过并保存后才完成。示例：已读 8/8 条但成稿失败时保留失败与继续入口，不伪造完成报告。[进度与任务](../electron/main/ai-service.ts) · [洞察契约](../src/shared/conversation-insights.ts)
 
-报告与提示词格式标识为 `conversation-insights-markdown-v1`。模型在两行 `---` 之间填写迈尔斯–布里格斯性格类型指标（MBTI）的四个键：社交倾向（EI）、感知方式（SN）、处事风格（TF）、统筹习惯（JP）。例如 `EI: E / mild` 表示温和倾向，材料不足时填 `null / insufficient`。「关于你」可用一段人物总览开篇，随后是「MBTI 人格倾向」（也接受「人格倾向」）、「个人观察」和「你们的相处」。顶部四维汇总与个人总览使用元数据。正文可用自拟标题，如「社交倾向：会主动约人，也需要独处」。旧报告的裸标题「EI · 社交倾向」仍按方向和强度显示。阅读、可见文本提取和导出使用相同的标题规则。维度有方向或有引用时至少引用一条本人发言，个人观察和相处中的实质判断须关联范围内的原文。报告可以聚焦改变理解的关键对话，阅读覆盖按实际提交的消息核验。[共享解析与导出格式](../src/shared/insight-markdown.ts) · [成稿校验](../electron/main/pi-insight-generation.ts)
+报告与提示词格式标识为 `conversation-insights-markdown-v1`。模型在两行 `---` 之间填写迈尔斯–布里格斯性格类型指标（MBTI）的四个键：社交倾向（EI）、感知方式（SN）、处事风格（TF）、统筹习惯（JP）。例如 `EI: E / mild` 表示温和倾向，材料不足时填 `null / insufficient`。「关于你」可用一段人物总览开篇，随后是「MBTI 人格倾向」（也接受「人格倾向」）、「个人观察」和「你们的相处」。顶部四维汇总与个人总览使用元数据。正文可用自拟标题，如「社交倾向：会主动约人，也需要独处」。旧报告的裸标题「EI · 社交倾向」仍按方向和强度显示。新稿中代号与中文维度名必须一致。旧稿误写「JP · 社交倾向」时，阅读、可见文本提取和导出使用统筹习惯的结构化判断。对话画像单独保留维度、方向和强度，完整画像还保留脱敏后的自拟标题。维度有方向或有引用时至少引用一条本人发言，个人观察和相处中的实质判断须关联范围内的原文。报告可以聚焦改变理解的关键对话，阅读覆盖按实际提交的消息核验。[共享解析与导出格式](../src/shared/insight-markdown.ts) · [成稿校验](../electron/main/pi-insight-generation.ts)
 
 任务列表、任务详情和事件快照只携带报告摘要 `reportSummary`。打开阅读页时通过 `getReport(taskId)` 按需加载完整报告。组件按语法树生成只读静态内容，丢弃原始超文本标记语言（HTML）节点，外链图片只显示说明文字，普通外部链接只显示标签。例如打开含外链图片的报告，阅读页不会请求该图片。点击场景短语时核对报告、会话和来源修订，再标出关联消息。合成示例中，`[核对安排](cite:1,3)` 打开的弹窗同时标出消息 1 和 3，消息 2 只作上下文。[报告读取](../electron/data/ai/repository.ts) · [静态渲染](../src/components/insights/insight-markdown-view.tsx) · [原文核验](../electron/data/ai/insight-sources.ts)
 

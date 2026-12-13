@@ -1,6 +1,6 @@
 import { dimensionKeys, type InsightReport } from '../../../src/shared/conversation-insights'
 import { localId } from '../../../src/shared/local-id'
-import { extractInsightVisibleDocument } from '../../../src/shared/insight-markdown'
+import { extractInsightVisibleDocument, formatInsightDimensionHeading } from '../../../src/shared/insight-markdown'
 import { defaultProcessing, type ProcessingSettings } from '../../../src/shared/settings-contract'
 import { bearerTokenPattern, cleanCard, createMessageProcessor, mergeRedactionRanges, passwordValues } from '../../main/message-processing'
 import type { Store } from '../db/open'
@@ -9,7 +9,7 @@ import { readVersionedInsightSources, type StoredInsightSourceRef } from './insi
 export type DialogueInsightProfile = {
   riskNotice?: string
   introduction: string[]
-  dimensions: { label: string; paragraphs: string[] }[]
+  dimensions: { label: string; heading?: string; paragraphs: string[] }[]
   personal: string[]
   relationship: string[]
 }
@@ -114,7 +114,13 @@ export function prepareTurnProfile(db: Store['reader'], conversationId: bigint, 
     introduction: paragraphs(document.introduction ?? []),
     dimensions: dimensionKeys.map(axis => {
       const dimension = document.dimensions[axis]
-      return { label: protect({ text: dimension.heading, segments: dimension.headingSegments }), paragraphs: paragraphs(dimension.paragraphs) }
+      const { direction, confidence } = report.dimensions[axis]
+      const label = formatInsightDimensionHeading(axis, direction, confidence)
+      return {
+        label,
+        ...(dimension.heading !== label && { heading: protect({ text: dimension.heading, segments: dimension.headingSegments }) }),
+        paragraphs: paragraphs(dimension.paragraphs),
+      }
     }),
     personal: paragraphs(document.aboutYouPersonal),
     relationship: paragraphs(document.relationship),

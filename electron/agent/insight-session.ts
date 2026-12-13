@@ -28,7 +28,8 @@ const parameters = Type.Object({
 const digest = (value: string) => createHash('sha256').update(value).digest('hex')
 type Receipt = { spans: InsightReadSpan[]; digest: string }
 
-export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit: number, diagnostics?: RunDiagnostics) {
+export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit: number, diagnostics?: RunDiagnostics,
+  requestCompaction?: () => void) {
   let contextTokens = 0
   let outstandingTokens = 0
   let remainingReads = new Map<string, number>()
@@ -50,8 +51,9 @@ export function createInsightTool(callbacks: InsightRuntimeCallbacks, inputLimit
       diagnostics?.readerResult(id, allocation, page.status)
       signal?.throwIfAborted()
       let result = page
-      if (page.status === 'insufficient_capacity' && allocation < available) {
-        result = { ...page, message: '保留顺读游标，下一轮按原参数单独重试此处。' }
+      if (page.status === 'insufficient_capacity') {
+        if (allocation < available) result = { ...page, message: '保留顺读游标，下一轮按原参数单独重试此处。' }
+        else requestCompaction?.()
       }
       const text = formatInsightReadPage(result)
       outstandingTokens += estimateTranscriptTokens(text)

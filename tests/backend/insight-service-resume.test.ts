@@ -40,13 +40,19 @@ test('恢复旧分段断点会提示重新生成，并保留原有进度', async
   const saved = JSON.stringify({ version: 'segmented-insight-v1', taskId: f.taskId, requests: 1 })
   await f.db().saveInsightCheckpoint(f.taskId, saved, ['1'])
   await f.db().saveAnalysis(f.taskId, { state: 'stopped' })
+  f.reopen()
+  const progress = { state: 'stopped', analyzedMessages: 1, restartRequired: true }
+  expect(f.db().getAnalysis(f.taskId)).toMatchObject(progress)
+  expect(f.db().listAnalyses('1')).toMatchObject([progress])
   const run = vi.fn()
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(f.db(), method), f.db(), args),
     secrets: { encrypt: String, decrypt: String }, runtime: { run } })
   try {
-    await expect(service.continueAnalysis(f.taskId)).rejects.toMatchObject({
-      code: 'INVALID_INSIGHT_CHECKPOINT', action: '当前洞察任务格式已更新，请重新生成。',
-    })
+    for (const replacement of [undefined, { modelId: 'first', version: 1 }]) {
+      await expect(service.continueAnalysis(f.taskId, replacement)).rejects.toMatchObject({
+        code: 'INVALID_INSIGHT_CHECKPOINT', action: '请在原会话中选择「再次洞察」。',
+      })
+    }
     expect(run).not.toHaveBeenCalled()
     expect(f.db().analysisContext(f.taskId)).toMatchObject({ task: { state: 'stopped', analyzedMessages: 1 }, checkpoint: saved })
   } finally { await service.close() }

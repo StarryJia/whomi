@@ -526,6 +526,43 @@ it('列表原位改名保存期间阻止取消和打开另一份报告，回执�
 })
 
 
+it.each([true, false])('旧断点保留进度，任务列表和浮窗引导重新确认原日期范围，已预判：%s', async known => {
+  const user = userEvent.setup()
+  const paused: AnalysisTask = { ...completed, state: 'stopped', analyzedMessages: 6, reportSummary: undefined, restartRequired: known }
+  const onTask = vi.fn()
+  const resume = vi.fn().mockRejectedValue({ code: 'INVALID_INSIGHT_CHECKPOINT', action: '请在原会话中选择「再次洞察」。' })
+  const models = [{ id: 'm', version: 1, label: '原模型' }]
+  const library = render(<InsightsLibrary tasks={[paused]} models={models} conversations={[]} loading={false} error="" retry={() => {}}
+    onSelect={() => {}} onReturn={() => {}} onTask={onTask} onConversations={() => {}} onRenameBusy={() => {}} onContinue={resume} />)
+  if (!known) {
+    await user.click(screen.getByRole('button', { name: '更换模型并继续' }))
+    await user.click(screen.getByRole('button', { name: '确认并继续' }))
+  }
+  expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
+  expect(screen.getByText('需重新生成')).toBeVisible()
+  expect(screen.getByText(/6 \/ 12 条/)).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '返回会话' }))
+  expect(onTask).toHaveBeenCalledWith('1', paused.id)
+  library.unmount()
+
+  const adapter: ConversationAiAdapter = { ...baseAdapter, models, continueAnalysis: resume, watchAnalysis: async (_id, publish) => publish(paused) }
+  render(<ConversationWorkspace conversationId="1" title="小林" references={[]} onClearReferences={() => {}} onJumpReference={() => {}}
+    adapter={adapter} openAnalysisOnEntry initialAnalysisTaskId={paused.id}>{({ analysisControl }) => analysisControl}</ConversationWorkspace>)
+  if (!known) await user.click(await screen.findByRole('button', { name: '继续洞察' }))
+  expect(await screen.findByText('已提交分析 6 / 12 条')).toBeVisible()
+  expect(screen.getByText('需重新生成')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
+  await user.click(screen.getByRole('button', { name: '再次洞察' }))
+  expect(screen.getByLabelText('开始日期')).toHaveValue('2026-10-01')
+  expect(screen.getByLabelText('结束日期')).toHaveValue('2026-10-31')
+  await user.click(screen.getByRole('button', { name: '取消' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察' }))
+  expect(screen.getByText('已提交分析 6 / 12 条')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
+  expect(resume).toHaveBeenCalledTimes(known ? 0 : 2)
+  expect(adapter.analyze).not.toHaveBeenCalled()
+})
+
 it('失败洞察换服务商保留任务编号，取消不提交，切换失败后可继续选择', async () => {
   const user = userEvent.setup()
   const paused: AnalysisTask = { ...completed, id: '38', reportSummary: undefined, state: 'failed', analyzedMessages: 6 }

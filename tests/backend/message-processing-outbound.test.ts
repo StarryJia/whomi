@@ -188,7 +188,9 @@ describe('processed messages in actual model requests', () => {
     const taskSnapshot = { expectedTotal: task.totalMessages, sources: JSON.parse(sources) as StoredInsightSourceRef[] }
     const profile = prepareTurnProfile(store.reader, 1n, saved, taskSnapshot, settings.get().processing)
     expect(profile?.riskNotice).toBe('记录中提到了 [已遮盖]。')
-    expect(profile?.dimensions.at(-1)?.label).toBe('统筹习惯：先用 [已遮盖] 确认约定')
+    expect(profile?.dimensions.at(-1)).toMatchObject({
+      label: '统筹习惯 · J · 温和倾向', heading: '统筹习惯：先用 [已遮盖] 确认约定',
+    })
     expect(profile?.personal[0]).toBe('改期\n你使用 [已遮盖] 确认，电话是 [手机号]。')
     expect(profile?.personal[1]).toBe('另一次使用 [已遮盖]。')
     expect(profile?.relationship).toEqual(['对方提到 [邮箱]。'])
@@ -197,6 +199,8 @@ describe('processed messages in actual model requests', () => {
     for (let tier = 0; tier < 3; tier++) {
       const result = fitDialogueInstructions(snapshot, '', profile, undefined, budget)
       expect(result.text).toContain('你使用 [已遮盖]')
+      if (tier < 2) expect(result.text).toContain('统筹习惯 · J · 温和倾向')
+      if (tier === 0) expect(result.text).toContain('统筹习惯：先用 [已遮盖] 确认约定')
       expect(result.text.split('<prior_insight_observations>')[1]).not.toMatch(/synthetic|Token12345678|Scene|Value7|13800138000|northmail|Notice Only|whomi-cite:|revision/)
       budget = result.tokens - 1
     }

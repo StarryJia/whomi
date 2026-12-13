@@ -6,7 +6,7 @@ const errors = {
   out_of_scope: '请使用本次范围内的消息编号。',
   source_changed: '原文已变化，请重新选择范围开始洞察。',
   invalid_request: '请使用返回的续读位置，或指定消息编号与前后条数。',
-  insufficient_capacity: '当前可用上下文放不下这页原文，请压缩上下文后重试。',
+  insufficient_capacity: '请按原参数重试本次读取。',
 }
 function errorResult(status: keyof typeof errors): InsightReadResult {
   return { page: { status, message: errors[status] }, spans: [] }

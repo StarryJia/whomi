@@ -46,7 +46,7 @@ function readInsightCheckpoint(stored: string | null): PiInsightCheckpoint | nul
   if (stored === null) return null
   const checkpoint = parsePrivateJson(stored)
   if (!checkpoint || typeof checkpoint !== 'object' || !('version' in checkpoint) || checkpoint.version !== 'pi-insight-v1') {
-    throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '当前洞察任务格式已更新，请重新生成。')
+    throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '请在原会话中选择「再次洞察」。')
   }
   return checkpoint as PiInsightCheckpoint
 }

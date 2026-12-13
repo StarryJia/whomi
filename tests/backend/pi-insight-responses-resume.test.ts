@@ -5,6 +5,8 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
+import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
+import { generatePiInsight } from '../../electron/main/pi-insight-generation'
 import { addInsightCoverage, createInsightReader } from '../../electron/main/insight-reader'
 import { estimateTranscriptTokens, formatInsightReadPage, formatInsightTranscript } from '../../electron/main/insight-transcript'
 import { createMessageProcessor } from '../../electron/main/message-processing'
@@ -15,7 +17,7 @@ import { defaultProcessing } from '../../src/shared/settings-contract'
 import { assembleMethodologyPrompt, createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { defaultPrompts } from '../../src/shared/system-prompts'
 
-type InputItem = { type?: string; id?: string; call_id?: string; output?: unknown; encrypted_content?: string }
+type InputItem = { type?: string; id?: string; call_id?: string; arguments?: string; output?: unknown; encrypted_content?: string }
 type Request = { input?: InputItem[]; store?: boolean; previous_response_id?: string; messages?: unknown[]; max_output_tokens?: number }
 let server: ReturnType<typeof createServer>, directory: string, model: AiModel
 let answer: (path: string, body: Request, response: ServerResponse) => void
@@ -111,6 +113,58 @@ it('模型一直不返回用量时，长中文页仍为下一次回查和输出�
   expect(requests[1].max_output_tokens).toBe(8000)
   expect(budgets[1]).toBeGreaterThan(5000)
   expect(budgets[1]).toBeLessThan(7500)
+}, 30000)
+
+it.each([
+  { contextWindow: 256_000, maxInputTokens: 144_000 },
+  { contextWindow: 64_000, maxInputTokens: 55_808 },
+])('无用量的中文长会话在原生压缩后按原游标读完并回查（输入 $maxInputTokens）', async limits => {
+  const sources = Array.from({ length: 1800 }, (_, i) => ({ messageId: String(i + 1), revision: 'a'.repeat(64) }))
+  const clarification = '上次聚会是我临时替别人组织的。'
+  const runtime = new PiRuntime(directory)
+  const signal = AbortSignal.timeout(25000)
+  const received: string[] = []
+  const retries: string[] = []
+  let summaries = 0
+  let reread = false
+  answer = (_path, body, response) => {
+    if (JSON.stringify(body.input?.[0]).includes('context summarization assistant')) {
+      summaries++
+      return responses(response, [textItem('继续阅读聚会聊天。')], null)
+    }
+    const last = body.input?.findLast(item => item.type === 'function_call_output')
+    const page = last && parseReadResult(String(last.output))
+    let args = '{}'
+    if (page?.status === 'insufficient_capacity') {
+      args = body.input?.find(item => item.type === 'function_call' && item.call_id === last?.call_id)?.arguments ?? '{}'
+      retries.push(JSON.parse(args).cursor)
+    } else if (page && reread) {
+      const text = page.messages[0]?.text === clarification ? modelInsightMarkdown({
+        personal: '[临时代为组织聚会](cite:100)。', relationship: '[谈起上次分工](cite:100)。',
+      }) : '回查失败'
+      return responses(response, [textItem(text)], null)
+    } else if (page) {
+      received.push(...page.messages.map(message => message.id))
+      if (page.nextCursor) args = JSON.stringify({ cursor: page.nextCursor })
+      else { reread = true; args = '{"messageId":"100"}' }
+    }
+    responses(response, [{ type: 'function_call', id: 'fc_' + requests.length, call_id: 'call_' + requests.length,
+      name: 'read_messages', arguments: args }], null)
+  }
+  const report = await generatePiInsight({
+    snapshot: { taskId: '1', createdAtMs: 0, scope: { kind: 'all' }, timezone: 'UTC', sources,
+      sourceStartTimeMs: null, sourceEndTimeMs: null }, conversationId: '1', model: { ...model, ...limits, maxTokens: 8192 },
+    methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing,
+    checkpoint: null, signal, thinkingLevel: undefined, operation: aiOperation(undefined, 'insight', 'generate'),
+    read: async ids => ids.map(id => ({ id, revision: sources[Number(id) - 1].revision, senderName: '本人', isSelf: true,
+      text: id === '100' ? clarification : '海'.repeat(100), sentAtMs: null, replyToMessageId: null })),
+    save: async () => {}, run: (input, insight) => runtime.run(input, { signal, onText() {}, insight }),
+  })
+  expect(received).toEqual(sources.map(source => source.messageId))
+  expect(summaries).toBeGreaterThan(0)
+  expect(retries).toHaveLength(summaries)
+  expect(new Set(retries).size).toBe(summaries)
+  expect(report.citations[0].sources).toEqual([sources[99]])
 }, 30000)
 
 it('大窗口的独立输入预算尚有余量时，直接送阅原文成稿', async () => {

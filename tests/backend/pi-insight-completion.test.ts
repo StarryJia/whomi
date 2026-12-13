@@ -29,6 +29,7 @@ function finishedCheckpoint(): PiInsightCheckpoint {
 
 test.each([
   ['缺少元数据', draft.slice(4), 'metadataHeader'],
+  ['维度代号与名称冲突', draft.replace('JP · 统筹习惯', 'JP · 社交倾向：会主动邀请朋友'), 'dimensionHeadingMismatch'],
   ['来源越界', draft.replace('cite:11', 'cite:12'), 'sourceOutOfScope'],
   ['个人观察缺引', modelInsightMarkdown({ personal: '对方总会提前确认时间。', relationship: section }), 'sectionCitationRequired'],
   ['相处观察缺引', modelInsightMarkdown({ personal: section, relationship: '材料有限，但你们每次分歧都用散步化解。' }), 'sectionCitationRequired'],

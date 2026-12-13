@@ -2,8 +2,8 @@
 
 - 提出日期：2026-11-11。
 - 用户原意：让模型像第三方连续阅读聊天，结合后续证据修正理解，分析自己与双方关系；共同经历融入分析，不另写独立回忆散文。
-- 状态：待验收（分支 `feat/insight-direct-read`）。2026-12-12 洞察直读、标题解耦与提示词减法改造已完成离线门禁验证，待 Codex 执行后续回归与真实对话对照测试；既有安装版与写作体验仍待维护者终审。
-- 下一步：由 Codex 在分支 `feat/insight-direct-read` 执行对照与回归测试。下表保留换模型、写作效果与桌面遗留项；洞察过程导出仍须确认实施方案与开工授权。
+- 状态：待验收（分支 `feat/insight-direct-read`）。2026-12-12 洞察直读、标题解耦、提示词调整和第 68 号合并请求的评审修复已完成离线回归。真实对话对照、既有安装版与写作体验仍待验收。
+- 下一步：按下文选材与原文输入方案第 1 版，先对照写法，再单独验证输入方式对长对话的关键澄清、人物细节与最终引用的影响。换模型与桌面遗留项见下表。洞察过程导出仍须确认实施方案与开工授权。
 - 关联：[总跟踪 #10](https://github.com/StarryJia/whomi/issues/10)、[阅读运行 #35](https://github.com/StarryJia/whomi/issues/35)、[解释质量 #49](https://github.com/StarryJia/whomi/issues/49)、[过程导出 #55](https://github.com/StarryJia/whomi/issues/55)、[统一日志 #56](https://github.com/StarryJia/whomi/issues/56)、[Markdown 报告与导出 #60](https://github.com/StarryJia/whomi/issues/60)、[中文加粗与原文逐条跳转 #63](https://github.com/StarryJia/whomi/issues/63)。
 
 ## 已确认范围与当前实现
@@ -40,9 +40,34 @@
 
 2026-12-12 实施结果：8 条和 4,600 条合成消息都从正式服务入口走 Pi 直读，范围外编号回查被拒绝。另一份 60 条消息的测试报告只引用末尾两条关键对话，一次成稿。第 19 版旧分段断点恢复时保留已读进度并提示重新生成，已完成报告继续按原有元数据汇总。120 条原文的格式样本验证了开篇总览、自拟小节标题、导出文件及个人总览贡献。[直读服务回归](../../../tests/backend/direct-insight-runtime.test.ts) · [断点兼容](../../../tests/backend/insight-service-resume.test.ts) · [格式与导出](../../../tests/backend/markdown-insight-format.test.ts)
 
-后续对照与回归测试由 Codex 独立执行。
+### 2026-12-12 第 68 号合并请求评审修复
+
+以下验证使用合成材料和本地模拟模型服务。
+
+- **中文长对话。** 服务未返回用量时，1,800 条合成消息曾读到第 1,115 条后停滞。可用容量不足时触发 Pi 原生压缩并按原游标续读。两种输入上限下均读完，模拟模型按编号回查第 100 条澄清并引用。[分页、压缩与回查](../../../tests/backend/pi-insight-responses-resume.test.ts)
+- **对话画像。** 自拟标题「统筹习惯：先核对报名人数」不会覆盖「统筹习惯 · J · 温和倾向」。对话只保留维度标签时仍有判断，完整画像的标题按来源遮盖。[对话请求](../../../tests/backend/personalysis-lifecycle.test.ts) · [脱敏](../../../tests/backend/message-processing-outbound.test.ts)
+- **标题冲突。** 新稿将统筹习惯的代号 JP 写成「JP · 社交倾向」时要求模型修正。旧稿按保存的统筹习惯判断展示和导出，保留正文和原稿。[成稿校验](../../../tests/backend/pi-insight-completion.test.ts) · [阅读和导出](../../../src/shared/insight-markdown.test.ts)
+- **旧任务。** 旧分段任务标记「需重新生成」，保留进度。480 像素宽窗口下从列表返回会话，选择「再次洞察」带回原日期范围。取消不创建任务，确认后生成独立报告。[服务恢复](../../../tests/backend/insight-service-resume.test.ts) · [桌面验证](../../../tests/desktop/insight-ui.spec.mjs)
+
+本轮通过类型检查、桌面构建、四组合成材料格式检查、1,287 项后端和 1,026 项前端测试。桌面首次和调整状态文案后的复验各通过 3 项。完整日志与截图仅留本地。
+
+**Pi 版本评估。** [当前 1.4.0](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/src/core/compaction/utils.ts#L94-L149) 和 [1.10.0](https://github.com/earendil-works/pi/blob/v1.10.0/packages/coding-agent/src/core/compaction/utils.ts#L95-L150) 均只将每次工具结果的前 2,000 个字符交给原生摘要。合成标记在第 500 条，初次阅读可见，摘要和未回查的成稿请求中均不可见。按编号能回查不代表模型会主动回查。先保留现有依赖和原生摘要，后续对照模型是否引用澄清，记录额外请求和用量。
+
+新版对[中途取消](https://github.com/earendil-works/pi/blob/v1.10.0/packages/agent/CHANGELOG.md#L19-L23)和[模型服务兼容性](https://github.com/earendil-works/pi/blob/v1.10.0/packages/ai/CHANGELOG.md#L43-L55)有修复。若独立试升，需验证可选分页参数、省略用量、暂停接续、跨版旧会话和四种模型接口。本轮只核对发布记录及源码，未安装新版。后续对照与回归测试由 Codex 独立执行。
 
 首期不使用跨会话检索；[问一问](005-ask.md)和[心事屋](006-heart-room.md)独立规划。跨会话人物关联、资料索引及新的材料访问范围不因洞察已实现而自动获得授权。
+
+### 2026-12-13 选材与原文输入方案第 1 版（方向已确认，产品改动待实施）
+
+**先看写作。** 维护者确认以本人能否从报告中认出自己、感到被理解为首要主观标准。可以略去事件，写出的判断须有原文依据。优先展开能改变理解或让人认出当事人的细节，保留当时的措辞、回应顺序与情绪变化，不强求用后来的态度重写早先的感受。选材和人物呈现已记录在 [Personalysis 第 1 号工单](https://github.com/StarryJia/personalysis-skill/issues/1)。Whomi 继续精简写作要求，保留授权、格式和引用核验。
+
+固定模型和输入方式，用同一份可完整读入的合成聊天生成两稿，隐去版本后对照。例如，工单中的甲说不想听解决方案，乙说「那我把参谋的帽子摘了」，甲接着说「那我要从今天早上开始讲」。读者应能看出这句玩笑怎样回应了甲的请求，并能逐句核对原话。
+
+**再看阅读。** 当前由 `read_messages` 分页返回原文。拟由 Whomi 按已选范围和隐私设置准备带说话人及消息编号的聊天，容量允许时将正文随首条用户消息交给 Pi，标明仅作历史材料。保留按编号回查。首条请求本身须能放入模型窗口，后续累积内容超窗时优先沿用 Pi 原生压缩。暂不增加阶段草稿、证据卡、跨阶段修订、额外智能体或自定义压缩。
+
+**离线核对。** 在 Pi 1.4.0 中，用 10,000 个字符的合成材料把「参谋的帽子」所在回复放在第 6,000 个字符处。三种初始输入均包含这句回复。调用 [Pi 的摘要输入整理函数](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/src/core/compaction/utils.ts#L86-L142) 后，单次工具结果仅留下前 2,000 个字符。把原文直接放进用户消息或[将附件正文并入首条消息](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/src/cli/initial-message.ts#L28-L38)，都能让全文进入摘要输入。
+
+此次未调用模型，尚未验证摘要和成稿能否保留这句回复。后续固定写作指令，分别对照无需压缩和发生压缩的成稿，核对引用、断点续读、覆盖统计与用量。
 
 ## 验收场景
 

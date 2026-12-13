@@ -116,6 +116,10 @@ async function harness({ model = true, self = true, hold = true, reject = true, 
   await writeFile(join(directory, 'insight-model.mjs'), await readFile(new URL('./fixtures/insight-model.mjs', import.meta.url), 'utf8'))
   await writeFile(join(directory, 'pi-insight-model.mjs'), await readFile(new URL('./fixtures/pi-insight-model.mjs', import.meta.url), 'utf8'))
   await writeFile(join(directory, 'probe.cjs'), `module.exports = writer => async method => {
+    if (method === 'probe.legacyInsight') {
+      return writer.prepare("UPDATE ai_analysis_tasks SET checkpoint=? WHERE id=1 AND state='stopped'")
+        .run(JSON.stringify({ version: 'segmented-insight-v1', taskId: '1' })).changes === 1
+    }
     if (method !== 'probe.seedInsight') throw Error('Unsupported synthetic UI probe')
     const { seedSyntheticInsight, safetyMessages } = await import('./insight-model.mjs')
     return writer.transaction(() => {
@@ -241,6 +245,71 @@ test('风险事实先于人格预测，在宽窗和窄窗均可阅读并打开�
     await expect(quote).toBeFocused()
   } catch (error) {
     await shot('safety-lead-failure').catch(() => {})
+    throw error
+  } finally { await h.close() }
+})
+
+test('legacy insight keeps progress and dates when restarting or cancelling in a narrow window', async ({}, info) => {
+  test.setTimeout(90_000)
+  const h = await harness({ reject: false })
+  let current = h
+  try {
+    const task = await h.page.evaluate(async scope => {
+      const [model] = await window.whomi.ai.listModels()
+      const prepared = await window.whomi.ai.prepareAnalysis({ conversationId: '1', modelId: model.id, scope })
+      return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'synthetic-legacy-insight' })
+    }, syntheticInsightScope)
+    await expect.poll(() => h.requests.map(request => request.action), { timeout: 20_000 }).toEqual(['open', 'check-source', 'report'])
+    await h.page.evaluate(id => window.whomi.ai.stopAnalysis(id), task.id)
+    expect(await h.app.evaluate(() => globalThis.__whomiRuntimeProbe.request('probe.legacyInsight', null))).toBe(true)
+    current = await h.restart()
+    const { app, page, btn, shot } = current
+    await btn('对话洞察').click()
+    const row = page.locator('.insight-task-row')
+    await expect(row.getByRole('status')).toHaveText('需重新生成')
+    await expect(row.getByRole('button', { name: /继续|重试/ })).toHaveCount(0)
+    await expect(row).toContainText('已提交分析 3 / 3 条')
+    await app.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows()[0]
+      window.setMinimumSize(320, 320)
+      window.setSize(480, 750)
+    })
+    await expect.poll(() => page.evaluate(() => innerWidth)).toBe(480)
+    await expect(btn('返回会话')).toBeInViewport()
+    await shot('legacy-task-list')
+    await btn('返回会话').click()
+    const panel = page.getByRole('region', { name: '会话洞察状态' })
+    await expect(panel.getByRole('status')).toHaveText('需重新生成')
+    await expect(panel).toContainText('已提交分析 3 / 3 条')
+    await expect(panel.getByRole('button', { name: /继续|重试/ })).toHaveCount(0)
+    await expect(btn('再次洞察')).toBeInViewport()
+    await shot('legacy-task-progress')
+    await btn('再次洞察').click()
+    await expect(page.getByLabel('开始日期', { exact: true })).toHaveValue(syntheticInsightScope.startDate)
+    await expect(page.getByLabel('结束日期', { exact: true })).toHaveValue(syntheticInsightScope.endDate)
+    await expect(page.locator('.insight-scope')).toContainText('3 条消息')
+    await shot('legacy-task-confirm')
+    await btn('取消').click()
+    await expect(panel).toHaveCount(0)
+    await expect(page.evaluate(() => window.whomi.ai.listAnalyses('1'))).resolves.toMatchObject([
+      { id: task.id, state: 'stopped', restartRequired: true, analyzedMessages: 3 },
+    ])
+    expect(h.requests).toHaveLength(3)
+    await btn('会话洞察').click()
+    await btn('再次洞察').click()
+    await page.getByRole('combobox', { name: '分析模型', exact: true }).click()
+    await page.getByRole('option', { name: /合成洞察模型/ }).click()
+    await btn('开始洞察').click()
+    await expect(btn('查看报告')).toBeVisible({ timeout: 20_000 })
+    const tasks = await page.evaluate(() => window.whomi.ai.listAnalyses('1'))
+    expect(tasks).toHaveLength(2)
+    expect(tasks.find(item => item.id === task.id)).toMatchObject({ state: 'stopped', analyzedMessages: 3 })
+    expect(tasks.find(item => item.id !== task.id)).toMatchObject({ state: 'completed', scope: syntheticInsightScope, analyzedMessages: 3 })
+    await shot('legacy-task-finished')
+    expect(h.errors).toEqual([])
+    expect(h.fixtureErrors).toEqual([])
+  } catch (error) {
+    await current.page.screenshot({ path: info.outputPath('failure.png') }).catch(() => {})
     throw error
   } finally { await h.close() }
 })

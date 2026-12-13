@@ -74,11 +74,21 @@ function visibleSegments(node: Nodes, segments: string[] = []): string[] {
 
 const axisCodePrefix = /^(EI|SN|TF|JP)(?![a-zA-Z0-9_])[\s·:：—-]*/
 
+function dimensionHeadingParts(node: Heading) {
+  const title = visibleSegments(node).join('')
+  const trimmed = title.trimStart()
+  const prefix = axisCodePrefix.exec(trimmed)
+  const code = prefix?.[1] as InsightAxis | undefined
+  const subtitle = trimmed.slice(prefix?.[0].length ?? 0).trimEnd()
+  const named = dimensionKeys.find(axis => subtitle.startsWith(axisNames[axis]))
+  const prefixLength = prefix ? title.length - trimmed.length + prefix[0].length : 0
+  return { code, named, subtitle, prefixLength }
+}
+
 export function insightDimensionFromHeading(node: Heading, naturalNames = true): InsightAxis | undefined {
   if (node.depth !== 3 && node.depth !== 4) return
-  const title = visibleSegments(node).join('').trim()
-  const code = axisCodePrefix.exec(title)?.[1] as InsightAxis | undefined
-  return code ?? (naturalNames ? dimensionKeys.find(axis => title.startsWith(axisNames[axis])) : undefined)
+  const { code, named } = dimensionHeadingParts(node)
+  return code ?? (naturalNames ? named : undefined)
 }
 
 export function insightCitationId(url: string): string | undefined {
@@ -545,6 +555,12 @@ function normalizeModelDocument(rawText: string) {
   const messageIdsByCitation = new Map(citations.map(citation => [citation.id, citation.messageIds]))
   const citationIdsIn = (blocks: RootContent[]) => blocks.flatMap(block => idsByBlock.get(block) ?? [])
   function dimension<Axis extends InsightAxis>(axis: Axis) {
+    const heading = sections.headings.get(axis)!
+    const { named } = dimensionHeadingParts(heading)
+    if (named && named !== axis) {
+      throw new InsightMarkdownParseError('dimensionHeadingMismatch', nodePath(heading), axisNames[axis], axisNames[named],
+        '请将 ' + axis + ' 小节的维度名称改为「' + axisNames[axis] + '」，并核对正文。')
+    }
     const citationIds = citationIdsIn(sections.dimensions[axis])
     const messageIds = [...new Set(citationIds.flatMap(id => messageIdsByCitation.get(id)!))]
     return { ...dimensions[axis], citationIds, messageIds }
@@ -800,15 +816,12 @@ export function formatInsightDocumentHeadings(root: Root, dimensions: MarkdownDi
   const sections = sectionBlocks(root)
   for (const axis of dimensionKeys) {
     const heading = sections.headings.get(axis)!
-    const title = visibleSegments(heading).join('')
-    const trimmed = title.trimStart()
-    const prefix = axisCodePrefix.exec(trimmed)?.[0] ?? ''
-    const subtitle = trimmed.slice(prefix.length).trimEnd()
-    if (!subtitle || subtitle === axisNames[axis]) {
+    const { named, subtitle, prefixLength } = dimensionHeadingParts(heading)
+    if (!subtitle || subtitle === axisNames[axis] || (named && named !== axis)) {
       const { direction, confidence } = dimensions[axis]
       heading.children = [{ type: 'text', value: formatInsightDimensionHeading(axis, direction, confidence) }]
-    } else if (prefix) {
-      heading.children = withoutHeadingPrefix(heading.children, title.length - trimmed.length + prefix.length)
+    } else if (prefixLength) {
+      heading.children = withoutHeadingPrefix(heading.children, prefixLength)
     }
   }
   return sections
