@@ -26,7 +26,8 @@ import { traceConversation } from './data/conversation-diagnostics'
 import type { DesktopApi } from './shared/desktop-api'
 import type { ImportSnapshot } from './shared/import-contract'
 import type { ConversationAiAdapter } from './components/conversation-ai/types'
-import type { AnalysisTask } from './shared/ai-contract'
+import type { AnalysisTask, ResumeAnalysisModel } from './shared/ai-contract'
+import { requiresInsightRestart } from './shared/conversation-insights'
 import { currentOverviewContributions } from './shared/insight-overview'
 import { RelationshipObservations, relationshipPreferences } from './components/overview/relationship-observations'
 import { InsightsLibrary } from './components/insights/insights-library'
@@ -423,6 +424,20 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
     })
   }
 
+  async function continueInsight(id: string, replacement?: ResumeAnalysisModel) {
+    const ai = api!.ai!
+    try {
+      publishTask(await (replacement ? ai.continueAnalysis(id, replacement) : ai.continueAnalysis(id)))
+    } catch (cause) {
+      if (requiresInsightRestart(cause)) {
+        const original = tasks.find(task => task.id === id)
+        setTasks(items => items.map(task => task.id === id && task.eventSequence === original?.eventSequence
+          ? { ...task, restartRequired: true } : task))
+      }
+      throw cause
+    }
+  }
+
   const overviewContent = (concealed = false) => <>
     {!concealed && previewing && <p className="overview-preview-label">开发预览 · 全部内容为虚构示例 · 未写入真实存储</p>}
     {!concealed && !queryClient && <p className="reader-availability">请在桌面应用中查看已保存的会话。</p>}
@@ -576,7 +591,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
               setTasks(items => items.filter(task => task.id !== id))
             })}
             onStop={api?.ai?.stopAnalysis && (async id => publishTask(await api.ai!.stopAnalysis(id)))}
-            onContinue={api?.ai?.continueAnalysis && (async (id, replacement) => publishTask(await (replacement ? api.ai!.continueAnalysis(id, replacement) : api.ai!.continueAnalysis(id))))}
+            onContinue={api?.ai?.continueAnalysis && continueInsight}
             loading={reportsLoading} error={reportsError} retry={refreshReports}
             renderSource={queryClient && readInsightCitation && (target => <InsightSourceDialog {...target}
               client={queryClient} readCitation={readInsightCitation} />)} />
@@ -589,6 +604,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
           <div className="app-conversation-frame" hidden={view !== 'conversation'}><ExceptionNoticeScope active={view === 'conversation'}><ConversationReader
           key={`${activeId}-${source?.id ?? ''}-${insightEntry?.taskId ?? insightEntry?.origin ?? ''}`} conversation={{ id: activeId, title: activeSummary?.title ?? '会话', messages: reader.current.messages }}
           openAnalysisOnEntry={!!insightEntry?.taskId} initialAnalysisTaskId={insightEntry?.taskId}
+          initialAnalysisRestartRequired={tasks.find(task => task.id === insightEntry?.taskId)?.restartRequired}
           range={reader.current.range} sourceStatus={reader.current.sourceStatus} loading={reader.loading} error={reader.error} preview={previewing}
           beforeCursor={reader.current.beforeCursor} afterCursor={reader.current.afterCursor}
           messageCount={activeSummary?.messageCount} aiAdapter={conversationAiAdapter ?? desktopAi}

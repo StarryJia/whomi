@@ -67,7 +67,8 @@ export function addInsightCoverage(previous: InsightCoverage, spans: readonly In
 }
 
 export function insightCursor(taskId: string, index: number, offset: number, limit: number) {
-  return index === limit ? null : [taskId, index, offset, limit].join('.')
+  // 点分数字会被网络地址脱敏规则替换，压缩后无法按原位置接续。
+  return index === limit ? null : [taskId, index, offset, limit].join(':')
 }
 
 export function createInsightReader(snapshot: InsightSnapshot, readProtectedSources: ReadSources) {
@@ -81,7 +82,7 @@ export function createInsightReader(snapshot: InsightSnapshot, readProtectedSour
       Object.keys(request).some(key => !['cursor', 'messageId', 'before', 'after'].includes(key))) return 'invalid_request'
     if (request.cursor !== undefined) {
       if (Object.keys(request).length !== 1 || typeof request.cursor !== 'string' || request.cursor.length > 100) return 'invalid_request'
-      const fields = request.cursor.split('.')
+      const fields = request.cursor.split(request.cursor.includes(':') ? ':' : '.')
       if (fields.length !== 4 || fields[0] !== snapshot.taskId || fields.slice(1).some(field => !/^\d+$/.test(field))) return 'invalid_request'
       const [index, offset, limit] = fields.slice(1).map(Number)
       return [index, offset, limit].every(nonnegative) && index < limit && limit <= total ? { index, offset, limit } : 'invalid_request'

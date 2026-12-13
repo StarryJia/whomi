@@ -84,7 +84,27 @@ function dimensionHeadingParts(node: Heading) {
   const label = code ? subtitle.replace(/^[\s\p{P}]+/u, '') : subtitle
   const named = dimensionKeys.find(axis => label.startsWith(axisNames[axis]))
   const prefixLength = prefix ? title.length - trimmed.length + prefix[0].length : 0
-  return { code, named, subtitle, prefixLength }
+  return { code, named, label, subtitle, prefixLength }
+}
+
+function headingConflict(parts: ReturnType<typeof dimensionHeadingParts>, axis: InsightAxis, value: InsightDimensionValue) {
+  const { named, label } = parts
+  if (named && named !== axis) return axisNames[named]
+  // 只核对紧随维度名或代号的结构化标记，自拟标题后文可以讨论其他维度。
+  const tail = label.slice(named ? axisNames[named].length : 0)
+  const markers = tail.split(/[\s\p{P}|｜]+/u, 5).filter(Boolean)
+  const code = dimensionKeys.find(key => key === markers[0])
+  if (code && code !== axis) return code
+  if (code) markers.shift()
+  const [direction, strength, verdict] = markers
+  if (direction === '线索不足' && markers.length === 1 && value.direction !== null) return direction
+  if (verdict === '线索不足' && dimensionKeys.some(key => key === direction + strength)) {
+    if (direction + strength !== axis || value.direction !== null) return direction + ' / ' + strength + ' · 线索不足'
+  }
+  if (/^[EISNTFJP]$/.test(direction) && (strength === '明显倾向' || strength === '温和倾向')) {
+    const judgment = direction + ' · ' + strength
+    if (judgment !== formatInsightDirectionLabel(axis, value.direction, value.confidence)) return judgment
+  }
 }
 
 export function insightDimensionFromHeading(node: Heading, naturalNames = true): InsightAxis | undefined {
@@ -558,10 +578,10 @@ function normalizeModelDocument(rawText: string) {
   const citationIdsIn = (blocks: RootContent[]) => blocks.flatMap(block => idsByBlock.get(block) ?? [])
   function dimension<Axis extends InsightAxis>(axis: Axis) {
     const heading = sections.headings.get(axis)!
-    const { named } = dimensionHeadingParts(heading)
-    if (named && named !== axis) {
-      throw new InsightMarkdownParseError('dimensionHeadingMismatch', nodePath(heading), axisNames[axis], axisNames[named],
-        '请将 ' + axis + ' 小节的维度名称改为「' + axisNames[axis] + '」，并核对正文。')
+    const conflict = headingConflict(dimensionHeadingParts(heading), axis, dimensions[axis])
+    if (conflict) {
+      throw new InsightMarkdownParseError('dimensionHeadingMismatch', nodePath(heading), axisNames[axis], conflict,
+        '请将 ' + axis + ' 小节的维度名称改为「' + axisNames[axis] + '」，移除与元数据不一致的代号或判断，并核对正文。')
     }
     const citationIds = citationIdsIn(sections.dimensions[axis])
     const messageIds = [...new Set(citationIds.flatMap(id => messageIdsByCitation.get(id)!))]
@@ -818,8 +838,9 @@ export function formatInsightDocumentHeadings(root: Root, dimensions: MarkdownDi
   const sections = sectionBlocks(root)
   for (const axis of dimensionKeys) {
     const heading = sections.headings.get(axis)!
-    const { named, subtitle, prefixLength } = dimensionHeadingParts(heading)
-    if (!subtitle || subtitle === axisNames[axis] || (named && named !== axis)) {
+    const parts = dimensionHeadingParts(heading)
+    const { subtitle, prefixLength } = parts
+    if (!subtitle || subtitle === axisNames[axis] || headingConflict(parts, axis, dimensions[axis])) {
       const { direction, confidence } = dimensions[axis]
       heading.children = [{ type: 'text', value: formatInsightDimensionHeading(axis, direction, confidence) }]
     } else if (prefixLength) {

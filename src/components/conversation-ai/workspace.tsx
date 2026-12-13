@@ -178,13 +178,13 @@ function retryAdvanced(turn: RestoredConversationTurn, pending: UnconfirmedSubmi
   return !!baseline && (turn.eventSequence ?? -1) > (baseline.eventSequence ?? -1) &&
     (baseline.attempt === undefined || (turn.attempt ?? -1) > baseline.attempt)
 }
-export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, openAnalysisOnEntry = false, identityRevision = 0, title, messageCount, sourceStartTimeMs, sourceEndTimeMs, approveAnalysisEntry, references, onClearReferences, onRestoreReferences, onJumpReference, onEndReferenceView, onOpenAnalysisResult, onConfigureModels, adapter, children }: {
+export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, initialAnalysisRestartRequired, openAnalysisOnEntry = false, identityRevision = 0, title, messageCount, sourceStartTimeMs, sourceEndTimeMs, approveAnalysisEntry, references, onClearReferences, onRestoreReferences, onJumpReference, onEndReferenceView, onOpenAnalysisResult, onConfigureModels, adapter, children }: {
   conversationId: string; identityRevision?: number; title: string; messageCount?: number; references: readonly ReferenceRange[]
   onClearReferences: () => void; onJumpReference: (ids: readonly string[], targetId?: string, pending?: boolean) => void
   onRestoreReferences?: (references: readonly ReferenceRange[]) => void
   onEndReferenceView?: () => void
   onConfigureModels?: (onReturn: () => void) => void
-  openAnalysisOnEntry?: boolean; initialAnalysisTaskId?: string
+  openAnalysisOnEntry?: boolean; initialAnalysisTaskId?: string; initialAnalysisRestartRequired?: boolean
   sourceStartTimeMs?: number | null; sourceEndTimeMs?: number | null
   approveAnalysisEntry?: (trigger: HTMLButtonElement) => boolean
   onOpenAnalysisResult?: (taskId: string) => void
@@ -235,7 +235,9 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, o
   const [responding, setBusy] = useState(false)
   const busy = responding || turns.some(turn => turn.status === 'running')
   const [analysisOpen, setAnalysisOpen] = useState(openAnalysisOnEntry)
-  const analysis = useAnalysisTask(adapter, conversationId, identityRevision, initialAnalysisTaskId, openAnalysisOnEntry)
+  const analysis = useAnalysisTask(adapter, conversationId, identityRevision, {
+    initialTaskId: initialAnalysisTaskId, restartRequired: initialAnalysisRestartRequired, fromMemory: openAnalysisOnEntry,
+  })
   const { confirming: analysisConfirming, setConfirming: setAnalysisConfirming, phase: analysisState,
     error: analysisError, setError: setAnalysisError, progress, result: analysisResult, creationFailure } = analysis
   const [preparation, setPreparation] = useState<AnalysisPreparation>()

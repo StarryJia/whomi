@@ -30,6 +30,8 @@ function finishedCheckpoint(): PiInsightCheckpoint {
 test.each([
   ['缺少元数据', draft.slice(4), 'metadataHeader'],
   ['维度代号与名称冲突', draft.replace('JP · 统筹习惯', 'JP · 社交倾向：会主动邀请朋友'), 'dimensionHeadingMismatch'],
+  ['中文维度名后代号冲突', draft.replace('JP · 统筹习惯', '统筹习惯（EI）'), 'dimensionHeadingMismatch'],
+  ['标题给出元数据没有的判断', draft.replace('JP · 统筹习惯', '统筹习惯 · P · 明显倾向'), 'dimensionHeadingMismatch'],
   ['来源越界', draft.replace('cite:11', 'cite:12'), 'sourceOutOfScope'],
   ['个人观察缺引', modelInsightMarkdown({ personal: '对方总会提前确认时间。', relationship: section }), 'sectionCitationRequired'],
   ['相处观察缺引', modelInsightMarkdown({ personal: section, relationship: '材料有限，但你们每次分歧都用散步化解。' }), 'sectionCitationRequired'],
@@ -58,7 +60,7 @@ test('连续两稿维度冲突时只向模型提供具体修正要求，向用�
       return { text, checkpoint: 'draft', usage: {} }
     } })
   await expect(run).rejects.toMatchObject({
-    code: 'INVALID_INSIGHT_OUTPUT', businessDetail: '报告中的维度名称与代号不一致，请重试。',
+    code: 'INVALID_INSIGHT_OUTPUT', businessDetail: '报告中的维度标题与判断不一致，请重试。',
   })
   expect(prompts).toHaveLength(2)
   expect(prompts[1]).toContain('请将 JP 小节的维度名称改为「统筹习惯」')

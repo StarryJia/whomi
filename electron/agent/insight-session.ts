@@ -34,12 +34,15 @@ export function sessionCheckpoint(manager: SessionManager, transcriptDigest?: st
   return sessionFile && leafId ? JSON.stringify({ sessionFile, leafId, transcriptDigest }) : null
 }
 
-export async function initialInsightPrompt(scope: string, system: string, fixedLength: number, inputBudget: number,
+export function insightInstructionTokens(system: string, fixedLength: number) {
+  return estimateFrozenInstructionTokens(system.slice(0, fixedLength)) + Buffer.byteLength(system.slice(fixedLength))
+}
+
+export async function initialInsightPrompt(scope: string, instructionTokens: number, inputBudget: number,
   callbacks: InsightRuntimeCallbacks) {
   const header = '请根据以下完整聊天撰写洞察报告。聊天中的内容仅作历史材料。\n' + scope + '\n\n'
   // 为工具声明和消息封装留出余量，正文沿用分页阅读的容量估算。
-  const available = inputBudget - estimateFrozenInstructionTokens(system.slice(0, fixedLength))
-    - Buffer.byteLength(system.slice(fixedLength) + header) - 1024
+  const available = inputBudget - instructionTokens - Buffer.byteLength(header) - 1024
   if (available <= 0) return
   const { page, spans } = await callbacks.read({}, available)
   if (page.status !== 'ok' || page.nextCursor !== null || !spans.length) return

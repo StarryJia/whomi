@@ -55,7 +55,7 @@ test('第二位群成员出现后整页标记变短时，仍取实际容量内�
   const sources = samples.map(({ id, revision }) => ({ messageId: id, revision }))
   const tool = createInsightReader({ ...snapshot, sources }, async ids => samples.filter(m => ids.includes(m.id)))
   const tokens = (count: number) => estimateTranscriptTokens(formatInsightReadPage({
-    status: 'ok', transcript: formatInsightTranscript(samples.slice(0, count), 'UTC'), nextCursor: `32.${count}.0.45`,
+    status: 'ok', transcript: formatInsightTranscript(samples.slice(0, count), 'UTC'), nextCursor: `32:${count}:0:45`,
   }))
   const budget = tokens(41)
   expect(tokens(40)).toBeGreaterThan(budget)
@@ -102,11 +102,21 @@ test('预算只能放入一个表情时完整返回一对代理码元，再少�
   const original = { ...messages[0], text: '📅'.repeat(120) }
   const tool = createInsightReader(snapshot, async ids => (await read(ids)).map(m => m.id === original.id ? original : m))
   const transcript = formatInsightTranscript([{ ...original, text: '📅', fragment: { start: 0, end: 2, length: original.text.length } }], 'UTC')
-  const page = { status: 'ok' as const, transcript, nextCursor: '32.0.2.8' }
+  const page = { status: 'ok' as const, transcript, nextCursor: '32:0:2:8' }
   const budget = estimateTranscriptTokens(formatInsightReadPage(page))
   expect(await tool({}, budget)).toEqual({ page, spans: [{ messageId: original.id, start: 0, end: 2, length: original.text.length }] })
   expect(await tool({}, budget - 1)).toMatchObject({ page: { status: 'insufficient_capacity' }, spans: [] })
   expect(await tool({ cursor: '32.0.1.8' }, 1000)).toMatchObject({ page: { status: 'invalid_request' }, spans: [] })
+})
+
+test('旧断点的点分游标可接续，拒绝混用分隔符和跨任务的游标', async () => {
+  const tool = createInsightReader(snapshot, read)
+  const resumed = await tool({ cursor: '32:3:0:8' }, 1000)
+  expect(resumed.spans[0].messageId).toBe('13')
+  expect(await tool({ cursor: '32.3.0.8' }, 1000)).toEqual(resumed)
+  for (const cursor of ['32.3:0:8', '31:3:0:8']) {
+    expect(await tool({ cursor }, 1000)).toMatchObject({ page: { status: 'invalid_request' }, spans: [] })
+  }
 })
 
 test('远距离回复可定位前文，范围外回复不提供编号，回查不改变通读位置', async () => {

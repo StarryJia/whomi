@@ -417,6 +417,11 @@ describe('四维文案与章节', () => {
   test.each([
     'JP · 社交倾向：会主动邀请朋友', '**JP** · **社交倾向**：会主动邀请朋友',
     'JP / 社交倾向', 'JP｜社交倾向', 'JP（社交倾向）', '**JP** | **社交倾向**：会主动邀请朋友',
+    '统筹习惯 · EI', '**统筹习惯**（**EI**）：先核对人数', 'JP · 统筹习惯 / SN',
+    'JP · 统筹习惯 · J · 明显倾向', '统筹习惯 · J · 温和倾向', '统筹习惯（JP）· P · 明显倾向',
+    'JP · **P** · **明显倾向**', '统筹习惯 · 线索不足',
+    '统筹习惯｜EI', '统筹习惯 | P | 明显倾向', '统筹习惯 · J / P · 线索不足',
+    '统筹习惯（JP）｜J｜温和倾向', '统筹习惯 · P · 明显倾向：先听同行人意见',
   ])('新稿拒绝维度冲突，旧报告按结构化判断显示和导出：%s', heading => {
     expectInvalid(report.replace('JP · 统筹习惯', heading), 'dimensionHeadingMismatch')
     const saved = parseModelInsightMarkdown(report)
@@ -434,6 +439,12 @@ describe('四维文案与章节', () => {
     ['JP / 统筹习惯：先听同行人的意见', '统筹习惯：先听同行人的意见'],
     ['JP｜「再等等」也要看同伴的社交倾向', '「再等等」也要看同伴的社交倾向'],
     ['JP（约好时间），地点再议', '（约好时间），地点再议'],
+    ['统筹习惯（JP）· P · 温和倾向', '统筹习惯（JP）· P · 温和倾向'],
+    ['统筹习惯：Plan B 通常留到最后', '统筹习惯：Plan B 通常留到最后'],
+    ['统筹习惯：先询问 EI 两类同伴的意见', '统筹习惯：先询问 EI 两类同伴的意见'],
+    ['统筹习惯：线索不足时先问同行人', '统筹习惯：线索不足时先问同行人'],
+    ['统筹习惯：「线索不足，就先列两种方案」', '统筹习惯：「线索不足，就先列两种方案」'],
+    ['统筹习惯｜P｜温和倾向', '统筹习惯｜P｜温和倾向'],
   ])('维度代号后的自拟标题保留标点和文中的维度名：%s', (heading, title) => {
     const saved = parseModelInsightMarkdown(report.replace('JP · 统筹习惯', heading))
     expect(extractInsightVisibleDocument(saved).dimensions.JP.heading).toBe(title)

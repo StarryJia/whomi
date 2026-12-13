@@ -39,7 +39,7 @@ test.each([0, 1])('已送阅 %i 条时，多次提前结束仍按新增进度继
       const index = initial + turns++
       expect(index).toBeLessThan(sources.length)
       expect(input.checkpoint).toBe(turns === 1 ? checkpoint?.checkpoint ?? null : 'stop-' + (turns - 1))
-      expect(cursorFrom(input.prompt)).toBe('7.' + index + '.0.4')
+      expect(cursorFrom(input.prompt)).toBe('7:' + index + ':0:4')
       if (turns > 1) expect(input.prompt).toContain('尚有未读原文')
       const page = await io.read({ messageId: sources[index].id, before: 0, after: 0 }, 1000)
       await infer(io, 'read-' + turns, page.spans)

@@ -47,7 +47,7 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
       } else {
         const cursor = /"resumeCursor":"([^"]+)"/.exec(typeof last.content === 'string' ? last.content : (last.content ?? []).map(part => part.text ?? '').join(''))?.[1]
         if (!cursor) throw Error('Missing continuation cursor')
-        const id = String(Number(cursor.split('.')[1]) + 1)
+        const id = String(Number(cursor.split(':')[1]) + 1)
         trace.push({ action: 'continue', cursor, id })
         completeModel(response, { read: { messageId: id, before: 0, after: 0 } })
       }

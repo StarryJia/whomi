@@ -555,21 +555,29 @@ it.each(['任务列表', '会话浮窗'])('%s 取消换模后焦点回到原按�
   expect(screen.queryByRole('form', replace)).toBeNull()
 })
 
-it.each(['已暂停', '生成失败', '接续时识别'])('旧断点保留进度，任务列表和浮窗引导重新确认原日期范围：%s', async scenario => {
+it.each([
+  ['已暂停', undefined, undefined],
+  ['生成失败', '还有原文未提交分析，请继续洞察。', '还有原文未提交分析'],
+  ['请求超时', '模型请求超时，请稍后继续。', '模型请求超时'],
+  ['网络异常', '未连到模型服务，请检查网络后重试。', '未连到模型服务'],
+  ['模型变化', '模型配置已更新，请重新选择接续模型。', '模型配置已更新'],
+  ['接续时识别', '模型服务暂时繁忙，请稍后继续洞察。', '模型服务暂时繁忙'],
+])('旧断点保留进度，任务列表和浮窗引导重新确认原日期范围：%s', async (scenario, error, reason) => {
   const user = userEvent.setup()
   const known = scenario !== '接续时识别'
   const paused: AnalysisTask = { ...completed, analyzedMessages: 6, reportSummary: undefined, restartRequired: known,
-    state: scenario === '生成失败' ? 'failed' : 'stopped', error: scenario === '生成失败' ? '还有原文未提交分析，请继续洞察。' : undefined }
+    state: error ? 'failed' : 'stopped', error }
   function checkGuidance() {
-    expect(screen.queryByText(/请继续洞察/)).toBeNull()
-    if (paused.error) expect(screen.getByText(/还有原文未提交分析.*再次洞察/)).toBeVisible()
-    expect(screen.queryAllByRole('alert')).toHaveLength(paused.error || !known ? 1 : 0)
+    expect(screen.queryByText(/请继续洞察|稍后继续|检查网络后重试|选择接续模型/)).toBeNull()
+    if (reason) expect(screen.getByText(reason + '，请在原会话中选择「再次洞察」。')).toBeVisible()
+    expect(screen.queryAllByRole('alert')).toHaveLength(reason ? 1 : 0)
   }
-  const onTask = vi.fn()
   const resume = vi.fn().mockRejectedValue({ code: 'INVALID_INSIGHT_CHECKPOINT', action: '请在原会话中选择「再次洞察」。' })
   const models = [{ id: 'm', version: 1, label: '原模型' }]
-  const library = render(<InsightsLibrary tasks={[paused]} models={models} conversations={[]} loading={false} error="" retry={() => {}}
-    onSelect={() => {}} onReturn={() => {}} onTask={onTask} onConversations={() => {}} onRenameBusy={() => {}} onContinue={resume} />)
+  const api = { ai: { listAnalyses: async () => [paused], continueAnalysis: resume, onEvent: () => () => {} } } as unknown as DesktopApi
+  const adapter: ConversationAiAdapter = { ...baseAdapter, analyze: vi.fn(), models, continueAnalysis: resume, watchAnalysis: async (_id, publish) => publish(paused) }
+  render(<App conversations={[{ id: '1', title: '小林', messages: [] }]} importApi={api} conversationAiAdapter={adapter} />)
+  await user.click(screen.getByRole('button', { name: '对话洞察' }))
   if (!known) {
     await user.click(screen.getByRole('button', { name: '更换模型并继续' }))
     await user.click(screen.getByRole('button', { name: '确认并继续' }))
@@ -579,13 +587,6 @@ it.each(['已暂停', '生成失败', '接续时识别'])('旧断点保留进度
   expect(screen.getByText(/6 \/ 12 条/)).toBeVisible()
   checkGuidance()
   await user.click(screen.getByRole('button', { name: '返回会话' }))
-  expect(onTask).toHaveBeenCalledWith('1', paused.id)
-  library.unmount()
-
-  const adapter: ConversationAiAdapter = { ...baseAdapter, models, continueAnalysis: resume, watchAnalysis: async (_id, publish) => publish(paused) }
-  render(<ConversationWorkspace conversationId="1" title="小林" references={[]} onClearReferences={() => {}} onJumpReference={() => {}}
-    adapter={adapter} openAnalysisOnEntry initialAnalysisTaskId={paused.id}>{({ analysisControl }) => analysisControl}</ConversationWorkspace>)
-  if (!known) await user.click(await screen.findByRole('button', { name: '继续洞察' }))
   expect(await screen.findByText('已提交分析 6 / 12 条')).toBeVisible()
   expect(screen.getByText('需重新生成')).toBeVisible()
   expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
@@ -597,8 +598,26 @@ it.each(['已暂停', '生成失败', '接续时识别'])('旧断点保留进度
   await user.click(screen.getByRole('button', { name: '会话洞察' }))
   expect(screen.getByText('已提交分析 6 / 12 条')).toBeVisible()
   expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
-  expect(resume).toHaveBeenCalledTimes(known ? 0 : 2)
+  expect(resume).toHaveBeenCalledTimes(known ? 0 : 1)
   expect(adapter.analyze).not.toHaveBeenCalled()
+  await user.click(screen.getByRole('button', { name: '返回对话洞察' }))
+  expect(await screen.findByText('需重新生成')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
+})
+
+it.each([
+  ['请求过多，请稍后再试。', '请求过多'],
+  ['模型服务暂不可用，请在服务恢复后重试。', '模型服务暂不可用'],
+  ['模型服务返回 HTTP 503', '模型服务返回 HTTP 503'],
+  ['未连到模型服务。请在网络恢复后重试。如需修改服务地址，请保存后从会话重新开始洞察。', '未连到模型服务'],
+])('旧任务保留失败原因，可接续任务保留原提示：%s', (error, reason) => {
+  const view = (restartRequired: boolean) => <InsightsLibrary tasks={[{ ...completed, state: 'failed', reportSummary: undefined, error, restartRequired }]}
+    models={[]} conversations={[]} loading={false} error="" retry={() => {}} onSelect={() => {}} onReturn={() => {}}
+    onTask={() => {}} onConversations={() => {}} onRenameBusy={() => {}} onContinue={vi.fn()} />
+  const { rerender } = render(view(false))
+  expect(screen.getByText(error)).toBeVisible()
+  rerender(view(true))
+  expect(screen.getByText(reason + '，请在原会话中选择「再次洞察」。')).toBeVisible()
 })
 
 it('失败洞察换服务商保留任务编号，取消不提交，切换失败后可继续选择', async () => {

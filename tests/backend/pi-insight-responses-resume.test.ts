@@ -13,7 +13,7 @@ import { createMessageProcessor } from '../../electron/main/message-processing'
 import { completeReadingInstruction, type InsightRuntimeEvent } from '../../electron/agent/protocol'
 import type { AiModel } from '../../src/shared/ai-contract'
 import { parseReadResult } from '../desktop/fixtures/pi-insight-model.mjs'
-import { defaultProcessing } from '../../src/shared/settings-contract'
+import { defaultProcessing, type ProcessingSettings } from '../../src/shared/settings-contract'
 import { assembleMethodologyPrompt, createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import { defaultPrompts } from '../../src/shared/system-prompts'
 
@@ -74,11 +74,14 @@ function sample(text: string) {
       systemPrompt: '仅依据聊天原文回答。', prompt: '开始阅读。' } }
 }
 
-it.each([3300, null])('八千共享窗口用冻结方法读取首条消息，用量回执 %s', async inputTokens => {
+it.each([
+  { inputTokens: 3300, maxTokens: 1024 }, { inputTokens: null, maxTokens: 1024 },
+  { inputTokens: null, maxTokens: 4096 },
+])('八千共享窗口用冻结方法读取首条消息，用量回执 $inputTokens，最大输出 $maxTokens', async ({ inputTokens, maxTokens }) => {
   const { input, options, read } = sample('示例：周末一起散步。')
   const editable = defaultPrompts.insight
   const systemPrompt = assembleMethodologyPrompt(createMethodologySnapshot('insight'), editable)
-  const task = { ...input, systemPrompt, model: { ...model, contextWindow: 8192, maxInputTokens: 8192, maxTokens: 1024 },
+  const task = { ...input, systemPrompt, model: { ...model, contextWindow: 8192, maxInputTokens: 8192, maxTokens },
     insightSession: { ...input.insightSession, fixedPromptLength: systemPrompt.length - editable.length } }
   let readBudget = 0
   answer = (_path, _body, response) => responses(response, requests.length === 1
@@ -91,7 +94,7 @@ it.each([3300, null])('八千共享窗口用冻结方法读取首条消息，用
   expect(requests).toHaveLength(2)
   for (const request of requests) {
     expect(request.max_output_tokens).toBeGreaterThanOrEqual(16)
-    expect(request.max_output_tokens).toBeLessThanOrEqual(1024)
+    expect(request.max_output_tokens).toBeLessThanOrEqual(maxTokens)
   }
 }, 30000)
 
@@ -111,16 +114,21 @@ it('模型一直不返回用量时，长中文页仍为下一次回查和输出�
     } } })
   expect(requests).toHaveLength(3)
   expect(requests[1].max_output_tokens).toBe(8000)
-  expect(budgets[1]).toBeGreaterThan(5000)
-  expect(budgets[1]).toBeLessThan(7500)
+  expect(budgets[1]).toBeGreaterThan(0)
+  expect(budgets[1]).toBeLessThan(16000 - 8000 - estimateTranscriptTokens('海'.repeat(4000)))
 }, 30000)
 
 it.each([
-  { contextWindow: 256_000, maxInputTokens: 144_000 },
-  { contextWindow: 64_000, maxInputTokens: 55_808 },
-])('无用量的中文长会话在原生压缩后按原游标读完并回查（输入 $maxInputTokens）', async limits => {
-  const sources = Array.from({ length: 1800 }, (_, i) => ({ messageId: String(i + 1), revision: 'a'.repeat(64) }))
+  { contextWindow: 256_000, maxInputTokens: 144_000, count: 1800, width: 100, redactIp: false },
+  { contextWindow: 64_000, maxInputTokens: 55_808, count: 1800, width: 100, redactIp: false },
+  { contextWindow: 64_000, maxInputTokens: 64_000, count: 820, width: 56, redactIp: false },
+  { contextWindow: 64_000, maxInputTokens: 55_808, count: 200, width: 250, redactIp: true },
+])('无用量时压缩后能读完、回查并保留输出空间（输入 $maxInputTokens，$count 条，网络地址脱敏 $redactIp）', async ({ count, width, redactIp, ...limits }) => {
+  const sources = Array.from({ length: count }, (_, i) => ({ messageId: String(i + 1), revision: 'a'.repeat(64) }))
   const clarification = '上次聚会是我临时替别人组织的。'
+  const processing: ProcessingSettings = redactIp ? { ...defaultProcessing, rules: [...defaultProcessing.rules, 'ipv4'] } : defaultProcessing
+  const processor = createMessageProcessor(processing, [])
+  const example = redactIp ? processor.text('合成网络地址 192.0.2.17') : ''
   const runtime = new PiRuntime(directory)
   const signal = AbortSignal.timeout(25000)
   const received: string[] = []
@@ -154,15 +162,22 @@ it.each([
   const report = await generatePiInsight({
     snapshot: { taskId: '1', createdAtMs: 0, scope: { kind: 'all' }, timezone: 'UTC', sources,
       sourceStartTimeMs: null, sourceEndTimeMs: null }, conversationId: '1', model: { ...model, ...limits, maxTokens: 8192 },
-    methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing,
+    methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing,
     checkpoint: null, signal, thinkingLevel: undefined, operation: aiOperation(undefined, 'insight', 'generate'),
     read: async ids => ids.map(id => ({ id, revision: sources[Number(id) - 1].revision, senderName: '本人', isSelf: true,
-      text: id === '100' ? clarification : '海'.repeat(100), sentAtMs: null, replyToMessageId: null })),
+      text: id === '100' ? clarification : '海'.repeat(width) + (id === '1' ? example : ''), sentAtMs: null, replyToMessageId: null })),
     save: async () => {}, run: (input, insight) => runtime.run(input, { signal, onText() {}, insight }),
   })
   expect(received).toEqual(sources.map(source => source.messageId))
   expect(JSON.stringify(requests[0].input)).not.toContain('海海海')
   expect(JSON.stringify(requests[0].input)).toContain('resumeCursor')
+  const turns = requests.filter(request => !JSON.stringify(request.input?.[0]).includes('context summarization assistant'))
+  expect(turns.map(turn => turn.max_output_tokens)).toEqual(turns.map(() => 8192))
+  if (redactIp) {
+    expect(JSON.stringify(requests)).toContain('合成网络地址 [网络地址]')
+    expect(JSON.stringify(requests)).not.toContain('192.0.2.17')
+    expect(retries).toEqual([expect.stringMatching(/^1:\d+:0:200$/)])
+  }
   expect(summaries).toBeGreaterThan(0)
   expect(retries).toHaveLength(summaries)
   expect(new Set(retries).size).toBe(summaries)

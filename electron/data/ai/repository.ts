@@ -18,6 +18,7 @@ import type { WriterQueue } from '../import/runner'
 import { confirmedSelfSql } from '../db/self'
 import { validateAiCall } from '../../../src/shared/ai-validation'
 import { defaultInsightTitle, insightScopeTooLargeMessage, insightTitle, isInsightReport, isInsightReportSummary, isInsightScope, MAX_INSIGHT_MESSAGES, dimensionKeys, INSIGHT_PROMPT_VERSION, type InsightReportSummary, type InsightCitationInput, type InsightCitationWindow, type InsightReport, type InsightScope, type InsightScopeInput, type InsightSnapshot, type InsightSourceRef } from '../../../src/shared/conversation-insights'
+import { parseInsightCheckpoint } from '../../insight-checkpoint'
 import { defaultModelProtocol, isModelProtocol } from '../../../src/shared/model-protocol'
 import { BoundaryError, localId } from '../../../src/shared/desktop-validation'
 import type { AiModel, AiSkill, AiState, AiThread, AiThreadSummary, AiTurn, AiUsage, AnalysisPreparation, AnalysisTask, AnalysisUsage, PrepareAnalysisInput, ResumeAnalysisModel } from '../../../src/shared/ai-contract'
@@ -249,10 +250,12 @@ export function createAiRepository(store: Store, write: WriterQueue) {
     }
     const current = identity(String(row.conversation_id))
     const valid = row.self_fingerprint === current.fingerprint
-    // 只检查未完成的旧任务，列表不传递包含聊天原文的断点。
-    const restartRequired = valid && ['stopped', 'interrupted', 'failed'].includes(row.state) &&
-      reader.prepare(`SELECT CASE WHEN json_valid(checkpoint) THEN json_extract(checkpoint, '$.version') END
-        FROM ai_analysis_tasks WHERE id=?`).pluck().get(row.id) === 'segmented-insight-v1'
+    // 只在数据进程逐条检查未完成的任务，避免在列表中传递含聊天原文的断点。
+    let restartRequired = false
+    if (valid && ['stopped', 'interrupted', 'failed'].includes(row.state)) {
+      const stored = reader.prepare('SELECT checkpoint FROM ai_analysis_tasks WHERE id=?').pluck().get(row.id) as string | null
+      restartRequired = stored !== null && !parseInsightCheckpoint(stored, String(row.id))
+    }
     const counterpartName = row.state === 'completed' && valid && current.kind === 'direct' && current.selfName !== null
       ? readCounterpartName(row.conversation_id) : undefined
     const insight = reader.prepare('SELECT scope,timezone,source_start_time_ms AS start,source_end_time_ms AS end FROM ai_insight_snapshots WHERE task_id=?').get(row.id) as { scope: string; timezone: string; start: bigint | null; end: bigint | null } | undefined

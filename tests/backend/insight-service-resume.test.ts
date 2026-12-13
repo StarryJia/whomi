@@ -1,6 +1,7 @@
 import { modelInsightMarkdown } from './insight-report-fixture'
 import { beforeAll, expect, onTestFinished, test, vi } from 'vitest'
 import { BoundaryError } from '../../src/shared/desktop-validation'
+import { defaultProcessing } from '../../src/shared/settings-contract'
 import { attachFailure } from '../../src/shared/log-emitter'
 import { ProviderObservation } from '../../electron/agent/request-diagnostics'
 import { createAiRepository } from '../../electron/data/ai/repository'
@@ -35,9 +36,19 @@ async function setup() {
     reopen() { store.close(); store = openStore(temp.path); db = connect() } }
 }
 
-test('恢复旧分段断点会提示重新生成，并保留原有进度', async () => {
+const checkpoint = {
+  version: 'pi-insight-v1', taskId: '1', checkpoint: 'saved-leaf', processing: defaultProcessing,
+  coverage: { coveredMessageIds: ['1'], partial: {} }, requests: 1, input: 100, output: 20, stalled: 0,
+}
+
+test.each([
+  ['旧分段', { version: 'segmented-insight-v1' }], ['未知版本', { version: 'unknown-version' }],
+  ['缺少版本', { version: undefined }], ['内容损坏', null], ['任务不符', { taskId: '2' }],
+  ['缺少阅读进度', { coverage: undefined }], ['缺少计数', { requests: undefined }],
+  ['重复计数', { coverage: { coveredMessageIds: ['1', '1'], partial: {} } }],
+] as const)('重开资料库时识别不兼容的断点并保留原有进度，%s', async (_, change) => {
   const f = await setup()
-  const saved = JSON.stringify({ version: 'segmented-insight-v1', taskId: f.taskId, requests: 1 })
+  const saved = change === null ? '{' : JSON.stringify({ ...checkpoint, taskId: f.taskId, ...change })
   await f.db().saveInsightCheckpoint(f.taskId, saved, ['1'])
   await f.db().saveAnalysis(f.taskId, { state: 'stopped' })
   f.reopen()
@@ -55,6 +66,22 @@ test('恢复旧分段断点会提示重新生成，并保留原有进度', async
     }
     expect(run).not.toHaveBeenCalled()
     expect(f.db().analysisContext(f.taskId)).toMatchObject({ task: { state: 'stopped', analyzedMessages: 1 }, checkpoint: saved })
+  } finally { await service.close() }
+})
+
+test.each([null, 'pi-insight-v1'])('尚无断点或使用当前版本时仍允许接续，版本 %s', async version => {
+  const f = await setup()
+  if (version) await f.db().saveInsightCheckpoint(f.taskId, JSON.stringify({ ...checkpoint, taskId: f.taskId }), ['1'])
+  await f.db().saveAnalysis(f.taskId, { state: 'stopped' })
+  expect(f.db().getAnalysis(f.taskId).restartRequired).toBeFalsy()
+  expect(f.db().listAnalyses('1')[0].restartRequired).toBeFalsy()
+  const run = vi.fn().mockRejectedValue(new Error('合成模型拒绝请求'))
+  const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(f.db(), method), f.db(), args),
+    secrets: { encrypt: String, decrypt: String }, runtime: { run } })
+  try {
+    expect((await service.continueAnalysis(f.taskId)).state).toBe('queued')
+    await service.idle()
+    expect(run.mock.calls[0][0].checkpoint).toBe(version ? checkpoint.checkpoint : null)
   } finally { await service.close() }
 })
 

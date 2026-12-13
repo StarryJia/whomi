@@ -1,10 +1,11 @@
 import type { AiModel, AiUsage } from '../../src/shared/ai-contract'
 import { INSIGHT_REPORT_FORMAT, type InsightDimensionJudgment, type InsightDimensions, type InsightReport, type InsightSnapshot, type InsightSourceMessage } from '../../src/shared/conversation-insights'
+import { INSIGHT_CHECKPOINT_VERSION, validInsightProgress, type PiInsightCheckpoint } from '../insight-checkpoint'
 import { BoundaryError } from '../../src/shared/desktop-validation'
 import { attachFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
 import { insightRequestError } from '../agent/insight-request-failure'
 import type { ProcessingSettings } from '../../src/shared/settings-contract'
-import { insightWorkload, type InsightCapacity, type InsightProtection } from './pi-insight-capacity'
+import { insightWorkload } from './pi-insight-capacity'
 import { completeReadingInstruction, type InsightRuntimeCallbacks } from '../agent/protocol'
 import { InsightMarkdownParseError, parseModelInsightMarkdown, type InsightAxis } from '../../src/shared/insight-markdown'
 import { assembleMethodologyPrompt, insightHostVersion, type MethodologySnapshot } from '../data/ai/methodology'
@@ -19,24 +20,7 @@ import { InsightValidationError, logInsightFailure } from './insight-diagnostics
 const overloadBackoffMs = [2000, 8000] as const
 const noProgressLimit = 16
 
-type Coverage = ReturnType<typeof addInsightCoverage>
-export type PiInsightCheckpoint = {
-  modelSessionKey?: string
-  version: 'pi-insight-v1'
-  taskId: string
-  checkpoint: string | null
-  coverage: Coverage
-  processing: ProcessingSettings
-  requests: number
-  stalled: number
-  lastReviewWindow?: string
-  reviewCoverage?: Coverage
-  capacityMisses?: Record<number, number>
-  input: number
-  output: number
-  workload?: { capacity: InsightCapacity; protection: InsightProtection }
-  report?: InsightReport
-}
+export type { PiInsightCheckpoint } from '../insight-checkpoint'
 export type InsightReceipt = { requestId: string; usage: AiUsage }
 type Diagnostic = { phase: string } & Record<string, unknown>
 type PiInsightOptions = {
@@ -62,15 +46,12 @@ type PiInsightOptions = {
 export async function generatePiInsight(options: PiInsightOptions): Promise<InsightReport> {
   const { snapshot, signal, operation } = options
   const state: PiInsightCheckpoint = options.checkpoint ?? {
-    version: 'pi-insight-v1', taskId: snapshot.taskId, checkpoint: null,
+    version: INSIGHT_CHECKPOINT_VERSION, taskId: snapshot.taskId, checkpoint: null,
     processing: options.processing, coverage: { coveredMessageIds: [], partial: {} },
     requests: 0, stalled: 0, input: 0, output: 0,
   }
   const refs = new Map(snapshot.sources.map(ref => [ref.messageId, ref]))
-  if (state.taskId !== snapshot.taskId || !Array.isArray(state.coverage?.coveredMessageIds) ||
-      new Set(state.coverage.coveredMessageIds).size !== state.coverage.coveredMessageIds.length ||
-      state.coverage.coveredMessageIds.some(id => !refs.has(id)) ||
-      ![state.requests, state.input, state.output, state.stalled].every(value => Number.isSafeInteger(value) && value >= 0)) {
+  if (!validInsightProgress(state, snapshot.taskId, refs)) {
     throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '请从会话重新发起洞察。')
   }
   await options.trace?.({ taskId: snapshot.taskId, pipeline: 'pi-insight-v1', timezone: snapshot.timezone,

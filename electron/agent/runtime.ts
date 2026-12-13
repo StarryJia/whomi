@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { AgentRunInput, AgentRunResult, InsightRuntimeCallbacks } from './protocol'
-import { createInsightTool, initialInsightPrompt, observeInsightSession, sessionCheckpoint } from './insight-session'
+import { createInsightTool, initialInsightPrompt, insightInstructionTokens, observeInsightSession, sessionCheckpoint } from './insight-session'
 import { insightRequestError } from './insight-request-failure'
 import type { AiUsage } from '../../src/shared/ai-contract'
 import { modelContextLimit } from '../../src/shared/model-limits'
@@ -99,7 +99,10 @@ export class PiRuntime {
         else manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: item.text }], api, provider, model: model.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'stop', timestamp: Date.now() })
       }
     }
-    const reserveTokens = Math.max(limits.contextWindow - limits.maxInputTokens, Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, outputLimit))
+    const instructionTokens = autonomous ? insightInstructionTokens(input.systemPrompt, autonomous.fixedPromptLength ?? 0) : 0
+    // 小窗口扣除指令后，最多预留剩余空间的一半给输出，避免压缩后仍无法读取首条原文。
+    const outputReserve = Math.min(DEFAULT_COMPACTION_SETTINGS.reserveTokens, outputLimit, Math.floor((limits.contextWindow - instructionTokens) / 2))
+    const reserveTokens = Math.max(limits.contextWindow - limits.maxInputTokens, outputReserve)
     const inputBudget = limits.contextWindow - reserveTokens
     const compaction = autonomous ? {
       enabled: true, reserveTokens,
@@ -123,7 +126,7 @@ export class PiRuntime {
       extendResources: () => {},
       reload: async () => {},
     }
-    const reader = autonomous && options.insight ? createInsightTool(options.insight, limits.maxInputTokens, diagnostics, () => {
+    const reader = autonomous && options.insight ? createInsightTool(options.insight, inputBudget, diagnostics, () => {
       // 无用量时 Pi 可能低估中文原文。仅本次压缩保留最后一轮工具调用，以便按原游标重试。
       settingsManager.applyOverrides({ compaction: { reserveTokens: limits.contextWindow, keepRecentTokens: 0 } })
     }) : undefined
@@ -134,7 +137,7 @@ export class PiRuntime {
       transcriptDigest = undefined
     }
     const initial = (!input.checkpoint || retryTranscript) && autonomous?.initialScope && options.insight
-      ? await initialInsightPrompt(autonomous.initialScope, input.systemPrompt, autonomous.fixedPromptLength ?? 0, inputBudget, options.insight)
+      ? await initialInsightPrompt(autonomous.initialScope, instructionTokens, inputBudget, options.insight)
       : undefined
     const transcript = initial?.receipt ?? (transcriptDigest ? { digest: transcriptDigest, spans: [] } : undefined)
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, resourceLoader: loader, settingsManager, sessionManager: manager,

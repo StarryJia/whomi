@@ -17,9 +17,10 @@ import { resolveAgentModelCapacity } from '../agent/model-capacity'
 import { createMessageProcessor, type ProcessingMember } from './message-processing'
 import { defaultProcessing, type ProcessingSettings } from '../../src/shared/settings-contract'
 import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
+import { readInsightCheckpoint } from '../insight-checkpoint'
 import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
 import { isLogId } from '../../src/shared/logging-contract'
-import { parsePrivateJson, sanitizeLogData } from '../../src/shared/log-sanitization'
+import { sanitizeLogData } from '../../src/shared/log-sanitization'
 import { operationContext } from './logging/operations'
 import { aiOperation, diagnosticErrorCode, runDiagnosedModel, type AiDiagnostics, type AiOperation } from './ai-operation-diagnostics'
 
@@ -42,14 +43,6 @@ function explanation(error: unknown) {
   return presentDiagnosticFailure(error, error instanceof InsightValidationError ? { businessDetail: error.businessDetail } : undefined)
 }
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
-function readInsightCheckpoint(stored: string | null): PiInsightCheckpoint | null {
-  if (stored === null) return null
-  const checkpoint = parsePrivateJson(stored)
-  if (!checkpoint || typeof checkpoint !== 'object' || !('version' in checkpoint) || checkpoint.version !== 'pi-insight-v1') {
-    throw new BoundaryError('INVALID_INSIGHT_CHECKPOINT', '请在原会话中选择「再次洞察」。')
-  }
-  return checkpoint as PiInsightCheckpoint
-}
 function minimumTurnOutput(model: AiModel) {
   // Pi 会将 Responses 请求上调至 16；Grok 套餐直接按预算发送。
   return model.protocol === 'openai-responses' && !(model.planAccount && model.planProvider === 'grok-cli') ? 16 : 1
@@ -359,7 +352,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       phase = 'prepare'
       const initial = await storage<AnalysisContext>('analysisContext', id)
       analyzedMessages = initial.task.analyzedMessages
-      const checkpoint = readInsightCheckpoint(initial.checkpoint)
+      const checkpoint = readInsightCheckpoint(initial.checkpoint, initial.snapshot)
       const methodology = initial.methodology
       if (!methodology) throw new BoundaryError('METHODOLOGY_SNAPSHOT_INVALID', '请重新发起洞察。')
       const processor = resumeProcessor ?? await analysisProcessor(id, initial.task.conversationId, checkpoint?.processing ?? initial.processing)
@@ -702,7 +695,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
       return operationContext.run({ opId: operation.id, taskId: id }, async () => {
         try {
           const context = await storage<AnalysisContext>('analysisContext', id)
-          const saved = readInsightCheckpoint(context.checkpoint)
+          const saved = readInsightCheckpoint(context.checkpoint, context.snapshot)
           let selected: typeof replacement
           if (replacement) {
             const { model } = await storage<{ model: AiModel }>('modelSecret', replacement.modelId)
