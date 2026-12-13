@@ -10,8 +10,9 @@ import { createAiService } from '../../electron/main/ai-service'
 import { completeModel, meetingChat, readTurns, early, correction, imaginedQuote } from '../desktop/fixtures/pi-insight-model.mjs'
 import { temporaryStore } from './helpers'
 
-async function meetingModel(count: number, directory: string) {
+async function meetingModel(count: number, directory: string, firstDraft: boolean) {
   const confirmed = new Set<string>(), errors: string[] = []
+  const prompts: string[] = []
   let first = '', late = '', detail = '', imagined = '', reread = false
   let checkedOutside = false
   const server = createServer(async (request, response) => {
@@ -23,6 +24,20 @@ async function meetingModel(count: number, directory: string) {
       const input = JSON.parse(body)
       expect(input.tools.map((tool: { function: { name: string } }) => tool.function.name)).toEqual(['read_messages'])
       const turn = readTurns(input).at(-1)
+      const prompt = JSON.stringify(input.messages.filter((message: { role: string }) => message.role === 'user'))
+      prompts.push(prompt)
+      if (firstDraft) {
+        expect(prompt).toContain(early)
+        expect(prompt).toContain('场地邮箱是 [邮箱]')
+        expect(prompt).toContain('>2: ' + correction)
+        expect(prompt.indexOf(correction)).toBeGreaterThan(2000)
+        expect(prompt).not.toContain('resumeCursor')
+        expect(JSON.stringify(input.messages[0])).not.toContain(early)
+        return completeModel(response, { text: modelInsightMarkdown({
+          personal: '[你这次张罗得有点累](cite:2)。',
+          relationship: '[ta 解释了上次是谁联系场地](cite:118)。',
+        }) })
+      }
       if (!turn) return completeModel(response, { read: {} })
       const rows: { id: string; text: string; replyToMessageId: string | null }[] = turn.result.messages
       for (const row of rows) {
@@ -60,16 +75,17 @@ async function meetingModel(count: number, directory: string) {
     }
   })
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
-  return { baseUrl: 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1', confirmed, errors,
+  return { baseUrl: 'http://127.0.0.1:' + (server.address() as { port: number }).port + '/v1', confirmed, errors, prompts,
     get reread() { return reread },
     async close() { server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())) } }
 }
 
-test.each([8, 4600])('从服务入口发送 %i 条合成原文，通过 Pi 直读全部原文并按编号回查', async count => {
+test.each([8, 120, 4600])('从洞察服务送阅 %i 条合成原文，支持首轮成稿及按编号回查', async count => {
   const temp = temporaryStore(), directory = dirname(temp.path)
   const store = openStore(temp.path)
   const ai = createAiRepository(store, async operation => operation())
-  const provider = await meetingModel(count, directory)
+  const firstDraft = count === 120
+  const provider = await meetingModel(count, directory, firstDraft)
   const errors: unknown[] = []
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(ai, method), ai, args),
     secrets: { encrypt: String, decrypt: String }, runtime: new PiRuntime(directory), dataDirectory: directory,
@@ -104,8 +120,13 @@ test.each([8, 4600])('从服务入口发送 %i 条合成原文，通过 Pi 直�
     expect(provider.errors).toEqual([])
     expect(errors).toEqual([])
     expect(ai.getAnalysis(id)).toMatchObject({ state: 'completed', analyzedMessages: count })
-    expect(provider.confirmed.size).toBe(count)
-    expect(provider.reread).toBe(true)
+    if (firstDraft) {
+      expect(provider.prompts).toHaveLength(1)
+      expect(ai.getReport(id).citations[1].sources[0].messageId).toBe('118')
+    } else {
+      expect(provider.confirmed.size).toBe(count)
+      expect(provider.reread).toBe(true)
+    }
     expect(store.reader.prepare('SELECT COUNT(*) FROM ai_insight_evidence_cards WHERE task_id=?').pluck().get(id)).toBe(0n)
     const path = join(directory, 'ai-runtime', 'insight-traces', 'task-' + id + '.json')
     expect(JSON.parse(await readFile(path, 'utf8'))).toMatchObject({ pipeline: 'pi-insight-v1', totalMessages: count })

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
-import { generatePiInsight } from '../../electron/main/pi-insight-generation'
+import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
 import { addInsightCoverage, createInsightReader } from '../../electron/main/insight-reader'
 import { estimateTranscriptTokens, formatInsightReadPage, formatInsightTranscript } from '../../electron/main/insight-transcript'
 import { createMessageProcessor } from '../../electron/main/message-processing'
@@ -161,10 +161,88 @@ it.each([
     save: async () => {}, run: (input, insight) => runtime.run(input, { signal, onText() {}, insight }),
   })
   expect(received).toEqual(sources.map(source => source.messageId))
+  expect(JSON.stringify(requests[0].input)).not.toContain('海海海')
+  expect(JSON.stringify(requests[0].input)).toContain('resumeCursor')
   expect(summaries).toBeGreaterThan(0)
   expect(retries).toHaveLength(summaries)
   expect(new Set(retries).size).toBe(summaries)
   expect(report.citations[0].sources).toEqual([sources[99]])
+}, 30000)
+
+it.each([32000, 8000])('首轮全文请求失败后，用 %i 的窗口重试，只提交一次原文并保留用量', async retryWindow => {
+  const runtime = new PiRuntime(directory)
+  const signal = AbortSignal.timeout(25000)
+  const quote = '合成原文：周五我先去借钥匙。' + '聊'.repeat(3000)
+  const source = { messageId: '1', revision: 'a'.repeat(64) }
+  const saved: PiInsightCheckpoint[] = []
+  const run = (contextWindow: number) => generatePiInsight({
+    snapshot: { taskId: '1', createdAtMs: 0, scope: { kind: 'all' }, timezone: 'UTC', sources: [source],
+      sourceStartTimeMs: null, sourceEndTimeMs: null }, conversationId: '1', model: { ...model, contextWindow }, modelSessionKey: String(contextWindow),
+    methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing,
+    checkpoint: saved.at(-1) ?? null, signal, thinkingLevel: undefined, operation: aiOperation(undefined, 'insight', 'generate'),
+    read: async () => [{ id: '1', revision: source.revision, senderName: '本人', isSelf: true, text: quote, sentAtMs: null, replyToMessageId: null }],
+    save: async state => { saved.push(structuredClone(state)) },
+    run: (input, insight) => runtime.run(input, { signal, onText() {}, insight }),
+  })
+  answer = (_path, _body, response) => {
+    response.writeHead(401, { 'content-type': 'application/json' })
+    response.end(JSON.stringify({ error: { message: 'Authentication failed' } }))
+  }
+  await expect(run(32000)).rejects.toThrow()
+  expect(saved.at(-1)).toMatchObject({ requests: 1, checkpoint: expect.any(String), coverage: { coveredMessageIds: [] } })
+  const firstFile = JSON.parse(saved.at(-1)!.checkpoint!).sessionFile
+  const paged = retryWindow === 8000
+  answer = (_path, _body, response) => responses(response, paged && requests.length === 2
+    ? [{ type: 'function_call', id: 'fc_retry', call_id: 'call_retry', name: 'read_messages', arguments: '{}' }]
+    : [textItem(modelInsightMarkdown({ personal: '[主动借钥匙](cite:1)。' }))])
+  const report = await run(retryWindow)
+  expect(report.citations[0].sources).toEqual([source])
+  expect(saved.at(-1)).toMatchObject({ requests: paged ? 3 : 2, input: paged ? 50 : 25, output: paged ? 24 : 12, coverage: { coveredMessageIds: ['1'] } })
+  expect(JSON.parse(saved.at(-1)!.checkpoint!).sessionFile).toBe(firstFile)
+  if (paged) expect(JSON.stringify(requests[1].input)).not.toContain(quote)
+  for (const request of [requests[0], requests.at(-1)!]) expect(JSON.stringify(request.input).split(quote)).toHaveLength(2)
+}, 30000)
+
+it('全文成稿后继续修订仍保留原始消息编号，其他用户输入照常脱敏', async () => {
+  const { input, options, events } = sample('周末见面。')
+  const id = '138' + '0'.repeat(8)
+  const read = createInsightReader({ taskId: '1', createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null,
+    scope: { kind: 'all' }, timezone: 'UTC', sources: [{ messageId: id, revision: 'r' }] },
+  async () => [{ id, revision: 'r', isSelf: true, senderName: '本人', text: '周末见面。', sentAtMs: null, replyToMessageId: null }])
+  const settings = { ...options, insight: { ...options.insight, read } }
+  answer = (_path, _body, response) => responses(response, [textItem('示例报告')])
+  const first = await new PiRuntime(directory).run({ ...input, insightSession: { ...input.insightSession, initialScope: '全部' } }, settings)
+  await new PiRuntime(directory).run({ ...input, checkpoint: first.checkpoint, prompt: '核对引用 sample@example.invalid' }, settings)
+  expect(requests).toHaveLength(2)
+  for (const body of requests) {
+    expect(JSON.stringify(body.input)).toContain(id + ' 我: 周末见面。')
+    expect(JSON.stringify(body.input)).not.toContain('sample@example.invalid')
+  }
+  expect(events.flatMap(event => event.type === 'request' ? event.spans : [])).toMatchObject([{ messageId: id }])
+}, 30000)
+
+it('首次附上的完整聊天经过 Pi 原生压缩时，中段回复进入摘要请求，回查仍按编号进行', async () => {
+  const marker = '我把参谋的帽子摘了。你说，我听。'
+  const text = '聊'.repeat(3000) + marker
+  const { input, options, events, span } = sample(text)
+  const read = createInsightReader({ taskId: '1', createdAtMs: 0, sourceStartTimeMs: null, sourceEndTimeMs: null,
+    scope: { kind: 'all' }, timezone: 'UTC', sources: [{ messageId: '1', revision: 'r' }] },
+  async () => [{ id: '1', revision: 'r', isSelf: true, senderName: '本人', text, sentAtMs: null, replyToMessageId: null }])
+  answer = (_path, body, response) => {
+    if (JSON.stringify(body.input?.[0]).includes('context summarization assistant')) return responses(response, [textItem('已读到这次谈话。')])
+    const last = body.input?.findLast(item => item.type === 'function_call_output')
+    if (String(last?.output).includes(marker) || requests.length > 5) return responses(response, [textItem('已回查')])
+    responses(response, [{ type: 'function_call', id: 'fc_' + requests.length, call_id: 'call_' + requests.length,
+      name: 'read_messages', arguments: '{"messageId":"1"}' }], requests.length === 1 ? 14050 : 100)
+  }
+  const result = await new PiRuntime(directory).run({ ...input, model: { ...model, contextWindow: 16000, maxTokens: 2000 },
+    insightSession: { ...input.insightSession, initialScope: '全部' } }, { ...options, insight: { ...options.insight, read } })
+  expect(result.text).toBe('已回查')
+  expect(events.filter(event => event.type === 'request').map(event => [event.kind, event.spans])).toEqual([
+    ['inference', [span]], ['compaction', []], ['inference', []], ['inference', [span]],
+  ])
+  expect(JSON.stringify(requests[1].input)).toContain(marker)
+  expect(requests.at(-1)?.input?.findLast(item => item.type === 'function_call_output')?.output).toContain(marker)
 }, 30000)
 
 it('大窗口的独立输入预算尚有余量时，直接送阅原文成稿', async () => {

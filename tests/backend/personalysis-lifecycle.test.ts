@@ -70,7 +70,7 @@ test('维度引用未知场景时提示核对编号与本人发言，修正后�
   expect(requests).toHaveLength(2)
   expect(requests[1].checkpoint).toBe('draft')
   expect(requests[1].systemPrompt).toBe(requests[0].systemPrompt)
-  for (const rule of ['完整 Markdown 报告', '[场景短语](cite:101,102)', 'isSelf 为 true 的本人发言']) expect(requests[1].prompt).toContain(rule)
+  for (const rule of ['完整 Markdown 报告', '[场景短语](cite:101,102)', '标为「我」的本人发言']) expect(requests[1].prompt).toContain(rule)
   expect(ai.getReport(task.id).dimensions.EI).toMatchObject({ direction: null, sources: [{ messageId: '1' }] })
   expect(await ai.readInsightCitation({ taskId: task.id, citationId: 'c1' })).toMatchObject({ status: 'available', highlightIds: ['1'] })
 })

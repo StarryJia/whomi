@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs'
 import { cp, mkdtemp, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { meetingChat, meetingModel, meetingScenes } from './fixtures/pi-insight-model.mjs'
+import { pagedMeetingChat, meetingModel, meetingScenes } from './fixtures/pi-insight-model.mjs'
 
 test('额度失败后取消换模、拒绝无效模型，重启后跨服务商接续原报告', async ({}, info) => {
   test.setTimeout(150_000)
@@ -12,7 +12,7 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
   await writeFile(info.outputPath('profile-path.txt'), directory)
   await writeFile(join(directory, 'probe.cjs'), 'module.exports = () => async () => true')
   const file = info.outputPath('合成聚会聊天.json')
-  await writeFile(file, JSON.stringify(meetingChat(8)))
+  await writeFile(file, JSON.stringify(pagedMeetingChat()))
   let originalCalls = 0
   const original = createServer(async (request, response) => {
     let raw = ''
@@ -57,7 +57,7 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
     const ids = await page.evaluate(async urls => {
       const api = window.whomi
       const provider = await api.settings.saveProvider({ name: '额度耗尽服务', baseUrl: urls[0], protocol: 'openai-responses', enabled: true, apiKey: 'synthetic-only' })
-      const model = await api.settings.saveModel({ providerId: provider.id, label: '原始分析模型', model: 'example', contextWindow: 128000, maxTokens: 8192, enabled: true })
+      const model = await api.settings.saveModel({ providerId: provider.id, label: '原始分析模型', model: 'example', contextWindow: 16000, maxTokens: 8192, enabled: true })
       const other = await api.settings.saveProvider({ name: '接续服务', baseUrl: urls[1], protocol: 'openai-completions', enabled: true, apiKey: 'synthetic-only' })
       const next = await api.settings.saveModel({ providerId: other.id, label: '接续分析模型', model: 'example', contextWindow: 64000, maxTokens: 8192, enabled: true })
       await api.settings.selectModel('analysis', model.id)

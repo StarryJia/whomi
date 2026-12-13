@@ -255,12 +255,15 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
   for (;;) {
     lastSuccessfulInferenceNumber = undefined
     diagnose({ phase: readPhase() })
-    const taskScope = JSON.stringify({ scope: snapshot.scope, timezone: snapshot.timezone, totalMessages: refs.size, ...remaining() })
+    const scope = { scope: snapshot.scope, timezone: snapshot.timezone, totalMessages: refs.size }
+    const taskScope = JSON.stringify({ ...scope, ...remaining() })
+    const initialScope = options.methodology.hostAdapter.version === '11' && !covered() &&
+      !Object.keys(state.coverage.partial).length ? JSON.stringify(scope) : undefined
     const prompt = [state.checkpoint ? '继续同一项洞察。' : '开始本次会话洞察。', taskScope, correction].join('\n')
     let result: RuntimeResult
     try {
       result = await options.run({ key: 'insight:' + snapshot.taskId, model, thinkingLevel: options.thinkingLevel, purpose: 'insight',
-        insightSession, checkpoint: state.checkpoint, systemPrompt: goal,
+        insightSession: { ...insightSession, initialScope }, checkpoint: state.checkpoint, systemPrompt: goal,
         prompt: covered() === refs.size ? completeReadingInstruction(refs.size) + '\n' + prompt : prompt }, callbacks)
     } catch (error) {
       signal.throwIfAborted()
@@ -340,7 +343,7 @@ export async function generatePiInsight(options: PiInsightOptions): Promise<Insi
       correctedStages.add(stage)
       correction = stage === 'reading' ? '尚有未读原文，请用 resumeCursor 继续取文后完成报告。'
         : error.message + ' 请重新提交完整 Markdown 报告，补齐四维元数据头、四维小节、个人观察与相处章节。' +
-          '在场景短语上使用 [场景短语](cite:101,102)，每个有方向或有引用的维度至少引用一条 isSelf 为 true 的本人发言。'
+          '在场景短语上使用 [场景短语](cite:101,102)，每个有方向或有引用的维度至少引用一条标为「我」的本人发言。'
     }
   }
 }

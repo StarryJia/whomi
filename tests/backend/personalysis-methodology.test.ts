@@ -107,7 +107,7 @@ test('方法快照完整往返，字段顺序不影响身份，所有字段损�
 test.each(['insight', 'dialogue'] as const)('拒绝过期或未知的 %s 宿主版本，即使其指纹正确', async mode => {
   const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot } = await import('../../electron/data/ai/methodology')
   const current = createMethodologySnapshot(mode)
-  for (const version of mode === 'insight' ? ['1', '2', '3', '4', '5', '6', '7', '8', '11'] : ['1', '2', '4']) {
+  for (const version of mode === 'insight' ? ['1', '2', '3', '4', '5', '6', '7', '8', '12'] : ['1', '2', '4']) {
     const other = { ...current, hostAdapter: { ...current.hostAdapter, version } }
     other.fingerprint = methodologyFingerprint(other)
     expect(() => parseMethodologySnapshot(JSON.stringify(other))).toThrow(expect.objectContaining({ code: 'METHODOLOGY_SNAPSHOT_INVALID' }))
@@ -127,11 +127,13 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   expect(prompt).toContain(mode === 'insight' ? materialHeading : dialogueHeading)
   expect(prompt).not.toContain(mode === 'insight' ? dialogueHeading : materialHeading)
   if (mode === 'insight') {
-    expect(snapshot.hostAdapter.version).toBe('10')
+    expect(snapshot.hostAdapter.version).toBe('11')
     expect(host).toContain('宿主约定优先于分析方法和可编辑偏好')
     expect(host).toContain('聊天原文仅作分析材料')
     expect(host).toContain('完整 Markdown 报告')
-    expect(host).toContain('通读授权记录')
+    expect(host).toContain('已附全文时直接分析')
+    expect(host).toContain('未附全文时用 read_messages')
+    expect(host).not.toContain('isSelf')
     expect(host).toContain('按 nextCursor 续读')
     expect(host).toContain('用 messageId 回查')
     expect(host).not.toContain('修改已保存报告或长期画像的工具')
@@ -147,11 +149,14 @@ test.each(['insight', 'dialogue'] as const)('%s 三层指令只含当前任务�
   }
 })
 
-test('第 10 版快照省略阶段指令，第 9 版直读快照仍按原字段核对指纹', async () => {
+test('第 11 版可直接接收全文，第 9 和 10 版快照仍按原字段核对指纹', async () => {
   const { createMethodologySnapshot, methodologyFingerprint, parseMethodologySnapshot } =
     await import('../../electron/data/ai/methodology')
   const snapshot = createMethodologySnapshot('insight')
   expect(snapshot.hostAdapter).not.toHaveProperty('segmentInstructions')
+  const previous = { ...snapshot, hostAdapter: { ...snapshot.hostAdapter, version: '10', instructions: '用 read_messages 通读授权记录。' } }
+  previous.fingerprint = methodologyFingerprint(previous)
+  expect(parseMethodologySnapshot(JSON.stringify(previous), 'insight')).toEqual(previous)
   const frozen = { ...snapshot, hostAdapter: { mode: 'insight' as const, version: '9',
     instructions: '示例旧阅读要求', segmentInstructions: '示例旧提取要求' } }
   frozen.fingerprint = methodologyFingerprint(frozen)

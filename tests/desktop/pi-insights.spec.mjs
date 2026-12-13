@@ -96,7 +96,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         await btn('暂停生成').click()
         await expect(btn('继续洞察')).toBeEnabled()
         const firstPage = track.find(event => event.action === 'try-outside')
-        expect(firstPage).toMatchObject({ previousArgs: {}, nextCursor: null, confirmed: count })
+        expect(firstPage).toMatchObject({ attached: true, nextCursor: null, confirmed: count })
         expect(firstPage.receivedIds).toHaveLength(count)
         await expect(page.getByText('已提交分析 4,600 / 4,600 条', { exact: true })).toBeVisible()
         paused = await task()
@@ -147,6 +147,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
       expect(model.state.wasMasked).toBe(true)
       expect(model.state.wasPseudo).toBe(true)
       expect(model.state.confirmed.size).toBe(count)
+      expect(track[0].attached).toBe(true)
       expect(track.some(event => event.action === 'mock-error')).toBe(false)
       expect(track.filter(event => event.action !== 'compaction').every(event =>
         event.tools.length === 1 && event.tools[0] === 'read_messages')).toBe(true)

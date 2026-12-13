@@ -66,6 +66,13 @@ export function readTurns(input) {
   return turns
 }
 
+export function attachedTranscript(input) {
+  const message = input.messages.find(message => message.role === 'user')
+  const text = messageText(message?.content)
+  const start = text.indexOf('\n发言人：')
+  return start < 0 ? undefined : parseReadResult('nextCursor: null' + text.slice(start))
+}
+
 export const early = '聚会总是我在张罗，这次我有点累。'
 export const correction = '上个月那次是我联系场地、约的人。这个月你来约，别把两次混在一起。'
 const detailQuote = '我发过时间了'
@@ -122,6 +129,13 @@ export function meetingChat(count, scene = imaginedQuote) {
   return { chatlab: { version: '0.0.2' }, meta: { name: '合成会话 · 聚会分工', platform: 'discord', type: 'direct', groupId: 'issue35-' + count, ownerId: 'self' }, members, messages }
 }
 
+// 较小窗口下需要分页，才能在重启时验证部分阅读进度。
+export function pagedMeetingChat() {
+  const chat = meetingChat(8)
+  chat.messages[6].content += '桌椅都已清点。'.repeat(500)
+  return chat
+}
+
 function reportDraft(firstId, lateId, detailId, imaginedId) {
   return markdownInsightDraft({
     dimensions: { EI: 'E / mild', SN: 'S / mild' },
@@ -161,10 +175,11 @@ export async function meetingModel({ count, observe, holdPage, profileDirectory,
       }
       if (event.tools.length !== 1 || event.tools[0] !== 'read_messages') throw Error('Unexpected available tools: ' + event.tools.join(','))
       const turns = readTurns(input)
-      const turn = turns.at(-1)
+      const attached = !turns.length && attachedTranscript(input)
+      const turn = turns.at(-1) ?? (attached ? { result: attached } : undefined)
       const records = turn?.result.messages ?? []
       const args = turn?.args
-      const trace = { ...event, toolCallId: turn?.callId, previousArgs: args, status: turn?.result.status,
+      const trace = { ...event, attached: !!attached, toolCallId: turn?.callId, previousArgs: args, status: turn?.result.status,
         receivedIds: records.map(item => item.id), nextCursor: turn?.result.nextCursor ?? null }
       if (overloadOnPage > 0 && records.length) {
         overloadOnPage--

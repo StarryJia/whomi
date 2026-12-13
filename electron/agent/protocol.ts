@@ -31,7 +31,8 @@ export type AgentRunInput = { thinkingLevel?: ThinkingLevel;
   taskId?: string
   reqNo?: number
   purpose?: 'insight'
-  insightSession?: { modelSessionKey?: string; processing: ProcessingSettings; headers?: Record<string, string>; fixedPromptLength?: number }
+  insightSession?: { modelSessionKey?: string; processing: ProcessingSettings; headers?: Record<string, string>; fixedPromptLength?: number
+    initialScope?: string }
   key: string
   checkpoint?: string | null
   model: AiModel

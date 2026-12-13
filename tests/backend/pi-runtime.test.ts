@@ -11,7 +11,7 @@ import { PiRuntime } from '../../electron/agent/runtime'
 import { diagnoseInsightFailure, insightFailureAction } from '../../electron/agent/insight-request-failure'
 import type { AiModel } from '../../src/shared/ai-contract'
 import { generatePiInsight, type PiInsightCheckpoint } from '../../electron/main/pi-insight-generation'
-import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
+import { createMethodologySnapshot, methodologyFingerprint } from '../../electron/data/ai/methodology'
 import { aiOperation } from '../../electron/main/ai-operation-diagnostics'
 import { defaultProcessing } from '../../src/shared/settings-contract'
 import type { InsightRuntimeEvent } from '../../electron/agent/protocol'
@@ -52,7 +52,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
   const options = () => ({ signal: new AbortController().signal, onText: () => {} })
   const input = (model: AiModel, prompt = '示例提问') => ({ key: 'example-thread', model, systemPrompt: '仅依据本轮许可材料回答。', prompt })
 
-  function overloadFixture() {
+  function overloadFixture(methodology = createMethodologySnapshot('insight')) {
     const states: PiInsightCheckpoint[] = []
     const events: InsightRuntimeEvent[] = []
     const runtime = new PiRuntime(directory)
@@ -64,7 +64,7 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
       snapshot: { taskId: '7', scope: { kind: 'all' }, timezone: 'UTC', createdAtMs: 0, sourceStartTimeMs: 0, sourceEndTimeMs: 0,
         sources: [{ messageId: source.id, revision: source.revision }] },
       conversationId: '1', model: { ...model, protocol: 'openai-responses' }, thinkingLevel: undefined,
-      methodology: createMethodologySnapshot('insight'), editablePrompt: '', processing: defaultProcessing, checkpoint, signal: controller.signal, operation, read,
+      methodology, editablePrompt: '', processing: defaultProcessing, checkpoint, signal: controller.signal, operation, read,
       save: async state => { states.push(structuredClone(state)) },
       run: (request, io) => runtime.run(request, { signal: controller.signal, onText: () => {}, insight: {
         read: io.read, record: async event => { events.push(event); return io.record(event) } } }),
@@ -252,8 +252,11 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     expect(receipt?.httpStatus).toBeUndefined()
   }, 20000)
 
-  it('resumes the native tool result after two explicit overloads, keeps receipts and never resends the saved report', async () => {
-    const fixture = overloadFixture()
+  it('resumes the v10 native tool result after two explicit overloads, keeps receipts and never resends the saved report', async () => {
+    const frozen = createMethodologySnapshot('insight')
+    frozen.hostAdapter = { mode: 'insight', version: '10', instructions: '用 read_messages 通读授权记录。' }
+    frozen.fingerprint = methodologyFingerprint(frozen)
+    const fixture = overloadFixture(frozen)
     const received: number[] = []
     const report = modelInsightMarkdown({ personal: '[周三散步](cite:1)。', relationship: '[约定散步](cite:1)。' })
     answer = response => {
@@ -361,7 +364,8 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     ]) })
     const expectedUsage = { inputTokens: 11, totalInputTokens: 15, cacheReadTokens: 4, outputTokens: 5 }
     expect(settled.filter(event => event.type === 'request')).toMatchObject([
-      { success: true, spans: [], usage: expectedUsage }, { success: true, spans: [{ messageId: '1' }], usage: expectedUsage },
+      { success: true, spans: [{ messageId: '1' }], usage: expectedUsage },
+      { success: true, spans: [{ messageId: '1', review: true }], usage: expectedUsage },
     ])
     const checkpoint = settled.find(event => event.type === 'checkpoint')!.checkpoint
     const protocols = fs.readFileSync(JSON.parse(checkpoint).sessionFile, 'utf8').trim().split('\n').map(line => JSON.parse(line).message)

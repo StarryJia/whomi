@@ -9,7 +9,7 @@ import { mkdirSync, realpathSync, existsSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { performance } from 'node:perf_hooks'
 import type { AgentRunInput, AgentRunResult, InsightRuntimeCallbacks } from './protocol'
-import { createInsightTool, observeInsightSession } from './insight-session'
+import { createInsightTool, initialInsightPrompt, observeInsightSession } from './insight-session'
 import { insightRequestError } from './insight-request-failure'
 import type { AiUsage } from '../../src/shared/ai-contract'
 import { modelContextLimit } from '../../src/shared/model-limits'
@@ -45,9 +45,11 @@ export class PiRuntime {
     const autonomous = input.insightSession
     mkdirSync(sessionDir, { recursive: true })
     let manager: ReturnType<typeof SessionManager.create>
+    let transcriptDigest: string | undefined
     if (input.checkpoint) {
       try {
-        const checkpoint = parsePrivateJson(input.checkpoint) as { sessionFile: unknown; leafId: unknown }
+        const checkpoint = parsePrivateJson(input.checkpoint) as { sessionFile: unknown; leafId: unknown; transcriptDigest?: unknown }
+        if (autonomous && typeof checkpoint.transcriptDigest === 'string') transcriptDigest = checkpoint.transcriptDigest
         if (typeof checkpoint.sessionFile !== 'string' || typeof checkpoint.leafId !== 'string' ||
           !existsSync(checkpoint.sessionFile) || dirname(realpathSync(checkpoint.sessionFile)) !== realpathSync(sessionDir) ||
           !checkpoint.sessionFile.endsWith('.jsonl')) throw new Error('invalid checkpoint')
@@ -125,6 +127,16 @@ export class PiRuntime {
       // 无用量时 Pi 可能低估中文原文。仅本次压缩保留最后一轮工具调用，以便按原游标重试。
       settingsManager.applyOverrides({ compaction: { reserveTokens: limits.contextWindow, keepRecentTokens: 0 } })
     }) : undefined
+    const retryTranscript = !!(transcriptDigest && autonomous?.initialScope)
+    if (retryTranscript) {
+      // 上次全文尚未确认送达。沿用同一会话，按当前模型容量重建首条，避免重放两份原文。
+      manager.resetLeaf()
+      transcriptDigest = undefined
+    }
+    const initial = (!input.checkpoint || retryTranscript) && autonomous?.initialScope && options.insight
+      ? await initialInsightPrompt(autonomous.initialScope, input.systemPrompt, autonomous.fixedPromptLength ?? 0, inputBudget, options.insight)
+      : undefined
+    const transcript = initial?.receipt ?? (transcriptDigest ? { digest: transcriptDigest, spans: [] } : undefined)
     const { session } = await createAgentSession({ cwd, agentDir, modelRuntime, model, resourceLoader: loader, settingsManager, sessionManager: manager,
       tools: reader ? ['read_messages'] : [], customTools: reader ? [reader.tool] : [], thinkingLevel: thinkingLevel ?? 'off' })
     if (useInsightResponses || capabilities?.supportsReasoningInclude === false) {
@@ -145,7 +157,7 @@ export class PiRuntime {
     }
     const observed = autonomous && options.insight
       ? observeInsightSession(session, manager, options.insight, autonomous.processing, input.systemPrompt, options.signal, reader,
-        { maxTokens: outputLimit, maxInputTokens: limits.maxInputTokens }, api, autonomous.fixedPromptLength, diagnostics)
+        { maxTokens: outputLimit, maxInputTokens: limits.maxInputTokens }, api, autonomous.fixedPromptLength, diagnostics, transcript)
       : undefined
     let text = ''
     let firstTokenMs: number | undefined
@@ -214,7 +226,7 @@ export class PiRuntime {
     options.signal.addEventListener('abort', abort, { once: true })
     try {
       if (options.signal.aborted) throw abortError()
-      await session.prompt(input.prompt, { expandPromptTemplates: false })
+      await session.prompt(initial?.prompt ?? input.prompt, { expandPromptTemplates: false })
       await observed?.flush()
       if (options.signal.aborted) throw options.signal.reason?.name === 'TimeoutError' ? modelTimeout() : abortError()
       if (stopReason === 'aborted') throw failure('UPSTREAM_ABORTED', '模型服务中断了回答，请重试。')
@@ -235,7 +247,7 @@ export class PiRuntime {
       const sessionFile = manager.getSessionFile()
       const leafId = manager.getLeafId()
       if (!sessionFile || !leafId) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
-      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}), text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint: JSON.stringify({ sessionFile, leafId }) }
+      return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}), text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint: JSON.stringify({ sessionFile, leafId, transcriptDigest: transcript?.digest }) }
     } catch (error) {
       const timedOut = !options.signal.aborted && input.purpose === 'insight' && error instanceof Error && isProviderTimeout(error)
       const mapped = timedOut ? modelTimeout() : error instanceof Error ? error : new BoundaryError('MODEL_REQUEST_FAILED')
