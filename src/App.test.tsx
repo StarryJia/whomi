@@ -77,12 +77,12 @@ describe('Whomi 首页', () => {
     expect(screen.getByRole('button', { name: '收起侧栏' })).toHaveFocus()
   })
 
-  it('没有称呼或只有空白时仅显示 Hello', () => {
+  it('重新渲染时保留当前题词', () => {
     const { rerender } = render(<App />)
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Hello$/)
+    const title = screen.getByRole('heading', { level: 1 }).textContent
 
-    rerender(<App displayName="   " />)
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Hello$/)
+    rerender(<App />)
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(title)
   })
 
   it.each([false, true])('展开后点击 Logo 返回首页并保持展开，窄屏：%s', async (isMobile) => {
@@ -109,15 +109,11 @@ describe('Whomi 首页', () => {
     }
   })
 
-  it('保留完整长称呼并去除首尾空白', () => {
-    const displayName = '一个很长但仍应完整保留的中文称呼'.repeat(5)
-    render(<App displayName={`  ${displayName}  `} />)
-
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      `Hello，${displayName}`,
-    )
-    expect(screen.getByRole('button', { name: /进入个人总览/ })).toHaveAccessibleName(
-      new RegExp(`^Hello，${displayName}`),
+  it('总览入口为辅助技术提供题词、英文和出处', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
+    render(<App />)
+    expect(screen.getByRole('button', { name: '进入个人总览' })).toHaveAccessibleDescription(
+      '人通过“你”而成为“我”。 Man becomes an I through a You. 马丁·布伯《我与你》',
     )
   })
 
@@ -140,9 +136,7 @@ describe('Whomi 首页', () => {
         'true',
       )
     }
-    expect(within(screen.getByRole('main')).getByRole('heading')).toHaveTextContent(
-      /^Hello$/,
-    )
+    expect(within(screen.getByRole('main')).getByRole('button', { name: '进入个人总览' })).toBeVisible()
   })
 
   it('收展立即更新语义状态，并在重新打开页面后保留选择', async () => {
@@ -181,7 +175,7 @@ describe('Whomi 首页', () => {
       expect(destination).toHaveAttribute('aria-disabled', 'true')
       await user.click(destination)
     }
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Hello$/)
+    expect(screen.getByRole('button', { name: '进入个人总览' })).toBeVisible()
     expect(screen.getByRole('button', { name: '展开侧栏' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -205,7 +199,7 @@ describe('Whomi 首页', () => {
     })
     render(<App />)
 
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Hello$/)
+    expect(screen.getByRole('button', { name: '进入个人总览' })).toBeVisible()
     await user.click(screen.getByRole('button', { name: '收起侧栏' }))
     expect(screen.getByRole('button', { name: '展开侧栏' })).toHaveAttribute(
       'aria-expanded',
@@ -226,6 +220,6 @@ describe('Whomi 首页', () => {
       'aria-expanded',
       'true',
     )
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(/^Hello$/)
+    expect(screen.getByRole('button', { name: '进入个人总览' })).toBeVisible()
   })
 })

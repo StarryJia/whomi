@@ -233,18 +233,6 @@ body:has(.desktop-shell) .cherry-panel-header { padding-top: calc(var(--desktop-
 .sidebar-navigation[inert] { opacity: .5; }
 .home:focus-visible { outline: 2px solid var(--focus); outline-offset: -6px; }
 .home.overview-home { display: block; }
-.greeting {
-  margin: 0;
-  max-width: 22ch;
-  font-size: clamp(30px, 3.1vw, 44px);
-  font-weight: 550;
-  letter-spacing: -0.025em;
-  line-height: 1.4;
-  text-align: center;
-  overflow-wrap: anywhere;
-  text-wrap: balance;
-}
-.greeting-name { word-break: normal; }
 .overview-empty { max-width: 36rem; text-align: center; }
 .overview-empty h1 { margin: 0; font-size: clamp(26px, 3vw, 34px); font-weight: 550; line-height: 1.4; }
 .overview-empty h1:focus { outline: none; }
@@ -311,7 +299,6 @@ body:has(.desktop-shell) .cherry-panel-header { padding-top: calc(var(--desktop-
     padding-right: 16px;
     padding-bottom: 12px;
   }
-  .greeting { font-size: clamp(28px, 7vw, 36px); }
   .sidebar-backdrop {
     position: fixed;
     inset: 0 0 0 var(--sidebar-collapsed);

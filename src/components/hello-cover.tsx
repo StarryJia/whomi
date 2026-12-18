@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from 'react'
 import clsx from 'clsx'
+import type { CoverEpigraph } from './cover-epigraphs'
 import './hello-cover.css'
 
 interface HelloCoverProps {
-  name: string
+  epigraph: CoverEpigraph
   buttonRef: RefObject<HTMLButtonElement | null>
   onEnter: () => void
   children: ReactNode | ((revealing: boolean) => ReactNode)
 }
 
-export function HelloCover({ name, buttonRef, onEnter, children }: HelloCoverProps) {
+export function HelloCover({ epigraph, buttonRef, onEnter, children }: HelloCoverProps) {
+  const copyId = useId()
   const [peeking, setPeeking] = useState(false)
   const [revealing, setRevealing] = useState(false)
   const [previewMounted, setPreviewMounted] = useState(false)
@@ -64,10 +66,14 @@ export function HelloCover({ name, buttonRef, onEnter, children }: HelloCoverPro
       if (revealing && event.target === event.currentTarget && event.propertyName === 'opacity') complete()
     }} />
     <div className="hello-cover-copy">
-      <h1 className="greeting">Hello{name && <>，<span className="greeting-name">{name}</span></>}</h1>
+      <div className="greeting" id={copyId}>
+        <h1>{epigraph.zh}</h1>
+        <p lang="en">{epigraph.en}</p>
+        <p className="epigraph-source">{epigraph.source}</p>
+      </div>
     </div>
     <button ref={buttonRef} className="greeting-action" type="button"
-      aria-label={`Hello${name ? `，${name}` : ''}，进入个人总览`} aria-disabled={revealing || undefined}
+      aria-label="进入个人总览" aria-describedby={copyId} aria-disabled={revealing || undefined}
       onPointerEnter={event => {
         if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
         setPreviewMounted(true)

@@ -3,15 +3,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { HelloCover } from './hello-cover'
+import { pickEpigraph } from './cover-epigraphs'
 
 function mountCover(onEnter = vi.fn()) {
-  const result = render(<HelloCover name="" buttonRef={createRef()} onEnter={onEnter}>
+  const result = render(<HelloCover epigraph={pickEpigraph()} buttonRef={createRef()} onEnter={onEnter}>
     <h2>示例总览内容</h2><button type="button">示例反馈操作</button>
   </HelloCover>)
   return { ...result, onEnter, button: screen.getByRole('button', { name: /进入个人总览/ }) }
 }
 
-describe('Hello 总览预览与进入过渡', () => {
+describe('题词封面的总览预览与进入过渡', () => {
   it('自动聚焦不显示键盘边框，Tab 导航保留焦点提示，鼠标按下后收起', () => {
     const { container, button } = mountCover()
     button.focus()
