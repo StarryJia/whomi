@@ -1,3 +1,6 @@
+import Checkbox from 'antd/es/checkbox'
+import AntSwitch from 'antd/es/switch'
+import Button from '../ui/button'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { X } from 'lucide-react'
 import { ExceptionNotice, useExceptionNoticeLayer } from '../ui/exception-notices'
@@ -36,24 +39,23 @@ export function Modal({ title, help, children, onClose, busy = false, className 
     if (event.shiftKey && (document.activeElement === first || !controls.includes(document.activeElement as HTMLElement))) { event.preventDefault(); last?.focus() }
     else if (!event.shiftKey && (document.activeElement === last || !controls.includes(document.activeElement as HTMLElement))) { event.preventDefault(); first.focus() }
   }}>
-    <header className="ms-modal-header"><div className="setting-name"><h2 id={titleId} tabIndex={-1}>{title}</h2>{help && <SettingHelp name={title}>{help}</SettingHelp>}</div><button type="button" className="ms-icon" aria-label={`关闭${title}`} disabled={busy} onClick={onClose}><X size={19} aria-hidden="true" /></button></header>
+    <header className="ms-modal-header"><div className="setting-name"><h2 id={titleId} tabIndex={-1}>{title}</h2>{help && <SettingHelp name={title}>{help}</SettingHelp>}</div><Button type="text" className="ms-icon" aria-label={`关闭${title}`} disabled={busy} onClick={onClose}><X size={19} aria-hidden="true" /></Button></header>
     {children}
   </dialog>
 }
 
 export function CheckBox({ checked, mixed = false, children, onChange, disabled = false }: { checked: boolean; mixed?: boolean; children: ReactNode; onChange: () => void; disabled?: boolean }) {
-  const ref = useRef<HTMLInputElement>(null)
-  useEffect(() => { if (ref.current) ref.current.indeterminate = mixed }, [mixed])
-  return <label className="ms-check"><input ref={ref} type="checkbox" checked={checked} disabled={disabled} onChange={onChange} />{children}</label>
+  return <Checkbox className="ms-check" indeterminate={mixed} checked={checked} disabled={disabled} onChange={onChange}>{children}</Checkbox>
 }
 
 export function Switch({ label, checked, onChange, disabled = false }: { label: string; checked: boolean; onChange: () => void; disabled?: boolean }) {
-  return <button type="button" role="switch" aria-label={label} aria-checked={checked} className={`ms-toggle ${checked ? 'is-on' : ''}`} disabled={disabled} onClick={onChange}><span /></button>
+  // 自动保存只响应点击、空格和回车，避免方向键意外修改隐私设置。
+  return <AntSwitch aria-label={label} checked={checked} disabled={disabled} onClick={onChange} />
 }
 
 export function LeaveDialog({ onSave, onDiscard, onContinue, busy, error }: { onSave: () => void; onDiscard: () => void; onContinue: () => void; busy: boolean; error?: string }) {
   return <Modal title="保存修改？" onClose={onContinue} busy={busy}>
     <div className="ms-modal-body"><p>有尚未保存的修改。</p>{error && <ExceptionNotice title="无法保存修改" detail={error} className="ms-error" />}</div>
-    <footer className="ms-modal-footer"><button className="ms-button" disabled={busy} onClick={onContinue}>继续编辑</button><button className="ms-button" disabled={busy} onClick={onDiscard}>放弃修改</button><button className="ms-button ms-primary" disabled={busy} onClick={onSave}>{busy ? '保存中…' : '保存并离开'}</button></footer>
+    <footer className="ms-modal-footer"><Button className="ms-button" disabled={busy} onClick={onContinue}>继续编辑</Button><Button className="ms-button" disabled={busy} onClick={onDiscard}>放弃修改</Button><Button type="primary" className="ms-button" disabled={busy} onClick={onSave}>{busy ? '保存中…' : '保存并离开'}</Button></footer>
   </Modal>
 }

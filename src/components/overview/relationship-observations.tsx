@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { ChevronRight } from 'lucide-react'
 import { aggregateRelationships } from '../../shared/insight-overview'
 import { dimensionKeys, type InsightDimensions } from '../../shared/conversation-insights'
@@ -53,7 +54,7 @@ export function RelationshipObservations({ observations, onRead }: {
       <ChevronRight aria-hidden="true" />
     </button>
       {!!item.sourceReports?.length && <div className="overview-insight-sources" aria-label="来源报告">
-        {item.sourceReports.map(report => <button type="button" key={report.id} onClick={() => onRead(report.id)}>{report.title} #{report.id}</button>)}
+        {item.sourceReports.map(report => <Button type="link" key={report.id} onClick={() => onRead(report.id)}>{report.title} #{report.id}</Button>)}
       </div>}
     </div>)}
   </section>

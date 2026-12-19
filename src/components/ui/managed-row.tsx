@@ -1,3 +1,4 @@
+import Button from './button'
 import { presentDiagnosticFailure as actionError } from '../../shared/failure-presentation'
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -58,8 +59,8 @@ export function DeleteListItem({ title, thread, description, onDelete, onDismiss
         {description?.content ?? <p className="reader-modal-description">{thread ? `将删除「${title}」的全部提问与回答。` : `将删除「${title}」的原文、成员、本人设置、关联 AI 对话和此会话的全部洞察报告。`}此操作无法撤销。</p>}
         {error && <ExceptionNotice title={description?.heading ? `${description.heading}失败` : '删除失败'} detail={error} className="import-error" />}
         <div className="reader-modal-footer">
-          <button type="button" className="reader-modal-btn" disabled={busy} onClick={onDismiss} autoFocus>取消</button>
-          <button type="button" className="reader-modal-btn reader-modal-btn-danger" disabled={busy} onClick={() => void remove()}>{busy ? '正在删除…' : '确认删除'}</button>
+          <Button disabled={busy} onClick={onDismiss} autoFocus>取消</Button>
+          <Button type="primary" danger disabled={busy} onClick={() => void remove()}>{busy ? '正在删除…' : '确认删除'}</Button>
         </div>
       </div>
     </div>
@@ -130,7 +131,7 @@ export function ManagedRow({ item, scope, className, active, disabled, children,
         {remove && <ContextMenu.Item className="cherry-menu-item" data-destructive="true" onSelect={() => setDeleting(true)}><Trash2 size={14} />删除</ContextMenu.Item>}
       </ContextMenu.Content></ContextMenu.Portal>
     </ContextMenu.Root>
-    {failure && <div className="conversation-list-error"><ExceptionNotice title="无法保存列表顺序" detail={failure.message} /><button type="button" onClick={() => void save(failure.change)}>重试</button></div>}
+    {failure && <div className="conversation-list-error"><ExceptionNotice title="无法保存列表顺序" detail={failure.message} /><Button type="link" onClick={() => void save(failure.change)}>重试</Button></div>}
     {deleting && remove && <DeleteListItem title={item.title} thread={scope !== 'conversations'} description={deleteDescription} returnFocus={button} onDismiss={() => setDeleting(false)} onDelete={remove} />}
   </>
 }

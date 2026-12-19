@@ -12,11 +12,12 @@
   min-height: 244px;
   width: 100%;
   border: 1px solid var(--line);
-  border-radius: 22px;
+  border-radius: 10px;
   background: var(--surface);
-  box-shadow: 0 3px 6px -4px #202b3826, 0 12px 32px -16px #202b382b;
 }
-.import-workspace > .import-dropzone {
+.import-workspace > .import-dropzone.ant-btn {
+  white-space: normal;
+  height: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -35,7 +36,7 @@
 @media (hover: hover) {
   .import-dropzone:enabled:hover {
     border-color: var(--import-edge);
-    box-shadow: 0 4px 8px -5px #64331c20, 0 14px 34px -15px #88411f30;
+    background: var(--import-tint);
   }
 }
 .import-workspace.is-dragging > .import-dropzone {
@@ -44,22 +45,10 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 13%, transparent);
 }
 .import-workspace > .import-folder {
-  margin-top: 8px;
   justify-self: center;
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
+  margin-top: var(--space-2);
   min-height: 44px;
-  padding: 0 13px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 14px;
-  cursor: pointer;
 }
-.import-folder:enabled:hover { color: var(--text); background: var(--hover); }
 .file-import.import-workspace:has(.import-guide) { padding-bottom: 0; }
 .import-guide {
   justify-self: center;
@@ -116,19 +105,7 @@
   gap: 6px;
 }
 .import-details header { display: flex; align-items: center; flex: none; gap: 12px; }
-.import-details header button {
-  display: grid;
-  place-items: center;
-  width: 40px;
-  height: 40px;
-  margin-left: auto;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text);
-  cursor: pointer;
-}
-.import-details header button:hover { background: var(--hover); }
+.import-details header .ant-btn { width: 40px; height: 40px; margin-left: auto; padding: 0; }
 .import-detail-list {
   min-height: 0;
   margin: 0;
@@ -148,7 +125,7 @@
 }
 .import-detail-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .import-detail-name h3 { margin: 0; font-size: 15px; font-weight: 550; }
-.import-detail-list .reader-modal-btn { flex: none; }
+.import-detail-list .ant-btn { flex: none; }
 .import-detail-state { padding: 2px 8px; border-radius: 6px; background: var(--hover); }
 .import-detail-state:is([data-state=processed], [data-state=saved], [data-state=duplicate]) { color: #395c40; background: #edf5ec; }
 .import-detail-state[data-state=committing] { color: #8a441d; background: #fff1df; }
@@ -166,17 +143,13 @@
 .import-step h2 { margin: 0 0 12px; font-size: 20px; font-weight: 550; }
 .import-step-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
 .import-muted { color: var(--text-muted); font-size: 14px; }
-.import-primary, .import-secondary { min-height: 44px; padding: 10px 20px; border: 1px solid var(--line); border-radius: var(--radius-control); background: var(--surface); color: var(--text); cursor: pointer; font: inherit; font-size: 14px; font-weight: 500; transition: background-color 120ms ease-out, border-color 120ms ease-out; }
-.import-primary { background: var(--focus); color: #fff; border-color: var(--focus); }
-.import-primary:hover { background: #e0431b; }
-.import-primary:active { background: #c23512; }
-.import-secondary:hover { background: var(--hover); }
-.import-secondary:active { background: var(--pressed); }
-.import-workspace button:disabled { opacity: .55; cursor: default; }
+.import-step-actions .ant-btn { min-height: 44px; padding-inline: var(--space-4); }
+.import-workspace [aria-disabled=true] { opacity: .6; cursor: default; }
 .import-entries, .import-results { list-style: none; padding: 0; margin: 16px 0; }
 .import-entries li + li { border-top: 1px solid var(--line); }
-.import-entries label { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding: 10px 0; cursor: pointer; }
-.import-entries input { flex: none; margin-top: 6px; accent-color: var(--focus); }
+.import-entries .ant-checkbox-wrapper { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 48px; padding: 10px 12px; cursor: pointer; }
+.import-entries label:hover { background: var(--hover); }
+.import-entries label:has(:checked) { background: var(--import-tint); }
 .import-entries small { display: block; color: var(--text-muted); }
 .import-candidate { min-width: 0; margin: 20px 0; padding: 16px; border: 1px solid var(--line); border-radius: 10px; }
 .import-candidate legend { padding: 0 8px; font-size: 16px; font-weight: 550; }

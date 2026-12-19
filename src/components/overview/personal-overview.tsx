@@ -1,3 +1,5 @@
+import TextArea, { type TextAreaRef } from 'antd/es/input/TextArea'
+import Button from '../ui/button'
 import { useEffect, useId, useRef, type RefObject, type ReactNode } from 'react'
 import { ArrowLeft, ArrowRight, ChevronRight, FileInput, MessageSquare, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { OverviewData, PreferenceEstimate, SourceReference, SparkDiscovery, SparkScene } from './types'
@@ -72,7 +74,7 @@ function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvail
   onOpenSource: (source: SourceReference) => void; isSourceAvailable: (source: SourceReference) => boolean
 }) {
   const id = useId()
-  const commentRef = useRef<HTMLTextAreaElement>(null)
+  const commentRef = useRef<TextAreaRef>(null)
   const entry = feedback.get(discovery.id)
   const sources = discovery.sources.filter((source) => scenes.some((scene) => scene.sourceIds.includes(source.id)))
   const unavailableSource = sources.some((source) => source.unavailable || !isSourceAvailable(source))
@@ -100,16 +102,16 @@ function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvail
     </div>
     <form className="overview-feedback" onSubmit={(event) => { event.preventDefault(); void feedback.submit(discovery.id) }}>
       <div className="overview-feedback-actions" role="group" aria-label="对这条发现的看法">
-        <button type="button" aria-pressed={entry.draft.vote === 'agree'} onClick={() => feedback.toggleVote(discovery.id, 'agree')}>
+        <Button color={entry.draft.vote === 'agree' ? 'primary' : 'default'} variant="outlined" aria-pressed={entry.draft.vote === 'agree'} onClick={() => feedback.toggleVote(discovery.id, 'agree')}>
           <ThumbsUp aria-hidden="true" />赞同
-        </button>
-        <button type="button" aria-pressed={entry.draft.vote === 'disagree'} onClick={() => feedback.toggleVote(discovery.id, 'disagree')}>
+        </Button>
+        <Button color={entry.draft.vote === 'disagree' ? 'primary' : 'default'} variant="outlined" aria-pressed={entry.draft.vote === 'disagree'} onClick={() => feedback.toggleVote(discovery.id, 'disagree')}>
           <ThumbsDown aria-hidden="true" />不赞同
-        </button>
-        <button type="button" onClick={() => commentRef.current?.focus()}><MessageSquare aria-hidden="true" />说说看法</button>
+        </Button>
+        <Button onClick={() => commentRef.current?.focus()}><MessageSquare aria-hidden="true" />说说看法</Button>
       </div>
       <label htmlFor={`${id}-comment`}>我的补充</label>
-      <textarea ref={commentRef} id={`${id}-comment`} rows={2} value={entry.draft.comment} placeholder="说说你的看法，也可以补充当时的情境。"
+      <TextArea ref={commentRef} id={`${id}-comment`} rows={2} value={entry.draft.comment} placeholder="说说你的看法，也可以补充当时的情境。"
         onChange={(event) => feedback.setComment(discovery.id, event.target.value)} />
       <div className="overview-feedback-footer">
         <div className="overview-feedback-state" role="status" aria-live="polite">
@@ -123,9 +125,9 @@ function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvail
           {entry.receipt?.analysis === 'pending' && <span className="overview-feedback-analysis">待后续分析</span>}
         </div>
         <div className="overview-feedback-submit">
-          {entry.error && <button type="button" disabled={entry.submitting || !feedback.canSave}
-            onClick={() => { void feedback.retry(discovery.id) }}>重试上次提交</button>}
-          <button type="submit" disabled={entry.submitting || !feedback.canSave || !entry.isDirty}>提交反馈</button>
+          {entry.error && <Button disabled={entry.submitting || !feedback.canSave}
+            onClick={() => { void feedback.retry(discovery.id) }}>重试上次提交</Button>}
+          <Button type="primary" htmlType="submit" disabled={entry.submitting || !feedback.canSave || !entry.isDirty}>提交反馈</Button>
         </div>
       </div>
     </form>
@@ -149,7 +151,7 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
   const noRecords = !data || data.materialStatus === 'none'
   const noAnalysis = data?.materialStatus === 'unanalysed'
   return <div className="personal-overview">
-    <button type="button" className="overview-return" aria-label="返回封面" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</button>
+    <Button type="text" className="overview-return" aria-label="返回封面" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</Button>
     <h1 ref={headingRef} tabIndex={-1}>个人总览</h1>
     <section className="overview-personality" aria-labelledby="overview-personality-title">
       <div className="overview-personality-header"><h2 id="overview-personality-title">你的人格倾向</h2>
@@ -159,16 +161,16 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
       {concealed ? <div className="overview-preferences">{dimensionKeys.map(axis => <div key={axis} className="overview-preference-row">
         <strong>{personalityDimensions[axis].name}</strong><span className="overview-masked-value" aria-hidden="true" /></div>)}</div>
       : status !== 'ready' ? <div className="overview-start" role={status === 'loading' ? 'status' : undefined}>
-        {status === 'loading' ? '正在读取个人总览…' : <>{readingError !== null && <ExceptionNotice {...(readingError ?? { title: '读取总览失败。' })} />} <button className="page-secondary" type="button" onClick={retry}>重试</button></>}
+        {status === 'loading' ? '正在读取个人总览…' : <>{readingError !== null && <ExceptionNotice {...(readingError ?? { title: '读取总览失败。' })} />} <Button onClick={retry}>重试</Button></>}
       </div> : <>{noRecords || noAnalysis ? <div className="overview-start">
         <p>{noRecords ? '导入一段聊天，回看自己在不同关系里的习惯。' : conversationTitle ? <>从「{conversationTitle}」开始，生成第一份会话洞察。</> : '选择一段聊天，生成第一份会话洞察。'}</p>
-        {(noRecords || onOpenConversation) && <button type="button" className="page-primary" onClick={noRecords ? onImport : onOpenConversation}>
-          {noRecords ? <FileInput aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}{noRecords ? '导入聊天记录' : '打开会话整理'}</button>}
+        {(noRecords || onOpenConversation) && <Button type="primary" size="large" onClick={noRecords ? onImport : onOpenConversation}>
+          {noRecords ? <FileInput size={17} aria-hidden="true" /> : <ArrowRight size={17} aria-hidden="true" />}{noRecords ? '导入聊天记录' : '打开会话整理'}</Button>}
       </div> : data?.materialStatus === 'partial' && <p className="overview-material-note">当前观察仅来自已分析的部分记录。</p>}
       <div className="overview-preferences">
         {dimensionKeys.map(axis => <PreferenceRow key={axis} axis={axis} estimate={data?.preferences?.[personalityDimensions[axis].id] ?? unknownEstimate} />)}
       </div>
-      {!noRecords && onOpenReport && !hasRelationshipObservations && <button className="overview-return" type="button" onClick={onOpenReport}>查看对话洞察<ChevronRight aria-hidden="true" /></button>}
+      {!noRecords && onOpenReport && !hasRelationshipObservations && <Button className="overview-return" type="text" onClick={onOpenReport}>查看对话洞察<ChevronRight aria-hidden="true" /></Button>}
       {children}</>}
       </section>
       <section className="overview-sparks" aria-labelledby="overview-sparks-title">

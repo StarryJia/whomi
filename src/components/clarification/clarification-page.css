@@ -11,16 +11,9 @@
 .clarification-question { display: grid; align-content: center; justify-items: center; min-height: 148px; padding: 24px 32px; border-radius: 14px; background: var(--surface); text-align: center; }
 .clarification-question h2 { margin: 0 auto; max-width: 34em; font-size: clamp(21px, 2vw, 24px); line-height: 1.55; font-weight: 650; text-wrap: balance; }
 .clarification-question > p { max-width: 65ch; margin: 10px auto 14px; font-size: 16px; line-height: 1.75; color: var(--text-muted); white-space: pre-wrap; }
-.clarification-source, .clarification-secondary, .clarification-switch {
-  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-  min-height: 44px; padding: 9px 14px; border: 1px solid var(--line); border-radius: 9px;
-  color: var(--text); background: var(--canvas); cursor: pointer;
-  font-size: 14px; font-weight: 500; line-height: 1.5;
-}
+.clarification-source, .clarification-secondary, .clarification-switch { min-height: 44px; }
 .clarification-page svg { flex: 0 0 auto; width: 19px; height: 19px; stroke-width: 1.7; }
 .clarification-source svg:last-child { width: 16px; }
-.clarification-source:hover:not(:disabled), .clarification-secondary:hover:not(:disabled), .clarification-switch:hover:not(:disabled) { background: var(--hover); border-color: #aeb8c5; }
-.clarification-source:active:not(:disabled), .clarification-secondary:active:not(:disabled), .clarification-switch:active:not(:disabled) { background: var(--pressed); }
 .clarification-page button:disabled, .clarification-page select:disabled { cursor: default; }
 .clarification-source:disabled { color: var(--text-muted); }
 .clarification-source-unavailable { display: block; margin-top: 8px; color: var(--text-muted); font-size: 13px; }

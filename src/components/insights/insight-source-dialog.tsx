@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { X } from 'lucide-react'
@@ -50,7 +51,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
   const [replyOrigin, setReplyOrigin] = useState<ReplyOrigin>()
   const [replyTarget, setReplyTarget] = useMessageJump()
   const scroll = useRef<HTMLDivElement>(null)
-  const rollbackButton = useRef<HTMLButtonElement>(null)
+  const navigation = useRef<HTMLDivElement>(null)
   const active = useRef<PendingRead | null>(null)
   const source = useRef<AvailableSource>(undefined)
   const retry = useRef<() => void>(() => {})
@@ -88,7 +89,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     const input = messageId === undefined ? { taskId, citationId } : { taskId, citationId, messageId }
     retry.current = () => { void locateCitation(index, messageId) }
     function fail(message: string) {
-      if (rollbackButton.current && document.activeElement === rollbackButton.current) {
+      if (navigation.current?.querySelector('button[data-rollback]:focus')) {
         scroll.current?.focus({ preventScroll: true })
       }
       setError(message)
@@ -158,7 +159,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     setAway(awayFromCitation(viewport, activeMessageId))
   })
 
-  function stepCitation(delta: -1 | 1, trigger: HTMLButtonElement) {
+  function stepCitation(delta: -1 | 1, trigger: HTMLElement) {
     if (!current) return
     const nextIndex = targetIndex + delta
     const targetId = current.highlightIds[nextIndex]
@@ -254,7 +255,7 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
     <div className="reader-modal-overlay" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
       <section className="insight-source-card">
         <header className="insight-source-heading"><div><h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p></div>
-          <button type="button" autoFocus className="insight-source-close" aria-label="关闭原文" onClick={onClose}><X aria-hidden="true" /></button>
+          <Button autoFocus type="text" className="insight-source-close" aria-label="关闭原文" icon={<X aria-hidden="true" />} onClick={onClose} />
         </header>
         {pending && pendingIndex === null && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
@@ -264,25 +265,25 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
         </div>
         {error && <div className="insight-source-error">
           <ExceptionNotice title={error} />
-          <button type="button" onClick={() => {
+          <Button onClick={() => {
             scroll.current?.focus({ preventScroll: true })
             retry.current()
-          }}>重试</button>
+          }}>重试</Button>
         </div>}
         {current && <footer className="insight-source-footer">
-          {replyOrigin && <button type="button" onClick={returnToReply}>返回引用位置</button>}
-          {away && <button type="button" onClick={() => {
+          {replyOrigin && <Button onClick={returnToReply}>返回引用位置</Button>}
+          {away && <Button onClick={() => {
             scroll.current?.focus({ preventScroll: true })
             void locateCitation(activeIndex, activeIndex === 0 ? undefined : activeMessageId)
-          }}>回到引用</button>}
+          }}>回到引用</Button>}
           <div className="insight-source-navigation">
             {pendingIndex !== null && <span role="status">正在定位第 {pendingIndex + 1} 条</span>}
-            <div className="insight-source-navigation-controls">
-              <button ref={rollbackIndex === 0 ? rollbackButton : undefined} type="button"
-                disabled={targetIndex === 0} onClick={event => stepCitation(-1, event.currentTarget)}>上一条</button>
+            <div ref={navigation} className="insight-source-navigation-controls">
+              <Button data-rollback={rollbackIndex === 0 || undefined}
+                disabled={targetIndex === 0} onClick={event => stepCitation(-1, event.currentTarget)}>上一条</Button>
               <span aria-live="polite" aria-atomic="true">{activeIndex + 1} / {current.highlightIds.length}</span>
-              <button ref={rollbackIndex === current.highlightIds.length - 1 ? rollbackButton : undefined} type="button"
-                disabled={targetIndex === current.highlightIds.length - 1} onClick={event => stepCitation(1, event.currentTarget)}>下一条</button>
+              <Button data-rollback={rollbackIndex === current.highlightIds.length - 1 || undefined}
+                disabled={targetIndex === current.highlightIds.length - 1} onClick={event => stepCitation(1, event.currentTarget)}>下一条</Button>
             </div>
           </div>
         </footer>}

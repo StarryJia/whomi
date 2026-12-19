@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { ModelSelector, ThinkingSelector, type ModelOption, type ThinkingLevel } from '../conversation-ai/model-selector'
@@ -43,8 +44,8 @@ export function InsightResumeModel({ task, models, reloadModels, busy, onCancel,
       : !options.length ? <p>请先在设置中添加可用模型。</p>
         : choice && !selected && <p role="status">模型配置已更新，请重新选择接续模型。</p>}
     <div className="insight-resume-actions">
-      <button type="button" className="analysis-secondary" disabled={busy} onClick={onCancel}>取消</button>
-      <button type="submit" className="analysis-primary" disabled={busy || !selected}>{busy ? '正在继续…' : '确认并继续'}</button>
+      <Button disabled={busy} onClick={onCancel}>取消</Button>
+      <Button type="primary" htmlType="submit" disabled={busy || !selected}>{busy ? '正在继续…' : '确认并继续'}</Button>
     </div>
   </form>
 }

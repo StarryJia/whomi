@@ -1,3 +1,5 @@
+import Button from './ui/button'
+import Radio from 'antd/es/radio'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { actionError, ManagedRow, ReaderDialog } from './ui/managed-row'
 import { ExceptionNotice } from './ui/exception-notices'
@@ -67,15 +69,15 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
     <section className="conversation-navigation" aria-label="会话">
       <div className={clsx('conversation-toolbar', wide && 'conversation-menu-wide')} role="group" aria-label="会话菜单">
         <Tooltip content={toggleLabel}>
-          <button ref={toggle} className="nav-control conversation-toggle" type="button" aria-label={toggleLabel}
+          <Button ref={toggle} className="nav-control conversation-toggle" type="text" aria-label={toggleLabel}
             aria-expanded={expanded} aria-controls="conversation-list" onClick={() => setExpanded(!expanded)}>
             <span className="control-icon"><ChevronRight className={clsx('drawer-chevron', expanded && 'is-expanded')} aria-hidden="true" /></span>
             <span className="control-label" aria-hidden="true">会话</span>
-          </button>
+          </Button>
         </Tooltip>
         {wide && <>
           <Tooltip content="导入会话">
-            <button className="conversation-tool" type="button" aria-label="导入会话" onClick={onImport}><Plus aria-hidden="true" /></button>
+            <Button className="conversation-tool" type="text" aria-label="导入会话" onClick={onImport}><Plus aria-hidden="true" /></Button>
           </Tooltip>
         </>}
       </div>
@@ -91,9 +93,9 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
               </ManagedRow>
             </li>)}
           </ul>}
-          {hasMore && <button className="conversation-load" type="button" disabled={loading} onClick={onLoadMore}>加载更多会话</button>}
+          {hasMore && <Button className="conversation-load" size="small" disabled={loading} onClick={onLoadMore}>加载更多会话</Button>}
           {error && <div className="conversation-list-error">
-            <button type="button" onClick={onRefresh}>重试会话列表</button>
+            <Button type="link" size="small" onClick={onRefresh}>重试会话列表</Button>
           </div>}
         </div>
       </div>
@@ -414,19 +416,19 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
       selectionButton.current?.focus({ preventScroll: true })
     }}>
     <header className="reader-header">
-      {onReturn && <button className="reader-return" type="button" onClick={onReturn}>
+      {onReturn && <Button className="reader-return" type="text" onClick={onReturn}>
         <ArrowLeft aria-hidden="true" />{returnLabel}
-      </button>}
+      </Button>}
       <div className="reader-heading-row"><h1 id="conversation-title" ref={heading} tabIndex={-1}>{conversation.title}</h1>
         <div className="reader-actions">
-          <button ref={selectionButton} className="reader-selection-toggle" type="button" aria-label="选择消息" disabled={referencesLocked}
+          <Button ref={selectionButton} className="reader-selection-toggle" aria-label="选择消息" disabled={referencesLocked}
             title={selectionMode ? '退出选择' : '选择消息'} aria-pressed={selectionMode} onClick={toggleSelectionMode}>
             <MousePointer2 aria-hidden="true" />
-          </button>
+          </Button>
           {analysisControl}
           {chatControl}
           <div className="reader-identity-entry">
-            <button ref={selfButton} className="reader-identity-toggle" type="button" aria-label="选择本人"
+            <Button ref={selfButton} className="reader-identity-toggle" aria-label="选择本人"
               title="选择本人" aria-haspopup="dialog" aria-expanded={selfModalOpen} onClick={() => {
                 selfReturnFocus.current = selfButton.current
                 setSelfOrigin('reader')
@@ -434,21 +436,21 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
                 void readMembers(false)
               }}>
               <UserRound aria-hidden="true" />
-            </button>
+            </Button>
             {showSelfHint && <span role="status" className="reader-identity-hint">可在这里选择本人</span>}
           </div>
         </div>
       </div>
-      {quoteReturnId && <button className="reader-return reader-quote-return" type="button" disabled={quoteBusy}
-        onClick={() => { void navigateQuote({ targetId: quoteReturnId }) }}><ArrowLeft aria-hidden="true" />返回引用位置</button>}
+      {quoteReturnId && <Button className="reader-return reader-quote-return" type="text" disabled={quoteBusy}
+        onClick={() => { void navigateQuote({ targetId: quoteReturnId }) }}><ArrowLeft aria-hidden="true" />返回引用位置</Button>}
       {quoteFailure && (!quoteFailure.pending || selection.selectedIds.has(quoteFailure.targetId)) && <p className="reader-source-note"><ExceptionNotice title="未找到原消息，请重试。" />{' '}
-        <button type="button" onClick={() => { void navigateQuote(quoteFailure) }}>重试定位</button></p>}
+        <Button type="link" onClick={() => { void navigateQuote(quoteFailure) }}>重试定位</Button></p>}
       {sourceStatus === 'unavailable' && !error ? <ExceptionNotice className="reader-source-note" title="原文不可用，请返回后重试。" /> : sourceStatus && sourceStatus !== 'unavailable' && <p className="reader-source-note" role="status">{sourceStatus === 'available'
         ? '已定位相关交流，可继续阅读前后文。' : '正在定位原文…'}</p>}
-      {error && <p className="reader-source-note"><ExceptionNotice title={sourceStatus === 'unavailable' ? '无法定位原文' : '会话读取失败'} detail={error} /> <button type="button" onClick={onRetry}>重新打开会话</button></p>}
+      {error && <p className="reader-source-note"><ExceptionNotice title={sourceStatus === 'unavailable' ? '无法定位原文' : '会话读取失败'} detail={error} /> <Button type="link" onClick={onRetry}>重新打开会话</Button></p>}
     </header>
     <div ref={scroll} className={clsx('reader-scroll', selectionMode && 'reader-selecting')} role="region" aria-label="聊天记录" tabIndex={0} aria-busy={loading} onScroll={rememberPosition}>
-      {beforeCursor && <button className="reader-load" type="button" disabled={loading} onClick={() => { void load('before') }}>加载前文</button>}
+      {beforeCursor && <Button className="reader-load" disabled={loading} onClick={() => { void load('before') }}>加载前文</Button>}
       {conversation.messages.length ? <ol className="message-list" role={selectionMode ? 'listbox' : undefined}
         aria-label={selectionMode ? '选择引用消息' : '会话消息'} aria-multiselectable={selectionMode ? true : undefined}>
         {conversation.messages.map((message, index) => {
@@ -477,7 +479,7 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
         </li>})}
       </ol> : !loading && !error && !sourceStatus ? <p className="reader-empty">这段会话还没有聊天记录。</p> : null}
       {loading && !sourceStatus && <p className="reader-empty" role="status">正在读取…</p>}
-      {afterCursor && <button className="reader-load" type="button" disabled={loading} onClick={() => { void load('after') }}>加载后文</button>}
+      {afterCursor && <Button className="reader-load" disabled={loading} onClick={() => { void load('after') }}>加载后文</Button>}
     </div>
     {composer}
     {selfModalOpen && (
@@ -488,60 +490,48 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
           <p className="reader-modal-description">{selfOrigin === 'insight' ? '请先选择本人，再开始会话洞察。' : '这段聊天里，哪位是你？'}</p>
           {selfError && <>
             <ExceptionNotice title={selfReadFailed ? '无法读取成员' : '无法保存本人设置'} detail={selfError} className="import-error" />
-            {selfReadFailed && <button type="button" className="reader-modal-btn" onClick={() => void readMembers(false)}>重新读取成员</button>}
+            {selfReadFailed && <Button onClick={() => void readMembers(false)}>重新读取成员</Button>}
           </>}
           <div className="reader-modal-body" role="radiogroup" aria-label="成员列表">
             {selfLoading ? <p className="reader-modal-empty">正在读取成员…</p> : selfReadFailed ? null : !members.length ? <p className="reader-modal-empty">该会话暂无成员。</p> : (
               members.map(member => {
                 const isSelected = selectedMemberId === member.id
                 return (
-                  <label key={member.id} className={clsx('reader-member-item', isSelected && 'is-selected')}>
-                    <div className="reader-member-info">
-                      <input
-                        type="radio"
-                        name="self-member"
-                        value={member.id}
-                        checked={isSelected}
-                        onChange={() => setSelectedMemberId(member.id)}
-                      />
+                  <Radio key={member.id} className={clsx('reader-member-item', isSelected && 'is-selected')}
+                    name="self-member" value={member.id} checked={isSelected}
+                    onChange={() => setSelectedMemberId(member.id)}>
+                    <span className="reader-member-info">
                       <span>{member.displayName}</span>
-                    </div>
-                    <div className="reader-member-badges">
                       {member.confirmedSelf && <span className="reader-member-badge is-self">当前本人</span>}
                       {!member.confirmedSelf && member.selfHint && <span className="reader-member-badge">来源推测</span>}
-                    </div>
-                  </label>
+                    </span>
+                  </Radio>
                 )
               })
             )}
           </div>
           <div className="reader-modal-footer">
             {members.some(m => m.confirmedSelf) && (
-              <button
-                type="button"
-                className="reader-modal-btn"
+              <Button
                 disabled={selfSaving}
                 onClick={() => { void handleConfirmSelf(null) }}
               >
                 清除本人
-              </button>
+              </Button>
             )}
-            <button
-              type="button"
-              className="reader-modal-btn"
+            <Button
               disabled={selfSaving}
               onClick={dismissIdentity}
             >
               取消
-            </button>
-            <button
-              type="button"
-              className="reader-modal-btn reader-modal-btn-primary"
+            </Button>
+            <Button
+              type="primary"
               disabled={selfLoading || selfReadFailed || selfSaving || !selectedMemberId || selectedMemberId === members.find(m => m.confirmedSelf)?.id}
               onClick={() => { void handleConfirmSelf(selectedMemberId) }}
             >
               {selfSaving ? '正在保存…' : '设为本人'}
-            </button>
+            </Button>
           </div>
         </div>
       </div>

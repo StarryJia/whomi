@@ -1,4 +1,6 @@
 // Adapted from Cherry Studio ModelDrawer/EditModelDrawer.tsx and AddModelFormPanel.tsx (AGPL-3.0).
+import Button from '../ui/button'
+import Input from 'antd/es/input'
 import { useId, useRef, useState } from 'react'
 import type { Provider, SettingsApi, SettingsModel, SettingsModelInput, SettingsModelWrite } from '../../shared/settings-contract'
 import { errorText, isModelBusy, Switch } from './common'
@@ -91,13 +93,13 @@ export function ModelEditor({ api, provider, models, existing, onClose, onSaved 
     if (draft[field] !== value) change({ [field]: value })
     if (commitNow && existing) void commit()
   }
-  return <ProviderSettingsDrawer title={existing ? '编辑模型' : '手动添加模型'} onClose={() => void close()} busy={!existing && saver.pending} footer={!existing ? <><button type="button" className="ms-button" disabled={saver.pending} onClick={onClose}>取消</button><button type="submit" form={`${prefix}-form`} className="ms-button ms-primary" disabled={saver.pending}>添加模型</button></> : undefined}>
+  return <ProviderSettingsDrawer title={existing ? '编辑模型' : '手动添加模型'} onClose={() => void close()} busy={!existing && saver.pending} footer={!existing ? <><Button className="ms-button" disabled={saver.pending} onClick={onClose}>取消</Button><Button type="primary" htmlType="submit" form={`${prefix}-form`} className="ms-button" disabled={saver.pending}>添加模型</Button></> : undefined}>
     <form id={`${prefix}-form`} ref={form} className="ms-form" noValidate onSubmit={event => { event.preventDefault(); void commit().then(ok => { if (ok && !existing) onClose() }) }}>
-      {([{ field: 'model', title: '模型标识' }, { field: 'label', title: '显示名称' }, { field: 'group', title: '分组' }] as const).map(({ field, title }) => <div className="ms-field" key={field}><label htmlFor={`${prefix}-${field}`}>{title}</label><input id={`${prefix}-${field}`} value={draft[field] ?? ''} disabled={field === 'model' && !!existing} onChange={event => { const value = event.target.value; change(field === 'model' ? { model: value, label: value, group: getDefaultGroupName(value, provider.id) } : { [field]: value }) }} onBlur={() => { if (existing) void commit() }} aria-invalid={!!errors[field]} />{errors[field] && <p className="ms-error" role="alert">{errors[field]}</p>}</div>)}
-      <button className="ms-text-button" type="button" aria-expanded={showMore} onClick={() => setShowMore(value => !value)}>更多设置</button>
+      {([{ field: 'model', title: '模型标识' }, { field: 'label', title: '显示名称' }, { field: 'group', title: '分组' }] as const).map(({ field, title }) => <div className="ms-field" key={field}><label htmlFor={`${prefix}-${field}`}>{title}</label><Input id={`${prefix}-${field}`} value={draft[field] ?? ''} disabled={field === 'model' && !!existing} onChange={event => { const value = event.target.value; change(field === 'model' ? { model: value, label: value, group: getDefaultGroupName(value, provider.id) } : { [field]: value }) }} onBlur={() => { if (existing) void commit() }} status={errors[field] ? 'error' : undefined} aria-invalid={!!errors[field]} />{errors[field] && <p className="ms-error" role="alert">{errors[field]}</p>}</div>)}
+      <Button type="link" className="ms-text-button" aria-expanded={showMore} onClick={() => setShowMore(value => !value)}>更多设置</Button>
       {showMore && <ModelParameters contextWindow={draft.contextWindow} maxTokens={draft.maxTokens} maxInputTokens={draft.maxInputTokens} errors={errors} busy={false} onChange={(field, value) => changeCapacity(field, value)} onCommit={(field, value) => changeCapacity(field, value, true)} />}
       <div className="settings-row"><span>启用模型</span><Switch label="启用模型" checked={draft.enabled} disabled={saver.pending} onChange={() => { change({ enabled: !draft.enabled }); if (existing) void commit() }} /></div>
-      {(saver.error || localError) && <div><ExceptionNotice title="无法保存模型" detail={saver.error || localError} className="ms-error" /><button type="button" className="ms-button" disabled={saver.pending} onClick={() => { void (async () => { try { if (stopRequired && existing) await api.stopModelTasks([existing.id]); setLocalError(''); await commit() } catch (cause) { setLocalError(errorText(cause)) } })() }}>{stopRequired ? '停止任务并重试' : '重试保存'}</button></div>}
+      {(saver.error || localError) && <div><ExceptionNotice title="无法保存模型" detail={saver.error || localError} className="ms-error" /><Button className="ms-button" disabled={saver.pending} onClick={() => { void (async () => { try { if (stopRequired && existing) await api.stopModelTasks([existing.id]); setLocalError(''); await commit() } catch (cause) { setLocalError(errorText(cause)) } })() }}>{stopRequired ? '停止任务并重试' : '重试保存'}</Button></div>}
     </form>
   </ProviderSettingsDrawer>
 }

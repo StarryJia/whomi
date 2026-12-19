@@ -45,23 +45,17 @@
 
 .exception-notice-symbol { flex: none; color: var(--focus); }
 .exception-notice-title { flex: auto; min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; line-height: 1.5; }
-.exception-notice-control {
+.exception-notice .exception-notice-control {
   display: grid;
   flex: none;
   place-items: center;
   width: 40px;
   height: 40px;
   padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
 }
-.exception-notice-control:hover { background: var(--hover); color: var(--text); }
-.exception-notice-control:active { background: var(--pressed); }
 .exception-notice-control:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.exception-notice-disclosure {
+.exception-notice .exception-notice-disclosure {
   width: 44px;
   height: 24px;
   margin: 0 auto 4px;
@@ -89,7 +83,7 @@
 .insight-notice-body > [role='alert'] { display: block; margin-top: 4px; }
 
 @media (pointer: coarse) {
-  .exception-notice-control { width: 44px; height: 44px; }
-  .exception-notice-disclosure { height: 32px; }
+  .exception-notice .exception-notice-control { width: 44px; height: 44px; }
+  .exception-notice .exception-notice-disclosure { height: 32px; }
   .insight-notice-link { min-height: 44px; }
 }

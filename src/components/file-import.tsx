@@ -1,3 +1,4 @@
+import Button from './ui/button'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { BookOpen, Download, FolderOpen } from 'lucide-react'
 import clsx from 'clsx'
@@ -138,14 +139,14 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
         <h2 ref={failureHeading} tabIndex={-1}>{failureTitle(failure.phase, failure.code)}</h2>
         {noticeDismissed && logError && <p className="import-muted" role="status">{logError}</p>}
         <div className="import-step-actions">
-          <button className="import-secondary" type="button" disabled={openingLog}
-            onClick={() => { void controller.openErrorLog() }}>查看错误日志</button>
-          <button className="import-primary" type="button" onClick={cancel}>取消导入</button>
+          <Button disabled={openingLog}
+            onClick={() => { void controller.openErrorLog() }}>查看错误日志</Button>
+          <Button type="primary" onClick={cancel}>取消导入</Button>
         </div>
       </div>
     ) : showInitial ? (
       <>
-        <button ref={choose} className="import-dropzone" type="button" aria-labelledby="import-picker-title" aria-describedby="import-picker-hint"
+        <Button ref={choose} className="import-dropzone" type="dashed" aria-labelledby="import-picker-title" aria-describedby="import-picker-hint"
           disabled={busy} aria-disabled={pickerOpen || undefined} onClick={() => { if (api) void controller.choose('files'); else input.current?.click() }}>
           <Download className="import-art" size={44} strokeWidth={1.6} aria-hidden="true" />
           <span className="import-picker-title" id="import-picker-title">
@@ -154,11 +155,11 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
           <span className="import-picker-hint" id="import-picker-hint">
             {api ? '可多选，也可将聊天文件或文件夹拖到这里' : '或将一份聊天文件拖到这里'}
           </span>
-        </button>
-        {api && <button className="import-folder" type="button" disabled={busy || pickerOpen}
+        </Button>
+        {api && <Button className="import-folder" type="text" disabled={busy || pickerOpen}
           onClick={() => { void controller.choose('directory') }}>
           <FolderOpen size={17} aria-hidden="true" />选择文件夹
-        </button>}
+        </Button>}
         <a className="import-guide" href={busy || pickerOpen ? undefined : 'https://whomi.fun/docs/import'}
           aria-disabled={busy || pickerOpen || undefined} target="_blank" rel="noopener noreferrer">
           <BookOpen size={19} strokeWidth={1.7} aria-hidden="true" />导入指引
@@ -180,7 +181,7 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
           已检查 {snapshot.counts.seen} 条记录 · 有效 {snapshot.counts.validRecords} 条 · 异常 {snapshot.counts.invalidRecords} 条
         </p>}
         <div className="import-step-actions">
-          <button className="import-secondary" type="button" onClick={cancel}>取消导入</button>
+          <Button onClick={cancel}>取消导入</Button>
         </div>
       </div>
     ) : snapshot && (

@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, CircleAlert, Pause } from 'lucide-react'
 import type { AnalysisTask, AnalysisUsage } from '../../shared/ai-contract'
@@ -86,14 +87,14 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
   }
   return <div className="insight-notice-body">
     <p ref={body} id={bodyId} className="insight-notice-message" data-expanded={expanded}>{text}</p>
-    {long && <button className="insight-notice-link" type="button" aria-expanded={expanded} aria-controls={bodyId}
-      onClick={() => setExpanded(value => !value)}>{expanded ? '收起' : '展开全文'}</button>}
+    {long && <Button type="link" size="small" className="insight-notice-link" aria-expanded={expanded} aria-controls={bodyId}
+      onClick={() => setExpanded(value => !value)}>{expanded ? '收起' : '展开全文'}</Button>}
     {time && Number.isFinite(time.getTime()) && <time dateTime={time.toISOString()}>{time.toLocaleString('zh-CN', { hour12: false })}</time>}
     <div className="insight-notice-actions">
-      <button type="button" className="insight-notice-link" disabled={copyState === 'pending'} aria-live="polite" onClick={() => void copy()}>
+      <Button type="link" size="small" className="insight-notice-link" disabled={copyState === 'pending'} aria-live="polite" onClick={() => void copy()}>
         {copyState === 'copied' ? '已复制' : '复制错误'}
-      </button>
-      {operationId && <button type="button" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>打开本次操作日志</button>}
+      </Button>
+      {operationId && <Button type="link" size="small" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>打开本次操作日志</Button>}
     </div>
     {copyState === 'failed' && <span role="alert">复制失败，可选中正文手动复制。</span>}
     {error && <span role="alert">{error}</span>}
@@ -177,9 +178,9 @@ export function InsightTaskDetails({ usage, range, outputSpeed }: { usage?: Anal
   const computed = known(usage?.outputTokens) && known(usage.durationMs) && usage.durationMs > 0
     ? usage.outputTokens * 1000 / usage.durationMs : outputSpeed ?? usage?.outputTokensPerSecond
   return <div className="insight-task-details">
-    <button type="button" className="insight-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
+    <Button className="insight-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
       详情<ChevronDown aria-hidden="true" />
-    </button>
+    </Button>
     <div id={id} hidden={!open}>
       <dl className="insight-usage" role="group" aria-label="分析用量">
         {range && <div className="insight-detail-wide"><dt>分析范围</dt><dd>{range}</dd></div>}

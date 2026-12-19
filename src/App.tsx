@@ -1,3 +1,6 @@
+import ConfigProvider from 'antd/es/config-provider'
+import zhCN from 'antd/es/locale/zh_CN'
+import Button from './components/ui/button'
 import { presentDiagnosticFailure } from './shared/failure-presentation'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react'
 import {
@@ -45,6 +48,27 @@ import wordmark from '../assets/branding/whomi-wordmark.png'
 import './styles.css'
 import './components/conversations.css'
 
+const desktopTheme = {
+  token: {
+    colorPrimary: '#c44620',
+    colorLink: '#b83b12',
+    colorText: '#26303d',
+    colorTextSecondary: '#5c6674',
+    colorBorder: '#d3d9e2',
+    colorBgLayout: '#f5f7f9',
+    colorBgTextHover: '#f0f3f6',
+    colorBgTextActive: '#e5eaf0',
+    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
+    fontSize: 14,
+    controlHeight: 32,
+    borderRadius: 6,
+    motion: false,
+  },
+  components: {
+    Button: { fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none' },
+  },
+}
+
 function UnavailableDestination({ label, icon }: { label: string; icon: ReactElement }) {
   return (
     <Tooltip
@@ -54,10 +78,10 @@ function UnavailableDestination({ label, icon }: { label: string; icon: ReactEle
         </>
       }
     >
-      <button className="nav-control" type="button" aria-label={label} aria-disabled="true">
+      <Button className="nav-control" type="text" aria-label={label} aria-disabled="true">
         <span className="control-icon">{icon}</span>
         <span className="control-label" aria-hidden="true">{label}</span>
-      </button>
+      </Button>
     </Tooltip>
   )
 }
@@ -460,7 +484,7 @@ function HomeShell({ conversations, overview, saveFeedback,
       feedback={feedback}>
       <RelationshipObservations observations={contributions} onRead={openLibrary} />
     </PersonalOverview>
-    {!concealed && reportsLoaded && reportsError && <p><ExceptionNotice title="报告列表读取失败" detail={reportsError} noticeKey="reports-list" /> <button type="button" onClick={refreshReports}>重试</button></p>}
+    {!concealed && reportsLoaded && reportsError && <p><ExceptionNotice title="报告列表读取失败" detail={reportsError} noticeKey="reports-list" /> <Button type="link" onClick={refreshReports}>重试</Button></p>}
   </>
 
   return (
@@ -495,17 +519,17 @@ function HomeShell({ conversations, overview, saveFeedback,
             </a>
             </Tooltip>
             <Tooltip content="收起侧栏">
-              <button
+              <Button
                 ref={toggleRef}
                 className="header-toggle"
-                type="button"
+                type="text"
                 aria-label="收起侧栏"
                 aria-expanded="true"
                 aria-controls="app-sidebar"
                 onClick={toggleSidebar}
               >
                 <PanelLeftClose aria-hidden="true" />
-              </button>
+              </Button>
             </Tooltip>
           </> : (
             <Tooltip content="展开侧栏">
@@ -526,22 +550,22 @@ function HomeShell({ conversations, overview, saveFeedback,
         </header>
         <nav className="sidebar-navigation" aria-label="主导航" inert={settingsLocked}>
           <Tooltip content="个人总览">
-            <button className="nav-control" type="button" aria-label="个人总览" aria-current={!settingsOpen && view === 'overview' ? 'page' : undefined} onClick={() => navigateFromSidebar(enterOverview)}>
+            <Button className="nav-control" type="text" aria-label="个人总览" aria-current={!settingsOpen && view === 'overview' ? 'page' : undefined} onClick={() => navigateFromSidebar(enterOverview)}>
               <span className="control-icon"><OverviewIcon className="sidebar-icon" aria-hidden="true" /></span>
               <span className="control-label" aria-hidden="true">个人总览</span>
-            </button>
+            </Button>
           </Tooltip>
           <Tooltip content="对话洞察">
-            <button className="nav-control" type="button" aria-label="对话洞察" aria-current={!settingsOpen && view === 'library' ? 'page' : undefined} onClick={() => navigateFromSidebar(() => openLibrary())}>
+            <Button className="nav-control" type="text" aria-label="对话洞察" aria-current={!settingsOpen && view === 'library' ? 'page' : undefined} onClick={() => navigateFromSidebar(() => openLibrary())}>
               <span className="control-icon"><InsightsIcon className="sidebar-icon" aria-hidden="true" /></span>
               <span className="control-label" aria-hidden="true">对话洞察</span>
-            </button>
+            </Button>
           </Tooltip>
           <Tooltip content="问一问">
-            <button className="nav-control" type="button" aria-label="问一问" aria-current={!settingsOpen && view === 'clarification' ? 'page' : undefined} onClick={() => navigateFromSidebar(openClarification)}>
+            <Button className="nav-control" type="text" aria-label="问一问" aria-current={!settingsOpen && view === 'clarification' ? 'page' : undefined} onClick={() => navigateFromSidebar(openClarification)}>
               <span className="control-icon"><AskIcon className="sidebar-icon" aria-hidden="true" /></span>
               <span className="control-label" aria-hidden="true">问一问</span>
-            </button>
+            </Button>
           </Tooltip>
           <UnavailableDestination label="心事屋" icon={<HeartRoomIcon className="sidebar-icon" aria-hidden="true" />} />
           <ConversationNavigation wide={open} conversations={reader.conversations} activeId={!settingsOpen && view === 'conversation' ? activeId : undefined}
@@ -561,13 +585,13 @@ function HomeShell({ conversations, overview, saveFeedback,
             error={reader.listError} onLoadMore={() => { void reader.loadMore() }} onRefresh={() => { void reader.refresh() }} />
         </nav>
         <footer className="sidebar-footer">
-          {api?.settings ? <button ref={settingsEntry} className="nav-control" type="button" aria-label="设置" aria-current={settingsOpen ? 'page' : undefined} onClick={() => {
+          {api?.settings ? <Button ref={settingsEntry} className="nav-control" type="text" aria-label="设置" aria-current={settingsOpen ? 'page' : undefined} onClick={() => {
             if (renameBusy.current) return
             closeMobile()
             setSettingsOpen(true)
           }}>
             <span className="control-icon"><Settings aria-hidden="true" /></span><span className="control-label" aria-hidden="true">设置</span>
-          </button> : <UnavailableDestination label="设置" icon={<Settings aria-hidden="true" />} />}
+          </Button> : <UnavailableDestination label="设置" icon={<Settings aria-hidden="true" />} />}
         </footer>
       </aside>
       {/* 设置返回时复用原阅读器的草稿、引用和滚动位置。 */}
@@ -637,8 +661,10 @@ function HomeShell({ conversations, overview, saveFeedback,
 
 export default function App(props: AppProps) {
   return (
-    <TooltipProvider delayDuration={350} skipDelayDuration={120}>
-      <ExceptionNoticeProvider><SidebarProvider><HomeShell {...props} /></SidebarProvider></ExceptionNoticeProvider>
-    </TooltipProvider>
+    <ConfigProvider locale={zhCN} theme={desktopTheme} wave={{ disabled: true }}>
+      <TooltipProvider delayDuration={350} skipDelayDuration={120}>
+        <ExceptionNoticeProvider><SidebarProvider><HomeShell {...props} /></SidebarProvider></ExceptionNoticeProvider>
+      </TooltipProvider>
+    </ConfigProvider>
   )
 }

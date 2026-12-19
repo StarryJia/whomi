@@ -1,3 +1,5 @@
+import Button from '../ui/button'
+import Input from 'antd/es/input'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ExceptionNotice } from '../ui/exception-notices'
 import { Check, ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
@@ -61,15 +63,15 @@ function CustomEndpoints({ draft, onChange, errors }: { draft: ProviderInput; on
     const error = errors[type] ?? (errors.baseUrl && !configured.length && type === defaultModelProtocol ? '请填写至少一个文本端点。' : '')
     return <div className="ms-field custom-endpoint" key={type}>
       <div className="custom-endpoint-label"><label htmlFor={id}>{name}</label>
-        {configured.length > 1 && value && (current === type ? <span>默认</span> : <button type="button" className="ms-text-button" aria-label={`将 ${name} 设为默认`} onClick={() => onChange({ ...draft, protocol: type, baseUrl: value, endpointUrls: urls })}>设为默认</button>)}</div>
-      <input type="url" id={id} value={value} placeholder="Base URL：https://example.com" onChange={event => updateEndpoint(type, event.target.value)}
+        {configured.length > 1 && value && (current === type ? <span>默认</span> : <Button type="link" className="ms-text-button" aria-label={`将 ${name} 设为默认`} onClick={() => onChange({ ...draft, protocol: type, baseUrl: value, endpointUrls: urls })}>设为默认</Button>)}</div>
+      <Input type="url" id={id} value={value} placeholder="Base URL：https://example.com" onChange={event => updateEndpoint(type, event.target.value)}
         aria-invalid={!!error} aria-describedby={error || preview ? id + '-help' : undefined} />
       {(error || preview) && <p id={id + '-help'} className={error ? 'ms-error' : 'ms-hint'} role={error ? 'alert' : undefined}>{error || preview}</p>}
     </div>
   }
   return <section aria-label="端点设置" className="custom-endpoints">
     <div className="setting-name"><h3>端点设置</h3><SettingHelp name="端点设置">填写接口根地址后可查看实际请求路径。</SettingHelp></div>{field('openai-completions')}{field('anthropic-messages')}
-    <button type="button" className="custom-endpoint-more" aria-expanded={expanded} aria-controls={prefix + '-more'} onClick={() => setExpanded(open => !open)}>更多设置<ChevronDown size={15} /></button>
+    <Button type="text" className="custom-endpoint-more" aria-expanded={expanded} aria-controls={prefix + '-more'} onClick={() => setExpanded(open => !open)}>更多设置<ChevronDown size={15} /></Button>
     <div id={prefix + '-more'} hidden={!expanded}>{field('openai-responses')}{field('google-generative-ai')}</div>
   </section>
 }
@@ -112,11 +114,11 @@ export function ProviderForm({ draft, provider, preset, errors, onChange, busy }
     }}>
       <div className="custom-avatar-preview">{avatar ? <img src={avatar} alt="已选服务商图片" /> : <span aria-label="默认头像">{Array.from(draft.name.trim())[0]?.toUpperCase() || 'P'}</span>}</div>
       <div className="custom-avatar-tools">
-        <button type="button" className="ms-button" onClick={() => { setPicking(false); upload.current?.click() }}><ImagePlus size={15} />图片上传</button>
-        <button type="button" ref={pickButton} className="ms-button" aria-expanded={picking} aria-controls={prefix + '-avatars'} onClick={() => setPicking(show => !show)}>内置头像</button>
-        <button type="button" className="ms-button" disabled={!draft.image && !draft.avatarId} onClick={() => {
+        <Button className="ms-button" onClick={() => { setPicking(false); upload.current?.click() }}><ImagePlus size={15} />图片上传</Button>
+        <Button ref={pickButton} className="ms-button" aria-expanded={picking} aria-controls={prefix + '-avatars'} onClick={() => setPicking(show => !show)}>内置头像</Button>
+        <Button className="ms-button" disabled={!draft.image && !draft.avatarId} onClick={() => {
           fileGeneration.current++; setImageError(undefined); setPicking(false); onChange({ ...draft, image: undefined, avatarId: undefined })
-        }}><RotateCcw size={14} />重置头像</button>
+        }}><RotateCcw size={14} />重置头像</Button>
       </div>
       {picking && <div className="custom-avatar-library" id={prefix + '-avatars'} role="group" aria-label="选择内置头像">{cherryProviderPresets.map(item => <button type="button" key={item.id} title={item.name} aria-label={`使用 ${item.name} 头像`} onClick={() => {
         fileGeneration.current++; setImageError(undefined); setPicking(false); onChange({ ...draft, image: undefined, avatarId: item.id }); pickButton.current?.focus()
@@ -125,14 +127,14 @@ export function ProviderForm({ draft, provider, preset, errors, onChange, busy }
       {imageError?.invalid ? <p className="ms-error" role="alert">{imageError.message}</p>
         : imageError && <ExceptionNotice title={imageError.message} className="ms-error" />}
     </div>
-    <div className="ms-field"><label htmlFor={`${prefix}-name`}>服务商名称<span aria-hidden="true" className="custom-required"> *</span></label><input id={`${prefix}-name`} aria-label="服务商名称" name="name" required placeholder="例如 OpenAI" value={draft.name} maxLength={100} onChange={event => edit('name', event.target.value)} aria-invalid={!!errors.name} aria-describedby={errors.name ? `${prefix}-name-error` : undefined} />{errors.name && <p id={`${prefix}-name-error`} className="ms-error" role="alert">{errors.name}</p>}</div>
+    <div className="ms-field"><label htmlFor={`${prefix}-name`}>服务商名称<span aria-hidden="true" className="custom-required"> *</span></label><Input id={`${prefix}-name`} aria-label="服务商名称" name="name" required placeholder="例如 OpenAI" value={draft.name} maxLength={100} onChange={event => edit('name', event.target.value)} status={errors.name ? 'error' : undefined} aria-invalid={!!errors.name} aria-describedby={errors.name ? `${prefix}-name-error` : undefined} />{errors.name && <p id={`${prefix}-name-error`} className="ms-error" role="alert">{errors.name}</p>}</div>
     {preset && <><div className="ms-field"><label htmlFor={`${prefix}-protocol`}>连接协议</label><ProtocolSelect id={`${prefix}-protocol`} value={draft.protocol} disabled={busy} onChange={value => onChange(changePresetProtocol(draft, value, preset))} />{errors.protocol && <p className="ms-error" role="alert">{errors.protocol}</p>}</div>
-    <div className="ms-field"><label htmlFor={`${prefix}-address`}>接口地址</label><input id={`${prefix}-address`} name="baseUrl" type="url" value={draft.baseUrl} placeholder={draft.protocol === 'google-generative-ai' ? 'https://api.example.com/v1beta' : draft.protocol === 'anthropic-messages' ? 'https://api.example.com' : 'https://api.example.com/v1'} onChange={event => edit('baseUrl', event.target.value)} aria-invalid={!!errors.baseUrl} aria-describedby={errors.baseUrl ? `${prefix}-address-error` : undefined} />{errors.baseUrl && <p id={`${prefix}-address-error`} className="ms-error" role="alert">{errors.baseUrl}</p>}</div>
+    <div className="ms-field"><label htmlFor={`${prefix}-address`}>接口地址</label><Input id={`${prefix}-address`} name="baseUrl" type="url" value={draft.baseUrl} placeholder={draft.protocol === 'google-generative-ai' ? 'https://api.example.com/v1beta' : draft.protocol === 'anthropic-messages' ? 'https://api.example.com' : 'https://api.example.com/v1'} onChange={event => edit('baseUrl', event.target.value)} status={errors.baseUrl ? 'error' : undefined} aria-invalid={!!errors.baseUrl} aria-describedby={errors.baseUrl ? `${prefix}-address-error` : undefined} />{errors.baseUrl && <p id={`${prefix}-address-error`} className="ms-error" role="alert">{errors.baseUrl}</p>}</div>
     </>}
     <div className="ms-field"><label htmlFor={`${prefix}-key`}>{provider?.hasCredential ? '替换密钥' : preset ? '密钥' : 'API 密钥'}</label>
       {provider?.hasCredential && <p className="ms-hint">{draft.apiKey === null ? '保存后清除密钥。' : '已保存密钥。'}</p>}
-      <div className="settings-key"><input id={`${prefix}-key`} type={showKey ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft.apiKey ?? ''} onChange={event => edit('apiKey', event.target.value || undefined)} placeholder={provider?.hasCredential ? '留空保留已存密钥' : '无需认证时可留空'} /><button type="button" className="ms-icon" aria-label={showKey ? '隐藏输入的密钥' : '显示输入的密钥'} onClick={() => setShowKey(value => !value)}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
-      {provider?.hasCredential && <button type="button" className="ms-text-button settings-fit" onClick={() => edit('apiKey', draft.apiKey === null ? undefined : null)}>{draft.apiKey === null ? '保留已存密钥' : '清除密钥'}</button>}
+      <div className="settings-key"><Input variant="borderless" id={`${prefix}-key`} type={showKey ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft.apiKey ?? ''} onChange={event => edit('apiKey', event.target.value || undefined)} placeholder={provider?.hasCredential ? '留空保留已存密钥' : '无需认证时可留空'} /><Button type="text" className="ms-icon" aria-label={showKey ? '隐藏输入的密钥' : '显示输入的密钥'} onClick={() => setShowKey(value => !value)}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</Button></div>
+      {provider?.hasCredential && <Button type="link" className="ms-text-button settings-fit" onClick={() => edit('apiKey', draft.apiKey === null ? undefined : null)}>{draft.apiKey === null ? '保留已存密钥' : '清除密钥'}</Button>}
     </div>
     {!preset && <CustomEndpoints draft={draft} onChange={onChange} errors={errors} />}
   </fieldset>

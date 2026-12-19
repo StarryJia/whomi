@@ -1,3 +1,5 @@
+import Button from '../ui/button'
+import Progress from 'antd/es/progress'
 import { BoundaryError } from '../../shared/boundary-error'
 import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
@@ -104,10 +106,10 @@ function References({ references, savedIds, onJump, onClear, onRemove, locked = 
   const ids = savedIds?.length ? savedIds : references.flatMap(range => range.messages.map(message => message.id))
   const count = onClear ? references.length : ids.length
   if (!count) return null
-  if (!references.length) return <button type="button" className="conversation-reference-chip" onClick={() => onJump(ids)}>
-    <FileText aria-hidden="true" />{count} 条引用</button>
+  if (!references.length) return <Button size="small" className="conversation-reference-chip" onClick={() => onJump(ids)}>
+    <FileText aria-hidden="true" />{count} 条引用</Button>
   return <div className="conversation-references" onMouseEnter={keep} onMouseLeave={leave}>
-    <button ref={anchor} type="button" className="conversation-reference-chip" aria-expanded={!!open}
+    <Button ref={anchor} size="small" className="conversation-reference-chip" aria-expanded={!!open}
       aria-controls={open ? popoverId : undefined} onKeyDown={event => {
         if (event.key === 'ArrowDown' || (event.key === 'Tab' && !event.shiftKey && open)) {
           event.preventDefault()
@@ -119,8 +121,8 @@ function References({ references, savedIds, onJump, onClear, onRemove, locked = 
         else { setOpen(false); onJump(ids) }
       }}>
       <FileText aria-hidden="true" />{count} {onClear ? '组引用' : '条引用'}<ChevronDown aria-hidden="true" />
-    </button>
-    {onClear && <button ref={clearButton} type="button" disabled={locked} className="conversation-icon-button" aria-label="清空全部引用" title="清空全部引用" onClick={onClear}><X aria-hidden="true" /></button>}
+    </Button>
+    {onClear && <Button ref={clearButton} type="text" disabled={locked} className="conversation-icon-button" aria-label="清空全部引用" title="清空全部引用" onClick={onClear}><X aria-hidden="true" /></Button>}
     {open && <Popover id={popoverId} anchor={anchor} above alignStart={!!onClear} label="引用预览" onClose={() => setOpen(false)} onMouseEnter={keep} onMouseLeave={leave}>
       <div ref={list} className="conversation-reference-list" onKeyDown={event => {
         if (event.key !== 'Tab') return
@@ -134,17 +136,17 @@ function References({ references, savedIds, onJump, onClear, onRemove, locked = 
         const first = reference.messages[0]
         const removeLabel = `移除第 ${index + 1} 组引用`
         return <div key={reference.id} className="conversation-reference-row">
-          <button type="button" className="conversation-reference-jump" onClick={() => { setOpen(false); onJump(ids, first?.id) }}>
+          <Button type="text" className="conversation-reference-jump" onClick={() => { setOpen(false); onJump(ids, first?.id) }}>
             <FileText aria-hidden="true" /><span><strong>引用 {index + 1} · {first?.senderName ?? '消息'}</strong>
             <span className="conversation-reference-summary"><span>{first?.text || '查看原文'}</span><small>· 共 {reference.messages.length} 条消息</small></span></span>
-          </button>
-          {onRemove && <button type="button" disabled={locked} className="conversation-icon-button conversation-reference-remove" aria-label={removeLabel} title={removeLabel} onClick={() => {
+          </Button>
+          {onRemove && <Button type="text" disabled={locked} className="conversation-icon-button conversation-reference-remove" aria-label={removeLabel} title={removeLabel} onClick={() => {
             const buttons = list.current?.querySelectorAll<HTMLButtonElement>('.conversation-reference-remove')
             const neighbor = buttons?.[index + 1] ?? buttons?.[index - 1]
             neighbor?.focus({ preventScroll: true })
             setOpen(neighbor ? 'pinned' : false)
             onRemove(reference.id)
-          }}><X aria-hidden="true" /></button>}
+          }}><X aria-hidden="true" /></Button>}
         </div>
       })}</div>
     </Popover>}
@@ -843,14 +845,14 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
   const failedRange = failedScope?.kind === 'dates'
     ? failedScope.startDate.replaceAll('-', '.') + '—' + failedScope.endDate.replaceAll('-', '.') : '全部记录'
   const analysisControl = <>
-    <button ref={analysisAnchor} type="button" className="conversation-analysis-trigger" aria-expanded={analysisOpen} aria-description={coverageDescription} title={coverageDescription}
+    <Button ref={analysisAnchor} className="conversation-analysis-trigger" aria-expanded={analysisOpen} aria-description={coverageDescription} title={coverageDescription}
       onClick={() => analysisOpen ? closeAnalysis() : openAnalysis()}>
       {analysisState === 'done' ? <Check aria-hidden="true" className="insight-complete-icon" /> : <InsightRing percentage={percentage} />}会话洞察
-    </button>
+    </Button>
     {analysisOpen && <Popover anchor={analysisAnchor} focusOnOpen label="会话洞察状态" onClose={closeAnalysis}>
       <section className="analysis-sheet">
-        <header className="analysis-sheet-title"><h3>会话洞察</h3><button type="button" className="insight-close"
-          aria-label="关闭会话洞察" onClick={closeAnalysis}><X aria-hidden="true" /></button></header>
+        <header className="analysis-sheet-title"><h3>会话洞察</h3><Button type="text" className="insight-close"
+          aria-label="关闭会话洞察" onClick={closeAnalysis}><X aria-hidden="true" /></Button></header>
         {analysisConfirming ? <>
           <p className="analysis-conversation">当前会话：{preparation?.title ?? title}</p>
           <InsightScopeFields value={analysisScope} onChange={scope => {
@@ -859,7 +861,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
             end={sourceEndTimeMs ?? (analysisScope.kind === 'all' ? currentScope?.sourceEndTimeMs : undefined)}
             loading={scopeLoading} available={!!adapter} />
           {scopeError && <p className="conversation-error"><ExceptionNotice title="无法读取对话范围" detail={scopeError} />{' '}
-            <button className="analysis-secondary" type="button" onClick={() => setScopeAttempt(value => value + 1)}>重试</button>
+            <Button onClick={() => setScopeAttempt(value => value + 1)}>重试</Button>
           </p>}
           <div className="analysis-model-row">
             <span>分析模型</span>
@@ -868,27 +870,27 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
               onSelect={id => { void chooseModel('analysis', id) }} />
             {insightLevels?.length ? <ThinkingSelector levels={insightLevels} value={analysisThinkingLevel} onSelect={setAnalysisThinkingLevel} disabled={modelSaving.analysis} /> : null}</div>
               : <div className="analysis-model-unavailable"><span>暂无可用模型</span>
-                {onConfigureModels && <button type="button" className="analysis-link" onClick={() => configureModels(true)}>去配置</button>}
+                {onConfigureModels && <Button type="link" size="small" onClick={() => configureModels(true)}>去配置</Button>}
               </div>}
           </div>
           <p className="analysis-notice">所选内容将发送至所选模型服务。</p>
           {modelErrors.analysis && <ExceptionNotice title="无法切换分析模型" detail={modelErrors.analysis} className="conversation-error" />}
           {analysisError && <ExceptionNotice title="无法开始会话洞察" detail={analysisError} className="conversation-error" />}
           <footer>
-            <button type="button" className="analysis-secondary" onClick={closeAnalysis}>取消</button>
+            <Button onClick={closeAnalysis}>取消</Button>
             {analysisError && selectedAnalysisModel && adapter?.prepareAnalysis && !preparing && !preparation &&
-              <button type="button" className="analysis-secondary" onClick={confirmAnalysis}>重新核对</button>}
-            <button type="button" disabled={!canStart} className="analysis-primary" onClick={analyze}>开始洞察</button>
+              <Button onClick={confirmAnalysis}>重新核对</Button>}
+            <Button type="primary" disabled={!canStart} onClick={analyze}>开始洞察</Button>
           </footer>
         </> : creationFailure ? <>
           <div className="analysis-progress-heading"><p className="analysis-conversation">当前会话：{title}</p><InsightStatus status={statusTitle} /></div>
           <p className="analysis-description">分析范围：{failedRange}</p>
           <ExceptionNotice title="无法开始会话洞察" detail={creationFailure.error} className="conversation-error" />
           <footer>
-            {reportAvailable && <button type="button" className="analysis-secondary" onClick={openReport}>查看上次报告</button>}
+            {reportAvailable && <Button onClick={openReport}>查看上次报告</Button>}
             {previous?.progress?.task && previous.phase !== 'done' &&
-              <button type="button" className="analysis-secondary" onClick={analysis.restorePrevious}>返回上次任务</button>}
-            <button type="button" className="analysis-primary" onClick={again}>重试生成</button>
+              <Button onClick={analysis.restorePrevious}>返回上次任务</Button>}
+            <Button type="primary" onClick={again}>重试生成</Button>
           </footer>
         </> : <>
           <div className="analysis-progress-heading"><p className="analysis-conversation">当前会话：{title}</p><InsightStatus status={statusTitle} /></div>
@@ -897,8 +899,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
             <div className="analysis-meter-values"><span>{completed !== undefined && total !== undefined
               ? `已提交分析 ${formatInsightNumber(completed)} / ${formatInsightNumber(total)} 条` : '—'}</span>
               {percentText && <strong>{percentText}</strong>}</div>
-            <div role="progressbar" aria-label="消息处理进度" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percentage}
-              className="analysis-track"><span style={{ width: `${percentage ?? 0}%` }} /></div>
+            <Progress aria-label="消息处理进度" aria-valuenow={percentage} percent={percentage} strokeColor="var(--focus)" showInfo={false} status="normal" />
           </div>
           <dl className="insight-task-runtime">
             <div><dt>已运行时间</dt><dd>{insightElapsed(runDuration)}</dd></div>
@@ -913,17 +914,17 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
             busy={!!analysis.resuming} onCancel={cancelAnalysisReplacement} onContinue={replacement => {
               void analysis.run(undefined, replacement).then(accepted => { if (accepted) setReplacingAnalysisModel(false) })
             }} /> : <footer>{analysisState === 'running'
-            ? <button type="button" disabled={analysis.stopping || waitingForStart} className="analysis-secondary" onClick={() => { void analysis.stop() }}>
-                {pauseSupported ? <Pause aria-hidden="true" /> : <Square aria-hidden="true" />}{pauseSupported ? '暂停生成' : '停止生成'}</button> : null}
+            ? <Button disabled={analysis.stopping || waitingForStart} onClick={() => { void analysis.stop() }}>
+                {pauseSupported ? <Pause aria-hidden="true" /> : <Square aria-hidden="true" />}{pauseSupported ? '暂停生成' : '停止生成'}</Button> : null}
             {analysisState !== 'running' && analysisState !== 'idle' &&
-              <button type="button" className={activeTask?.restartRequired ? 'analysis-primary' : 'analysis-secondary'}
-                autoFocus={replacingAnalysisModel && activeTask?.restartRequired} disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</button>}
-            {analysis.replaceable && <button ref={replaceAnalysisTrigger} type="button" className="analysis-secondary" disabled={analysis.stopping || !!analysis.resuming}
-              onClick={() => setReplacingAnalysisModel(true)}>更换模型并继续</button>}
-            {analysis.resumable && <button className="analysis-primary" type="button" disabled={analysis.stopping || !!analysis.resuming} onClick={() => { void analysis.run() }}>
-              {failure ? <RotateCw aria-hidden="true" /> : <Play aria-hidden="true" />}{failure ? '重试' : '继续洞察'}</button>}
+              <Button type={activeTask?.restartRequired ? 'primary' : 'default'}
+                autoFocus={replacingAnalysisModel && activeTask?.restartRequired} disabled={!!analysis.resuming} onClick={again}>{retryBeforeCreation ? '重试生成' : '再次洞察'}</Button>}
+            {analysis.replaceable && <Button ref={replaceAnalysisTrigger} disabled={analysis.stopping || !!analysis.resuming}
+              onClick={() => setReplacingAnalysisModel(true)}>更换模型并继续</Button>}
+            {analysis.resumable && <Button type="primary" disabled={analysis.stopping || !!analysis.resuming} onClick={() => { void analysis.run() }}>
+              {failure ? <RotateCw aria-hidden="true" /> : <Play aria-hidden="true" />}{failure ? '重试' : '继续洞察'}</Button>}
             {reportAvailable &&
-              <button type="button" className="analysis-primary" onClick={openReport}>查看报告<ArrowRight aria-hidden="true" /></button>}
+              <Button type="primary" onClick={openReport}>查看报告<ArrowRight aria-hidden="true" /></Button>}
           </footer>}
         </>}
       </section>
@@ -944,7 +945,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
       else clearDraftReferences()
     })} />
   const composerToolbar = <>
-    {!adapter?.models.length && onConfigureModels ? <button className="cherry-model-trigger" type="button" onClick={() => configureModels(false)}><Box aria-hidden="true" />配置模型</button>
+    {!adapter?.models.length && onConfigureModels ? <Button className="cherry-model-trigger" type="text" onClick={() => configureModels(false)}><Box aria-hidden="true" />配置模型</Button>
       : <ModelSelector label="对话模型" models={adapter?.models ?? []} value={selectedModel?.id ?? ''} disabled={submissionLocked || modelSaving.conversation}
         onSelect={id => { void chooseModel('conversation', id) }} />}
     {selectedModel && <ThinkingSelector levels={selectedModel.thinkingLevels} value={thinkingLevel} onSelect={setThinkingLevel} disabled={submissionLocked || modelSaving.conversation} />}
@@ -959,8 +960,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
     onSend={text => send(text)} onStop={() => { void stopChat() }} running={busy}
     sendDisabled={!canSend} disabled={restoring || threadListLoading || !!heldSubmission} onSubmittingChange={finishSubmitting}
     toolbar={composerToolbar} references={threadContentActive ? referenceControl : undefined} />
-  const chatControl = <button ref={chatAnchor} type="button" className="conversation-analysis-trigger conversation-chat-trigger" aria-expanded={panelOpen} aria-controls={panelId}
-    aria-label="AI 对话" title="AI 对话" onClick={() => setPanelOpen(true)}><MessageCircle aria-hidden="true" /><span>AI 对话</span></button>
+  const chatControl = <Button ref={chatAnchor} className="conversation-analysis-trigger conversation-chat-trigger" aria-expanded={panelOpen} aria-controls={panelId}
+    aria-label="AI 对话" title="AI 对话" onClick={() => setPanelOpen(true)}><MessageCircle aria-hidden="true" /><span>AI 对话</span></Button>
   return <div style={chatPane.style} className={`conversation-workspace${chatPane.dragging ? ' pane-resizing' : ''}${panelOpen ? ' has-ai-panel' : ''}`}>
     <div ref={source} className="conversation-source" inert={panelOpen && narrow}>{children({ analysisControl, chatControl, composer: null, panelOpen, referencesLocked: submissionLocked })}</div>
     <aside ref={aside} id={panelId} className="conversation-ai-panel" aria-label="AI 对话" role="complementary"
@@ -973,9 +974,9 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
       }}>
       {panelOpen && !narrow && chatPane.divider}
       {panelOpen && <div className="conversation-ai-drag-strip" aria-hidden="true" />}
-      <header className="conversation-ai-header"><button ref={historyAnchor} type="button" className="conversation-icon-button" aria-label={threadListOpen ? '收起对话列表' : '显示对话列表'} aria-expanded={threadListOpen} onClick={() => setThreadListOpen(value => !value)}><PanelLeft aria-hidden="true" /></button>
-        <h2>AI 对话</h2><button type="button" className="conversation-icon-button" aria-label="新建 AI 对话" title="新建 AI 对话" disabled={!adapter?.createThread || threadCreating || threadListLoading || restoring || submissionLocked} onClick={() => { void newThread() }}><SquarePen aria-hidden="true" /></button>
-        <button type="button" className="conversation-icon-button" aria-label="关闭 AI 对话" onClick={closePanel}><X aria-hidden="true" /></button></header>
+      <header className="conversation-ai-header"><Button ref={historyAnchor} type="text" className="conversation-icon-button" aria-label={threadListOpen ? '收起对话列表' : '显示对话列表'} aria-expanded={threadListOpen} onClick={() => setThreadListOpen(value => !value)}><PanelLeft aria-hidden="true" /></Button>
+        <h2>AI 对话</h2><Button type="text" className="conversation-icon-button" aria-label="新建 AI 对话" title="新建 AI 对话" disabled={!adapter?.createThread || threadCreating || threadListLoading || restoring || submissionLocked} onClick={() => { void newThread() }}><SquarePen aria-hidden="true" /></Button>
+        <Button type="text" className="conversation-icon-button" aria-label="关闭 AI 对话" onClick={closePanel}><X aria-hidden="true" /></Button></header>
       <div className="conversation-ai-body">
       {threadListOpen && <button type="button" className="conversation-thread-scrim" aria-label="关闭对话列表" tabIndex={-1} onClick={() => { setThreadListOpen(false); historyAnchor.current?.focus() }} />}
       {threadListOpen && <nav className="conversation-thread-list" aria-label="AI 对话列表">
@@ -1001,14 +1002,14 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
             setThreadListOpen(false)
             historyAnchor.current?.focus()
           }}><MessageCircle aria-hidden="true" /><span>{thread.title}</span></ManagedRow>)}
-        {threadListError && <p className="conversation-error"><ExceptionNotice title="对话列表操作失败" detail={threadListError} noticeKey={`chat-list:${conversationId}`} /> <button type="button" className="conversation-text-button" onClick={() => setThreadListAttempt(value => value + 1)}>重新加载对话</button></p>}
-        {!threads.length && !threadListLoading && adapter?.createThread && <button className="first-conversation" type="button" disabled={threadCreating} onClick={() => void newThread(true).catch(cause => { if (alive.current) setThreadListError(errorText(cause)) })}>
+        {threadListError && <p className="conversation-error"><ExceptionNotice title="对话列表操作失败" detail={threadListError} noticeKey={`chat-list:${conversationId}`} /> <Button className="conversation-text-button" onClick={() => setThreadListAttempt(value => value + 1)}>重新加载对话</Button></p>}
+        {!threads.length && !threadListLoading && adapter?.createThread && <Button className="first-conversation" block color="primary" variant="outlined" disabled={threadCreating} onClick={() => void newThread(true).catch(cause => { if (alive.current) setThreadListError(errorText(cause)) })}>
           <SquarePen aria-hidden="true" />开始新对话
-        </button>}
+        </Button>}
       </nav>}
       <div className="conversation-thread-content" data-composer-stage="" inert={threadListOpen}>
       <ExceptionNoticeScope active={threadContentActive}>
-      {!threadListOpen && threadListError && <div className="conversation-thread-error"><ExceptionNotice title="对话列表操作失败" detail={threadListError} noticeKey={`chat-list:${conversationId}`} /><button type="button" className="conversation-text-button" onClick={() => setThreadListAttempt(value => value + 1)}>重新加载对话</button></div>}
+      {!threadListOpen && threadListError && <div className="conversation-thread-error"><ExceptionNotice title="对话列表操作失败" detail={threadListError} noticeKey={`chat-list:${conversationId}`} /><Button className="conversation-text-button" onClick={() => setThreadListAttempt(value => value + 1)}>重新加载对话</Button></div>}
       <CherryMessages ref={messages} turns={turns} scopeKey={draftScope(conversationId, threadId)} running={busy || submissionLocked}
         active={threadContentActive} loading={restoring || threadListLoading} error={restoreError}
         onRetry={id => {
@@ -1017,8 +1018,8 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
         }}
         renderReferences={turn => <References references={turn.request.references} savedIds={turn.referenceIds} onJump={jump} />} />
       <div className="conversation-panel-composer">
-        {(sendError || (heldSubmission && !submitting && !chatRun.current && !restoring)) && <p className="conversation-error"><ExceptionNotice title={sendError ? '发送对话时出错' : '发送状态待确认，请再次确认。'} detail={sendError || undefined} />{(pendingAcceptance || heldSubmission) && <button type="button" className="conversation-text-button"
-          disabled={confirmingAcceptance} onClick={() => { void confirmPendingAcceptance() }}>确认发送状态</button>}</p>}
+        {(sendError || (heldSubmission && !submitting && !chatRun.current && !restoring)) && <p className="conversation-error"><ExceptionNotice title={sendError ? '发送对话时出错' : '发送状态待确认，请再次确认。'} detail={sendError || undefined} />{(pendingAcceptance || heldSubmission) && <Button className="conversation-text-button"
+          disabled={confirmingAcceptance} onClick={() => { void confirmPendingAcceptance() }}>确认发送状态</Button>}</p>}
         {modelErrors.conversation && <ExceptionNotice title="无法切换对话模型" detail={modelErrors.conversation} className="conversation-error" />}
         {editor}
       </div>

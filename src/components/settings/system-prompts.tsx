@@ -1,3 +1,6 @@
+import Button from '../ui/button'
+import Input from 'antd/es/input'
+import type { TextAreaRef } from 'antd/es/input/TextArea'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { SettingHelp } from './setting-help'
 import type { SettingsApi } from '../../shared/settings-contract'
@@ -21,14 +24,14 @@ export function SystemPrompts({ api, registerGuard, onBusy }: Props) {
   return <div className="prompt-settings">
     <div className="prompt-content">
       <h2 tabIndex={-1}>系统提示词</h2>
-      {!values ? <div className="prompt-load">{loadError ? <><ExceptionNotice title="无法读取提示词" detail={loadError} /><button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取</button></> : <p role="status">正在读取提示词…</p>}</div> :
+      {!values ? <div className="prompt-load">{loadError ? <><ExceptionNotice title="无法读取提示词" detail={loadError} /><Button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取</Button></> : <p role="status">正在读取提示词…</p>}</div> :
         <ul className="prompt-list">{promptCatalog.map(item => <li key={item.id} className={active === item.id ? 'is-editing' : undefined}>
           <div className="prompt-name"><span>{item.name}</span>
             <SettingHelp name={item.name}>
               <dl><dt>作用</dt><dd>{item.purpose}</dd><dt>对应功能</dt><dd>{item.feature}</dd></dl>
             </SettingHelp>
           </div>
-          <button className="prompt-edit" aria-label={`编辑${item.name}`} onClick={() => setActive(item.id)}>编辑</button>
+          <Button type="link" aria-label={`编辑${item.name}`} onClick={() => setActive(item.id)}>编辑</Button>
         </li>)}</ul>}
     </div>
     {active && values && <PromptEditor key={active} id={active} value={values[active]} api={api} registerGuard={registerGuard} onBusy={onBusy}
@@ -46,7 +49,7 @@ function PromptEditor({ id, value, api, onSaved, onClose, registerGuard, onBusy 
   const [leaving, setLeaving] = useState(false)
   const pending = useRef<(() => void) | null>(null)
   const saving = useRef(false)
-  const field = useRef<HTMLTextAreaElement>(null)
+  const field = useRef<TextAreaRef>(null)
   const dirty = draft !== value
   const name = promptCatalog.find(item => item.id === id)!.name
   const requestLeave = useCallback((action: () => void) => {
@@ -65,16 +68,16 @@ function PromptEditor({ id, value, api, onSaved, onClose, registerGuard, onBusy 
   return <>
     <Modal title={`编辑提示词 · ${name}`} className="prompt-drawer" busy={busy} onClose={() => requestLeave(onClose)}>
       <div className="prompt-editor-body">
-        <textarea ref={field} aria-label="提示词内容" aria-invalid={!!error && invalid} aria-describedby={error && !leaving && invalid ? 'prompt-save-error' : undefined}
+        <Input.TextArea ref={field} aria-label="提示词内容" status={error && invalid ? 'error' : undefined} aria-invalid={!!error && invalid} aria-describedby={error && !leaving && invalid ? 'prompt-save-error' : undefined}
           data-initial-focus value={draft} maxLength={maxPromptLength} disabled={busy} spellCheck={false}
           onChange={event => { setDraft(event.target.value); setError('') }} />
         {error && !leaving && (invalid ? <p id="prompt-save-error" className="ms-error" role="alert">{error}</p>
           : <ExceptionNotice title="无法保存提示词" detail={error} className="ms-error" />)}
       </div>
       <footer className="ms-modal-footer prompt-editor-footer">
-        <button className="prompt-restore" disabled={busy || draft === defaultPrompts[id]} onClick={() => { setDraft(defaultPrompts[id]); setError(''); field.current?.focus() }}>恢复默认</button>
-        <button className="ms-button" disabled={busy} onClick={() => requestLeave(onClose)}>取消</button>
-        <button className="ms-button ms-primary" disabled={busy || !dirty} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</button>
+        <Button type="text" className="prompt-restore" disabled={busy || draft === defaultPrompts[id]} onClick={() => { setDraft(defaultPrompts[id]); setError(''); field.current?.focus() }}>恢复默认</Button>
+        <Button className="ms-button" disabled={busy} onClick={() => requestLeave(onClose)}>取消</Button>
+        <Button type="primary" className="ms-button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</Button>
       </footer>
     </Modal>
     {leaving && <LeaveDialog busy={busy} error={error} onContinue={() => { setLeaving(false); pending.current = null }}

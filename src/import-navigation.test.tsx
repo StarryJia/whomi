@@ -131,7 +131,7 @@ it('恢复存储不可写时，侧栏导入仍保留当前待确认会话', asyn
   await screen.findByRole('checkbox', { name: '会话 a' })
   await user.click(screen.getByRole('button', { name: '个人总览' }))
   await openImport()
-  expect(await screen.findByRole('checkbox', { name: '会话 b' })).toBeVisible()
+  expect((await screen.findByRole('checkbox', { name: '会话 b' })).closest('label')).toBeVisible()
   expect(api.prepareImport).toHaveBeenCalledTimes(1)
 })
 

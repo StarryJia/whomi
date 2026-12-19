@@ -13,21 +13,17 @@
 .mp-setting-detail { margin-top: 14px; padding-right: 72px; }
 .mp-field-label { display: inline-flex; margin-bottom: 8px; color: var(--text); font-size: 13px; font-weight: 500; }
 .mp-number-field { display: flex; width: fit-content; max-width: 100%; align-items: center; gap: 0; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
-.mp-number-field input { min-width: 0; width: 86px; height: 42px; padding: 8px 4px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; caret-color: var(--focus); }
+.mp-number-field input { min-width: 0; width: 86px; height: 36px; padding: 6px 4px; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; text-align: center; font-variant-numeric: tabular-nums; appearance: textfield; caret-color: var(--focus); }
 .mp-number-field input::-webkit-inner-spin-button, .mp-number-field input::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
-.mp-number-field:has(input:focus) { border-color: var(--text-muted); box-shadow: 0 0 0 2px var(--line); }
+.mp-number-field:focus-within { border-color: var(--focus); box-shadow: 0 0 0 2px var(--selected); }
+.mp-number-field:has(input[aria-invalid=true]) { border-color: #a62d1c; }
 .mp-number-field input:focus-visible { outline: none; }
 .mp-number-row, .mp-rule-item { display: flex; align-items: center; gap: 6px; }
 .mp-number-row > span { font-size: 13px; color: var(--text-muted); }
-.mp-icon-button { display: inline-grid; place-items: center; flex: 0 0 44px; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 8px; color: var(--text-muted); background: transparent; cursor: pointer; }
-.mp-icon-button:hover { background: var(--hover); color: var(--text); }
-.mp-icon-button:active { background: var(--pressed); }
-.mp-icon-button:disabled { opacity: .4; cursor: default; background: transparent; }
+.mp-icon-button.ant-btn { flex: none; width: 36px; height: 36px; padding: 0; color: var(--text-muted); }
 .mp-error { margin: 6px 0 0; color: #a62d1c; font-size: 12px; line-height: 1.6; }
 .mp-rules-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; margin-bottom: 3px; }
 .mp-selected-count { color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.mp-text-button { min-height: 44px; padding: 4px 8px; border: 0; border-radius: 6px; color: var(--focus); background: transparent; font-size: 12px; cursor: pointer; }
-.mp-text-button:hover { background: #fff1eb; }
 .mp-rule-group { position: relative; min-width: 0; margin: 0; padding: 0; border: 0; border-bottom: 1px solid var(--line); }
 .mp-rule-group:last-child { border-bottom: 0; }
 .mp-rule-group-heading { display: flex; align-items: center; gap: 8px; min-width: 0; }

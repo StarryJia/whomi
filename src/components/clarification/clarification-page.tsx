@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from 'react'
 import { ArrowUp, Check, ChevronRight, History, Undo2 } from 'lucide-react'
 import clsx from 'clsx'
@@ -84,10 +85,10 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
       <h2>{question?.title ?? '目前还没有问题哦'}</h2>
       {question && <>
       <p>{question.context}</p>
-      <button className="clarification-source" type="button" disabled={!sourceAvailable}
+      <Button className="clarification-source" disabled={!sourceAvailable}
         onClick={() => { if (sourceAvailable && question.source) onOpenSource(question.source) }}>
         <History aria-hidden="true" />回顾那段情景<ChevronRight aria-hidden="true" />
-      </button>
+      </Button>
       {!sourceAvailable && <span className="clarification-source-unavailable">原文暂不可用。</span>}</>}
     </div>
 
@@ -97,10 +98,10 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
           {entry.receipt.persistence === 'preview' ? '已模拟提交，未保存。' : '回答已提交。'}
         </p>
         <p className="clarification-submitted-answer">{entry.answer?.text}</p>
-        <button ref={withdrawRef} className="clarification-secondary" type="button"
+        <Button ref={withdrawRef} className="clarification-secondary"
           disabled={Boolean(entry.pending) || !controller.canSubmit} onClick={() => void controller.withdraw(id)}>
           <Undo2 aria-hidden="true" />{entry.pending === 'withdraw' ? '正在撤回…' : entry.error === 'withdraw' ? '重试撤回' : '撤回回答'}
-        </button>
+        </Button>
       </div> : <>
         {question && <p className="clarification-choice-hint" id="clarification-choice-hint">
           {entry.mode === 'own' ? '自己回答' : !controller.canSubmit ? '暂时无法提交回答。' : '点击卡牌即提交，可撤回。'}
@@ -123,8 +124,8 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
         {entry.withdrawn && <p role="status">{entry.withdrawn.persistence === 'preview' ? '已模拟撤回，未保存。' : '回答已撤回，可重新作答。'}</p>}
         {entry.error && <div className="clarification-error">
           <ExceptionNotice title={entry.error === 'submit' ? '提交失败' : '撤回失败'} detail={entry.errorDetail} />
-          {entry.error === 'submit' && <button ref={retryRef} className="clarification-secondary" type="button" disabled={!canRetry}
-            onClick={() => question && void controller.retry(question, models)}>重试提交</button>}
+          {entry.error === 'submit' && <Button ref={retryRef} className="clarification-secondary" disabled={!canRetry}
+            onClick={() => question && void controller.retry(question, models)}>重试提交</Button>}
         </div>}
       </div>
     </div>
@@ -134,9 +135,9 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
         onSubmit={event => { event.preventDefault(); if (question && canSend) void controller.sendOwn(question, models) }}>
         {entry.mode === 'own' && !locked && <div className="clarification-composer-heading">
           <span>自己回答</span>
-          <button className="clarification-switch" type="button" onClick={() => controller.useCards(id)}>
+          <Button className="clarification-switch" onClick={() => controller.useCards(id)}>
             <Undo2 aria-hidden="true" />改用卡牌回答
-          </button>
+          </Button>
         </div>}
         <textarea ref={fieldRef} aria-label={ownPrompt} placeholder={ownPrompt} value={entry.draft} readOnly={locked} disabled={!question}
           rows={2} onFocus={() => controller.startOwn(id)}
@@ -148,7 +149,7 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
             onSelect={modelId => controller.setModel(id, modelId)} />
           {selectedModel && <ThinkingSelector levels={selectedModel.thinkingLevels} value={entry.thinkingLevel} disabled={locked}
             onSelect={level => controller.setThinkingLevel(id, level)} />}
-          <div className="conversation-send-tools"><button className="conversation-send" type="submit" aria-label="发送回答" disabled={!canSend}><ArrowUp aria-hidden="true" /></button></div>
+          <div className="conversation-send-tools"><Button className="conversation-send" type="primary" shape="circle" htmlType="submit" aria-label="发送回答" disabled={!canSend}><ArrowUp aria-hidden="true" /></Button></div>
         </div>
       </form>
       {question && <div className="clarification-composer-notes">

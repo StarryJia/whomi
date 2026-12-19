@@ -8,11 +8,10 @@
 .insight-source-heading > div { min-width: 0; overflow-wrap: anywhere; }
 .insight-source-heading h2 { margin: 0 0 8px; font-size: 23px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .insight-source-heading p { margin: 0; max-height: 12dvh; overflow-y: auto; color: var(--text-muted); }
-.insight-source-card button:where(:not(.message-quote)) { display: inline-flex; align-items: center; justify-content: center; gap: 6px; border: 1px solid var(--line); border-radius: 20px; padding: 6px 18px; background: var(--surface); color: var(--focus); cursor: pointer; }
-.insight-source-card button:where(:not(.message-quote)):disabled { color: var(--text-muted); background: var(--hover); cursor: default; opacity: .6; }
+.insight-source-card .ant-btn { min-height: 36px; padding-inline: 12px; }
 .insight-source-card button svg { width: 18px; height: 18px; }
-.insight-source-card .insight-source-close { flex-shrink: 0; padding: 4px; color: var(--text); border: 0; border-radius: 6px; }
-.insight-source-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px 10px; overflow-anchor: none; }
+.insight-source-card .insight-source-close { flex-shrink: 0; width: 36px; padding: 4px; }
+.insight-source-scroll { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: #b6c0cd transparent; padding: 8px 10px; overflow-anchor: none; }
 .insight-source-scroll .message-list { padding: 0; }
 .insight-source-scroll .message { display: flex; align-items: flex-start; gap: 12px; }
 .insight-source-scroll .message-text { border: 1px solid var(--line); border-radius: 12px; }
@@ -28,7 +27,6 @@
 .insight-source-navigation { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .insight-source-navigation-controls { white-space: nowrap; }
 .insight-source-error { display: flex; flex-shrink: 0; justify-content: flex-end; padding: 4px 10px; }
-.insight-source-card .insight-source-error button { padding: 4px 12px; }
 .insight-source-loading { padding: 14px 10px 8px; color: var(--text-muted); font-size: 14px; }
 .insight-source-loading-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 @media (max-height: 700px), (max-width: 1000px) { .insight-source-card { width: min(800px, calc(100vw - 48px)); height: calc(100dvh - 56px); padding: 18px; } }

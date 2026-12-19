@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { ArrowLeft, ChevronDown } from 'lucide-react'
 import { ExceptionNotice } from '../ui/exception-notices'
@@ -58,15 +59,15 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
     <header className="sp-header sp-sidebar">
       <div className="sp-heading-row">
         <h1 ref={heading} tabIndex={-1}>设置</h1>
-        <button type="button" className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</button>
-        <button type="button" className="sp-category-toggle" aria-description={categoryLabel} aria-expanded={menuOpen} aria-controls="settings-navigation" onClick={() => setMenuOpen(value => !value)}>分类<ChevronDown size={16} aria-hidden="true" /></button>
+        <Button className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</Button>
+        <Button className="sp-category-toggle" aria-description={categoryLabel} aria-expanded={menuOpen} aria-controls="settings-navigation" onClick={() => setMenuOpen(value => !value)}>分类<ChevronDown size={16} aria-hidden="true" /></Button>
       </div>
-      <nav id="settings-navigation" aria-label="设置分类" className={`sp-navigation ${menuOpen ? 'is-open' : ''}`}>{categories.map(({ id, label }) => <button key={id} type="button" aria-current={category === id ? 'page' : undefined} disabled={locked} onClick={() => changeCategory(id)}>{label}</button>)}</nav>
+      <nav id="settings-navigation" aria-label="设置分类" className={`sp-navigation ${menuOpen ? 'is-open' : ''}`}>{categories.map(({ id, label }) => <Button type="text" key={id} aria-current={category === id ? 'page' : undefined} disabled={locked} onClick={() => changeCategory(id)}>{label}</Button>)}</nav>
     </header>
     <div ref={main} role="region" aria-label={categoryLabel} tabIndex={-1} className="sp-main">
       {category === 'about' && <AboutWhomi api={api} debug={snapshot?.debug} onDebug={debug => setSnapshot(current => current && { ...current, debug })} onBusy={setBusy} />}
       {category === 'storage' && <StorageSettings api={api} canManageData={!!snapshot} onBusy={setBusy} onRestartRequired={setRestartRequired} />}
-      {!snapshot ? <div className="settings-load">{error ? <><ExceptionNotice title="无法读取设置" detail={error} /><button className="ms-button" onClick={() => void load()}>重新读取设置</button></> : <p role="status">正在读取设置…</p>}</div> : <>
+      {!snapshot ? <div className="settings-load">{error ? <><ExceptionNotice title="无法读取设置" detail={error} /><Button className="ms-button" onClick={() => void load()}>重新读取设置</Button></> : <p role="status">正在读取设置…</p>}</div> : <>
       {category === 'models' && <ModelServices api={api} snapshot={snapshot} setSnapshot={setSnapshot} onChanged={changed} registerGuard={registerGuard} onBusy={setBusy} />}
       {category === 'messages' && <MessageProcessing api={api} value={snapshot.processing} onSaved={processing => { setSnapshot(current => current && { ...current, processing }); changed() }} onBusy={setBusy} />}
       {category === 'prompts' && <SystemPrompts api={api} registerGuard={registerGuard} onBusy={setBusy} />}

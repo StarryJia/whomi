@@ -1,4 +1,5 @@
 // Adapted from Cherry Studio f19aa72, packages/ui PageSidePanel (MIT).
+import Button from '../ui/button'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
@@ -25,7 +26,7 @@ export function ProviderSettingsDrawer({ title, children, onClose, footer, wide 
       const first = controls[0], last = controls.at(-1)
       if (event.shiftKey && (document.activeElement === first || document.activeElement === panel.current)) { event.preventDefault(); last?.focus() }
       else if (!event.shiftKey && (document.activeElement === last || document.activeElement === panel.current)) { event.preventDefault(); first?.focus() }
-    }}><header className="cherry-panel-header"><h2 id={headerId}>{title}</h2><button type="button" className="ms-icon" aria-label={`关闭${title}`} disabled={busy} onClick={onClose}><X size={16} /></button></header>
+    }}><header className="cherry-panel-header"><h2 id={headerId}>{title}</h2><Button type="text" className="ms-icon" aria-label={`关闭${title}`} disabled={busy} onClick={onClose}><X size={16} /></Button></header>
       <div className="cherry-panel-body" data-slot="page-side-panel-body">{children}</div>{footer && <footer className="cherry-panel-footer">{footer}</footer>}
     </aside></div>, document.body)
 }

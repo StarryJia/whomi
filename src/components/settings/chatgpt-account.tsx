@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { SettingHelp } from './setting-help'
 import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, Info, LogIn } from 'lucide-react'
@@ -140,21 +141,21 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
           : pending ? deviceCode ? '请在 GitHub 验证页面输入设备码。' : '请在浏览器中完成授权。'
           : '已登录 ' + (status.email || 'ChatGPT') + '，尚未授权使用套餐。'}</p>}
         {deviceCode && <div className="account-device-code"><code>{deviceCode}</code>{trustedDeviceLink && <a href={deviceUrl} target="_blank" rel="noreferrer">打开 GitHub 验证页面</a>}</div>}
-        {unverified ? <button type="button" disabled={working} onClick={() => void change('read')}>重试读取状态</button>
-          : connected ? <div className="account-actions"><button type="button" disabled={working} onClick={() => setConfirmExit(true)}>退出登录</button>
+        {unverified ? <Button disabled={working} onClick={() => void change('read')}>重试读取状态</Button>
+          : connected ? <div className="account-actions"><Button disabled={working} onClick={() => setConfirmExit(true)}>退出登录</Button>
           </div>
-          : pending ? <button type="button" disabled={working} onClick={() => void change('cancel')}>取消登录</button>
-            : <div className="account-actions"><button type="button" disabled={working} onClick={() => void connect(false)}><LogIn size={14} aria-hidden="true" />{needsPlanPermission ? '授权使用 ChatGPT 套餐' : '使用 ' + accountName + ' 登录'}</button>
-              {hadAccount && !needsPlanPermission && <button className="account-alternative" type="button" disabled={working} onClick={() => void connect(true)}>使用其他账号登录</button>}</div>}
+          : pending ? <Button disabled={working} onClick={() => void change('cancel')}>取消登录</Button>
+            : <div className="account-actions"><Button type="primary" disabled={working} onClick={() => void connect(false)}><LogIn size={14} aria-hidden="true" />{needsPlanPermission ? '授权使用 ChatGPT 套餐' : '使用 ' + accountName + ' 登录'}</Button>
+              {hadAccount && !needsPlanPermission && <Button type="link" disabled={working} onClick={() => void connect(true)}>使用其他账号登录</Button>}</div>}
         {(error || readError) && <ExceptionNotice title={error ? '账号操作失败' : '无法读取账号状态'} detail={error || readError} className="ms-error" />}
       </div>
     </section>
     {isCodex && connected && <CodexUsage key={status.accountId ?? status.email} api={api} accountId={status.accountId ?? ''} />}
     {confirmExit && <Modal title={'退出 ' + accountName + ' 登录？'} busy={working} onClose={() => setConfirmExit(false)}>
-      <div className="ms-modal-body">退出后，再次使用此账户的模型时需要登录。</div><footer className="ms-modal-footer"><button className="ms-button" onClick={() => setConfirmExit(false)} disabled={working}>取消</button><button className="ms-button ms-primary" disabled={working} onClick={() => void change('logout')}>确认退出</button></footer>
+      <div className="ms-modal-body">退出后，再次使用此账户的模型时需要登录。</div><footer className="ms-modal-footer"><Button className="ms-button" onClick={() => setConfirmExit(false)} disabled={working}>取消</Button><Button type="primary" className="ms-button" disabled={working} onClick={() => void change('logout')}>确认退出</Button></footer>
     </Modal>}
     {welcome && <Modal title="已启用 ChatGPT 套餐" onClose={dismissWelcome}>
-      <div className="ms-modal-body">所选套餐模型的请求计入你的 ChatGPT 用量。你可以在 ChatGPT 设置中查看和管理。</div><footer className="ms-modal-footer"><button className="ms-button ms-primary" onClick={dismissWelcome}>知道了</button></footer>
+      <div className="ms-modal-body">所选套餐模型的请求计入你的 ChatGPT 用量。你可以在 ChatGPT 设置中查看和管理。</div><footer className="ms-modal-footer"><Button type="primary" className="ms-button" onClick={dismissWelcome}>知道了</Button></footer>
     </Modal>}
   </>
 }

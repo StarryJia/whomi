@@ -1,3 +1,5 @@
+import Checkbox from 'antd/es/checkbox'
+import Button from '../ui/button'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Candidate, DiscoveryEntry } from '../../shared/import-contract'
 
@@ -68,18 +70,16 @@ export function ConversationChoices({ candidates, entries, busy, onImport, onCan
     <h2 id={titleId} ref={heading} tabIndex={-1}>选择要导入的会话</h2>
     <ul className="import-entries">
       {choices.map(({ id, title, detail }) => <li key={id}>
-        <label>
-          <input type="checkbox" checked={selected.has(id)} disabled={busy}
-            onChange={event => choose(id, event.target.checked)} />
+        <Checkbox checked={selected.has(id)} disabled={busy} onChange={event => choose(id, event.target.checked)}>
           <span>{title}{detail && <small> {detail}</small>}</span>
-        </label>
+        </Checkbox>
       </li>)}
     </ul>
     <div className="import-step-actions">
-      <button className="import-primary" type="button" disabled={busy || !selected.size} onClick={() => onImport([...selected])}>
+      <Button type="primary" disabled={busy || !selected.size} onClick={() => onImport([...selected])}>
         导入所选会话
-      </button>
-      <button className="import-secondary" type="button" onClick={onCancel}>取消导入</button>
+      </Button>
+      <Button onClick={onCancel}>取消导入</Button>
     </div>
   </section>
 }

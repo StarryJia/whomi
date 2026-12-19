@@ -1,3 +1,5 @@
+import Input, { type InputRef } from 'antd/es/input'
+import Button from '../ui/button'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { FileText } from 'lucide-react'
@@ -17,7 +19,7 @@ export function InsightRenameForm({ title, onCancel, onSave, onBusy }: {
   onBusy: (busy: boolean) => void
 }) {
   const id = useId()
-  const field = useRef<HTMLInputElement>(null)
+  const field = useRef<InputRef>(null)
   const inFlight = useRef(false)
   const [draft, setDraft] = useState(title)
   const [saving, setSaving] = useState(false)
@@ -55,10 +57,10 @@ export function InsightRenameForm({ title, onCancel, onSave, onBusy }: {
     }}>
     <label htmlFor={id}>报告名称</label>
     <div className="insight-rename-controls">
-      <input ref={field} id={id} value={draft} readOnly={saving} aria-invalid={error?.invalid || undefined}
+      <Input ref={field} status={error?.invalid ? 'error' : undefined} id={id} value={draft} readOnly={saving} aria-invalid={error?.invalid || undefined}
         aria-describedby={error?.invalid ? id + '-error' : undefined} onChange={event => { setDraft(event.currentTarget.value); setError(undefined) }} />
-      <button type="button" className="analysis-secondary" onClick={onCancel} disabled={saving}>取消</button>
-      <button type="submit" className="analysis-primary" disabled={saving}>{saving ? '正在保存…' : '保存'}</button>
+      <Button onClick={onCancel} disabled={saving}>取消</Button>
+      <Button type="primary" htmlType="submit" disabled={saving}>{saving ? '正在保存…' : '保存'}</Button>
     </div>
     {error?.invalid ? <p id={id + '-error'} className="insight-error" role="alert">{error.text}</p>
       : error && <ExceptionNotice title="无法保存报告名称" detail={error.text} className="insight-error" />}

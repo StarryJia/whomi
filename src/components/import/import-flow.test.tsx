@@ -137,10 +137,10 @@ it('会话标题相同时显示来源，同一来源的同名会话也可以区�
   localStorage.setItem('whomi:import-job', 'job')
   render(<FileImport api={api} />)
 
-  expect(await screen.findByRole('checkbox', { name: '聊天 十月/result.json · 1 / 2' })).toBeVisible()
-  expect(screen.getByRole('checkbox', { name: '聊天 十月/result.json · 2 / 2' })).toBeVisible()
+  expect((await screen.findByRole('checkbox', { name: '聊天 十月/result.json · 1 / 2' })).closest('label')).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: '聊天 十月/result.json · 2 / 2' }).closest('label')).toBeVisible()
   const november = screen.getByRole('checkbox', { name: '聊天 十一月/result.json' })
-  expect(screen.getByRole('checkbox', { name: '独立标题' })).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: '独立标题' }).closest('label')).toBeVisible()
   expect(screen.queryByText('普通资料.txt')).not.toBeInTheDocument()
   await userEvent.click(november)
   await userEvent.click(screen.getByRole('button', { name: '导入所选会话' }))

@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { useId, useRef, useState } from 'react'
 import { ChevronRight, X } from 'lucide-react'
 import type { ImportCandidateResult, ImportSnapshot } from '../../shared/import-contract'
@@ -92,12 +93,12 @@ function BatchProgress({ snapshot, onCancel, onOpen, onReset }: ProgressProps) {
       <p className="import-muted">新增 {snapshot.inserted} 条 · 跳过重复 {snapshot.duplicates} 条</p>
     </> : <SavingSummary snapshot={snapshot} />}
     <div className="import-step-actions">
-      <button ref={trigger} className="import-primary" type="button" aria-haspopup="dialog" onClick={() => setShowDetails(true)}>
+      <Button ref={trigger} type="primary" aria-haspopup="dialog" onClick={() => setShowDetails(true)}>
         {completed ? '查看导入结果' : '查看导入状态'}
-      </button>
-      <button className="import-secondary" type="button" onClick={completed ? onReset : onCancel}>
+      </Button>
+      <Button onClick={completed ? onReset : onCancel}>
         {completed ? '继续导入' : '取消导入'}
-      </button>
+      </Button>
     </div>
     {showDetails && <ReaderDialog busy={false} onDismiss={() => setShowDetails(false)} returnFocus={trigger} labelledBy={heading}>
       <div className="reader-modal-overlay" onClick={event => { if (event.target === event.currentTarget) setShowDetails(false) }}>
@@ -105,15 +106,15 @@ function BatchProgress({ snapshot, onCancel, onOpen, onReset }: ProgressProps) {
           <header>
             <h2 id={heading}>{completed ? '导入结果' : '会话状态'}</h2>
             <span className="import-muted">{count}</span>
-            <button type="button" autoFocus aria-label="关闭" onClick={() => setShowDetails(false)}><X size={19} /></button>
+            <Button type="text" autoFocus aria-label="关闭" onClick={() => setShowDetails(false)}><X size={19} /></Button>
           </header>
           <ul className="import-detail-list" tabIndex={0} aria-label="会话明细">
             {rows.map(({ result, title, detail }) => <li key={result.candidateId}>
               <div className="import-detail-name"><h3>{title}</h3>{detail && <small className="import-muted">{detail}</small>}</div>
               {completed ? <>
                 <span>新增 {result.inserted} 条 · 跳过重复 {result.duplicates} 条</span>
-                {onOpen && result.conversationId && <button className="reader-modal-btn" type="button"
-                  onClick={() => { setShowDetails(false); onOpen(result.conversationId!) }}>打开会话</button>}
+                {onOpen && result.conversationId && <Button size="small"
+                  onClick={() => { setShowDetails(false); onOpen(result.conversationId!) }}>打开会话</Button>}
               </> : <span className="import-detail-state" data-state={result.status}>{processingStatus(result.status)}</span>}
             </li>)}
           </ul>
@@ -133,7 +134,7 @@ export function ImportProgress({ snapshot, onCancel, onOpen, onReset }: Progress
     return <section className="import-step import-step-centered" aria-label="导入进度与结果">
       <SavingSummary snapshot={snapshot} />
       <div className="import-step-actions">
-        <button className="import-secondary" type="button" onClick={onCancel}>取消导入</button>
+        <Button onClick={onCancel}>取消导入</Button>
       </div>
       {processed && <ul className="import-results import-processed" aria-label="已处理的会话">
         <li>
@@ -157,11 +158,11 @@ export function ImportProgress({ snapshot, onCancel, onOpen, onReset }: Progress
       </li>
     </ul>}
     <div className="import-step-actions">
-      {conversationId && onOpen && <button className="import-primary" type="button"
-        onClick={() => onOpen(conversationId)}>打开会话</button>}
-      <button className={conversationId && onOpen ? 'import-secondary' : 'import-primary'} type="button" onClick={onReset}>
+      {conversationId && onOpen && <Button type="primary"
+        onClick={() => onOpen(conversationId)}>打开会话</Button>}
+      <Button type={conversationId && onOpen ? 'default' : 'primary'} onClick={onReset}>
         继续导入
-      </button>
+      </Button>
     </div>
   </section>
 }
