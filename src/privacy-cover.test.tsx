@@ -26,14 +26,18 @@ beforeEach(() => {
   }))
 })
 
-describe('Hello 隐私封面', () => {
-  it('封面只显示问候，侧栏在对话洞察上方提供个人总览入口', () => {
+describe('双语题词封面', () => {
+  it('只显示一组题词和出处，侧栏在对话洞察上方提供个人总览入口', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0)
     render(<App />)
 
     const main = screen.getByRole('main')
-    expect(within(main).getByRole('heading', { level: 1 })).toHaveTextContent(/^Hello$/)
+    expect(within(main).getByRole('heading', { level: 1 })).toHaveTextContent('人通过“你”而成为“我”。')
+    expect(within(main).getByText('Man becomes an I through a You.')).toHaveAttribute('lang', 'en')
+    expect(within(main).getByText('马丁·布伯《我与你》')).toBeVisible()
+    expect(main).not.toHaveTextContent('Hello')
     expect(screen.queryByText('导入一段聊天，回看自己在不同关系里的习惯。')).not.toBeInTheDocument()
-    expect(within(main).queryByRole('button', { name: '返回 Hello' })).not.toBeInTheDocument()
+    expect(within(main).queryByRole('button', { name: '返回封面' })).not.toBeInTheDocument()
     const navigation = within(screen.getByRole('navigation', { name: '主导航' }))
     expect(navigation.queryByRole('button', { name: '个人仪表台' })).not.toBeInTheDocument()
     const destinations = navigation.getAllByRole('button')
@@ -62,15 +66,33 @@ describe('Hello 隐私封面', () => {
     expect(screen.getByRole('button', { name: isMobile ? '展开侧栏' : '收起侧栏' })).toBeInTheDocument()
   })
 
-  it('聚焦 Hello 时保留封面', () => {
+  it('悬停、移开和收展侧栏保留题词，通过品牌返回时换句', async () => {
+    const user = userEvent.setup()
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0)
+    render(<App />)
+    const entry = screen.getByRole('button', { name: '进入个人总览' })
+    random.mockReturnValue(0.999)
+    await user.hover(entry)
+    await user.unhover(entry)
+    await user.click(screen.getByRole('button', { name: '收起侧栏' }))
+    await user.click(screen.getByRole('button', { name: '展开侧栏' }))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('人通过“你”而成为“我”。')
+    await user.click(entry)
+    await user.click(screen.getByRole('link', { name: 'Whomi 首页' }))
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('人的本质，是一切社会关系的总和。')
+    expect(screen.getByText('The human essence is the ensemble of the social relations.')).toBeVisible()
+    expect(screen.getByText('摘意自卡尔·马克思《关于费尔巴哈的提纲》第六条')).toBeVisible()
+  })
+
+  it('聚焦入口时保留封面', () => {
     render(<App />)
 
-    const hello = screen.getByRole('button', { name: /进入个人总览/ })
-    hello.focus()
+    const entry = screen.getByRole('button', { name: /进入个人总览/ })
+    entry.focus()
 
-    expect(hello).toHaveFocus()
+    expect(entry).toHaveFocus()
     expect(screen.queryByRole('heading', { name: '个人总览' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '返回 Hello' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回封面' })).not.toBeInTheDocument()
   })
 
   it.each(['{Enter}', ' '])('主动按 %s 后展示个人总览并将焦点移到标题', async (key) => {
@@ -83,19 +105,22 @@ describe('Hello 隐私封面', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: '个人总览' })).toHaveFocus())
     expect(screen.getByText('导入一段聊天，回看自己在不同关系里的习惯。')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /进入个人总览/ })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '返回 Hello' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回封面' })).toBeInTheDocument()
   })
 
-  it('返回 Hello 后移除总览内容并将焦点交还入口', async () => {
+  it('返回封面后更换题词，移除总览内容并将焦点交还入口', async () => {
     const user = userEvent.setup()
+    vi.spyOn(Math, 'random').mockReturnValue(0)
     render(<App />)
+    const previous = screen.getByRole('heading', { level: 1 }).textContent
     await user.click(screen.getByRole('button', { name: /进入个人总览/ }))
 
-    await user.click(screen.getByRole('button', { name: '返回 Hello' }))
+    await user.click(screen.getByRole('button', { name: '返回封面' }))
 
+    expect(screen.getByRole('heading', { level: 1 }).textContent).not.toBe(previous)
     expect(screen.queryByRole('heading', { name: '个人总览' })).not.toBeInTheDocument()
     expect(screen.queryByText('导入一段聊天，回看自己在不同关系里的习惯。')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '返回 Hello' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回封面' })).not.toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: /进入个人总览/ })).toHaveFocus())
   })
 
@@ -138,7 +163,7 @@ describe('Hello 隐私封面', () => {
 
     expect(screen.getByRole('button', { name: /进入个人总览/ })).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '个人总览' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: '返回 Hello' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '返回封面' })).not.toBeInTheDocument()
   })
 
   it('封面进入动画中点击品牌会取消进入，旧回调不会再次打开总览', () => {

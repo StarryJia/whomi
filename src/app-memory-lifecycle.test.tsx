@@ -169,7 +169,7 @@ it('一段关系已可判断时显示对应维度的关系数并能阅读来源'
   expect(getReport).toHaveBeenCalledExactlyOnceWith('1')
 })
 
-it('Hello 悬停预览不挂载私人的会话标题或发现内容', async () => {
+it('封面悬停预览不挂载私人的会话标题或发现内容', async () => {
   const user = userEvent.setup()
   const privateName = '虚构的私密会话名称'
   const api = { ai: {listAnalyses: async () => [{...insightTask, conversationTitle: privateName}], onEvent: () => () => {}} } as unknown as DesktopApi

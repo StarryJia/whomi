@@ -6,6 +6,7 @@
   min-height: 360px;
   overflow: hidden;
   isolation: isolate;
+  container-type: inline-size;
 }
 .hello-cover-preview {
   height: 100%;
@@ -32,6 +33,28 @@
   padding: var(--space-8);
   pointer-events: none;
   transition: opacity 180ms ease-out;
+}
+.greeting {
+  max-width: 100%;
+  color: var(--text);
+  text-align: center;
+  text-wrap: balance;
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+.greeting h1 {
+  margin: 0;
+  font: 500 clamp(21px, 4.35cqi, 32px)/1.55 'Songti SC', SimSun, 'Noto Serif CJK SC', serif;
+}
+.greeting [lang='en'] {
+  margin: var(--space-4) 0 0;
+  font: 400 clamp(15px, 2.45cqi, 18px)/1.5 Georgia, 'Times New Roman', serif;
+}
+.epigraph-source {
+  margin: var(--space-8) 0 0;
+  font-size: 14px;
+  line-height: 1.7;
+  word-break: keep-all;
 }
 .hello-cover .greeting-action {
   position: absolute;

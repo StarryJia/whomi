@@ -38,10 +38,10 @@ function Harness({ overview = data, saveFeedback, onImport = () => {}, onOpenSou
 }
 
 describe('个人总览', () => {
-  it('没有总览数据时保留诚实空状态，并提供明确的返回 Hello 操作', () => {
+  it('没有总览数据时保留诚实空状态，并提供明确的返回封面操作', () => {
     render(<Harness overview={null} />)
     expect(screen.getByText('导入一段聊天，回看自己在不同关系里的习惯。')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: '返回 Hello' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '返回封面' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '导入聊天记录' })).toBeInTheDocument()
     expect(screen.queryByLabelText('当前推测类型')).not.toBeInTheDocument()
   })

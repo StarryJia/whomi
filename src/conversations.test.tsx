@@ -224,7 +224,7 @@ describe('文件选择与会话前端', () => {
     expect(screen.getByRole('region', { name: '聊天记录' })).toBe(reader)
   })
 
-  it('阅读可草拟 AI 问题，无模型时不发送，品牌返回 Hello 后卸载正文', async () => {
+  it('阅读可草拟 AI 问题，无模型时不发送，品牌返回封面后卸载正文', async () => {
     const user = userEvent.setup()
     render(<App conversations={conversations} />)
     await user.click(screen.getByRole('button', { name: '展开会话列表' }))

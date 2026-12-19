@@ -13,6 +13,7 @@ import { Tooltip, TooltipProvider } from './components/ui/tooltip'
 import { ExceptionNotice, ExceptionNoticeProvider, ExceptionNoticeScope, useExceptionNotice, useExceptionNoticeLayer } from './components/ui/exception-notices'
 import { StartupIntro } from './components/startup-intro'
 import { HelloCover } from './components/hello-cover'
+import { pickEpigraph } from './components/cover-epigraphs'
 import { ConversationNavigation, ConversationReader, type Conversation } from './components/conversations'
 import { ImportWorkspace } from './components/file-import'
 import { SettingsPage } from './components/settings/settings-page'
@@ -64,7 +65,6 @@ function UnavailableDestination({ label, icon }: { label: string; icon: ReactEle
 export interface AppProps {
   client?: ConversationClient
   importApi?: DesktopApi
-  displayName?: string
   conversations?: readonly Conversation[]
   overview?: OverviewData
   saveFeedback?: FeedbackSaver
@@ -76,7 +76,7 @@ export interface AppProps {
   previewConversationId?: string
 }
 
-function HomeShell({ displayName = '', conversations, overview, saveFeedback,
+function HomeShell({ conversations, overview, saveFeedback,
   clarificationQuestion, clarificationModels, clarificationAdapter, conversationAiAdapter, previewConversationId, preview = false, importApi, client }: AppProps) {
   const api = importApi ?? (window.whomi ? getDesktopClient() : undefined)
   const readInsightCitation = api?.ai?.readInsightCitation
@@ -184,7 +184,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
       })
   }, [validReports])
   const preferences = useMemo(() => relationshipPreferences(contributions), [contributions])
-  const [coverKey, setCoverKey] = useState(0)
+  const [epigraph, setEpigraph] = useState(() => pickEpigraph())
   const [importKey, setImportKey] = useState(0)
   const refreshAfterImport = useCallback(async (snapshot: ImportSnapshot) => {
     const result = await reader.refresh({ preserveReader: true })
@@ -208,7 +208,6 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
   useEffect(() => {
     if (preview && previewConversationId) void reader.open(previewConversationId)
   }, [preview, previewConversationId, reader.open])
-  const name = displayName.trim()
   const mobileDialog = isMobile && open
   useExceptionNoticeLayer(sidebarRef, mobileDialog)
   useExceptionNotice(importSession.notice)
@@ -274,7 +273,10 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
     const restore = settingsReturn.current
     settingsReturn.current = null
     if (destination) destination()
-    else requestAnimationFrame(restore ?? (() => settingsEntry.current?.focus()))
+    else {
+      if (view === 'cover') showCover()
+      requestAnimationFrame(restore ?? (() => settingsEntry.current?.focus()))
+    }
   }
 
   function navigateFromSidebar(destination: () => void) {
@@ -284,12 +286,16 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
     settingsLeave.current?.(() => closeSettings(destination))
   }
 
+  function showCover() {
+    setEpigraph(pickEpigraph(epigraph))
+    setView('cover')
+  }
+
   function goHome(event: MouseEvent<HTMLAnchorElement>) {
     if (settingsOpen || renameBusy.current) event.preventDefault()
     const link = event.currentTarget
     navigateFromSidebar(() => {
-      setCoverKey(key => key + 1)
-      setView('cover')
+      showCover()
       requestAnimationFrame(() => (mobileDialog && !settingsOpen ? link : greetingRef.current)?.focus())
     })
   }
@@ -301,7 +307,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
   }
 
   function returnToCover() {
-    setView('cover')
+    showCover()
     requestAnimationFrame(() => greetingRef.current?.focus())
   }
 
@@ -567,7 +573,7 @@ function HomeShell({ displayName = '', conversations, overview, saveFeedback,
       {/* 设置返回时复用原阅读器的草稿、引用和滚动位置。 */}
       <main id={settingsOpen ? undefined : 'main-content'} hidden={settingsOpen} ref={mainRef} className={clsx('home', view === 'cover' && 'cover-home', (view === 'overview' || view === 'clarification' || view === 'library') && 'overview-home', view === 'library' && 'insights-home', view === 'conversation' && 'reading-home')} tabIndex={-1} inert={settingsOpen || mobileDialog || introActive}>
         <ExceptionNoticeScope active={!settingsOpen && !mobileDialog && !introActive}>
-        {view === 'cover' ? <HelloCover key={coverKey} name={name} buttonRef={greetingRef} onEnter={enterOverview}>{revealing => overviewContent(!revealing)}</HelloCover>
+        {view === 'cover' ? <HelloCover key={epigraph.zh} epigraph={epigraph} buttonRef={greetingRef} onEnter={enterOverview}>{revealing => overviewContent(!revealing)}</HelloCover>
           : view === 'library' ? <InsightsLibrary tasks={tasks} selectedId={selectedReportId} onSelect={id => { reportOrigin.current = 'library'; setSelectedReportId(id) }}
             conversations={reader.conversations} onReturn={returnFromReport} onTask={(id, taskId) => openConversation(id, { origin: 'library', taskId })}
             getReport={api?.ai?.getReport} exportReport={api?.ai?.exportReport} models={(conversationAiAdapter ?? desktopAi)?.models ?? []}

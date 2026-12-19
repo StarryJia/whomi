@@ -3,15 +3,16 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { HelloCover } from './hello-cover'
+import { pickEpigraph } from './cover-epigraphs'
 
 function mountCover(onEnter = vi.fn()) {
-  const result = render(<HelloCover name="" buttonRef={createRef()} onEnter={onEnter}>
+  const result = render(<HelloCover epigraph={pickEpigraph()} buttonRef={createRef()} onEnter={onEnter}>
     <h2>示例总览内容</h2><button type="button">示例反馈操作</button>
   </HelloCover>)
   return { ...result, onEnter, button: screen.getByRole('button', { name: /进入个人总览/ }) }
 }
 
-describe('Hello 总览预览与进入过渡', () => {
+describe('题词封面的总览预览与进入过渡', () => {
   it('自动聚焦不显示键盘边框，Tab 导航保留焦点提示，鼠标按下后收起', () => {
     const { container, button } = mountCover()
     button.focus()
@@ -40,9 +41,18 @@ describe('Hello 总览预览与进入过渡', () => {
     expect(onEnter).not.toHaveBeenCalled()
   })
 
+  it.each(['mouse', 'pen'])('开场层移除后，已停在主区的 %s 无需移出再移入即可预览', pointerType => {
+    const { button, container, onEnter } = mountCover()
+    // 开场层已卸载，入口收到来自应用容器的 pointerover，之前没有对应的 pointerout。
+    fireEvent.pointerOver(button, { pointerType, relatedTarget: container.firstChild })
+    expect(container.firstChild).toHaveClass('is-peeking')
+    expect(screen.getByText('示例总览内容')).toBeInTheDocument()
+    expect(onEnter).not.toHaveBeenCalled()
+  })
+
   it('触摸经过不触发悬停预览，按下后完成遮罩渐隐才进入且只进入一次', () => {
     const { button, onEnter, container } = mountCover()
-    fireEvent.pointerEnter(button, { pointerType: 'touch' })
+    fireEvent.pointerOver(button, { pointerType: 'touch' })
     expect(screen.queryByText('示例总览内容')).not.toBeInTheDocument()
     fireEvent.click(button)
     fireEvent.click(button)

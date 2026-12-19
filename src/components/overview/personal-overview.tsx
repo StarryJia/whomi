@@ -149,7 +149,7 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
   const noRecords = !data || data.materialStatus === 'none'
   const noAnalysis = data?.materialStatus === 'unanalysed'
   return <div className="personal-overview">
-    <button type="button" className="overview-return" aria-label="返回 Hello" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</button>
+    <button type="button" className="overview-return" aria-label="返回封面" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</button>
     <h1 ref={headingRef} tabIndex={-1}>个人总览</h1>
     <section className="overview-personality" aria-labelledby="overview-personality-title">
       <div className="overview-personality-header"><h2 id="overview-personality-title">你的人格倾向</h2>

@@ -183,7 +183,7 @@ function DevelopmentPreview() {
           {saveMode === 'delayed' && <button type="button" onClick={completeWaiting} disabled={!waitingCount}>
             完成等待中的模拟保存{waitingCount > 0 && `（${waitingCount}）`}
           </button>}
-          <p className="preview-scenario-hint">{scenario.description} 切换场景后，点击 Hello 进入总览。</p>
+          <p className="preview-scenario-hint">{scenario.description} 切换场景后，点击封面进入总览。</p>
           {saveMode === 'delayed' && <p className="preview-save-hint" role="status">
             {waitingCount ? '保存正在等待。点击完成等待中的模拟保存继续。' : '提交反馈后，在这里手动完成模拟保存。'}
           </p>}
@@ -225,7 +225,7 @@ function DevelopmentPreview() {
       </details>
     </header>
     <div className="preview-surface" ref={surfaceRef}>
-      <App key={`${page}-${page === 'overview' ? scenario.id : page === 'conversation' ? `${conversationMode}-${conversationAdapterMissing}` : clarificationScenario.id}`} displayName=""
+      <App key={`${page}-${page === 'overview' ? scenario.id : page === 'conversation' ? `${conversationMode}-${conversationAdapterMissing}` : clarificationScenario.id}`}
         client={client}
         previewConversationId={page === 'conversation' ? conversationPreview[0].id : undefined}
         conversationAiAdapter={page === 'conversation' && !conversationAdapterMissing ? conversationAdapter : undefined}
