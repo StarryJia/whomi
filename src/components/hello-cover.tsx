@@ -74,7 +74,7 @@ export function HelloCover({ epigraph, buttonRef, onEnter, children }: HelloCove
     </div>
     <button ref={buttonRef} className="greeting-action" type="button"
       aria-label="进入个人总览" aria-describedby={copyId} aria-disabled={revealing || undefined}
-      onPointerEnter={event => {
+      onPointerOver={event => {
         if (event.pointerType !== 'mouse' && event.pointerType !== 'pen') return
         setPreviewMounted(true)
         setPeeking(true)

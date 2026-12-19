@@ -5,7 +5,7 @@ export interface CoverEpigraph {
 }
 
 // 引文、译本及节选依据见 docs/planning/ideas/007-bilingual-cover.md。
-const epigraphs: CoverEpigraph[] = [
+export const epigraphs: readonly CoverEpigraph[] = [
   {
     zh: '人通过“你”而成为“我”。',
     en: 'Man becomes an I through a You.',
