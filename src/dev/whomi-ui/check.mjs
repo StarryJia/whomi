@@ -1,13 +1,16 @@
-// Run through the Windows evidence wrapper with [electron|edge] [gallery|chat|models|overview|web].
+// Run through the Windows evidence wrapper with [electron|edge] [gallery|chat|models|overview|web|orange].
 import { _electron as electron, chromium, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
 const directory = process.env.WHOMI_LAB_OUTPUT
 const [host = 'electron', filter] = process.argv.slice(2)
-const tests = { gallery, chat, models, overview, web }
-if (!directory || !['electron', 'edge'].includes(host) || filter && !Object.hasOwn(tests, filter)) {
+const orange = filter === 'orange'
+const tests = orange
+  ? { compare: orangeCompare, gallery: orangeGallery, chat: orangeChat, models: orangeModels, web: orangeWeb }
+  : { gallery, chat, models, overview, web }
+if (!directory || !['electron', 'edge'].includes(host) || filter && !orange && !Object.hasOwn(tests, filter)) {
   throw Error('需要独立证据目录，可选参数为 electron 或 edge 和页面名。')
 }
 const results = []
@@ -22,14 +25,14 @@ const report = () => writeFile(join(directory, 'report.json'), JSON.stringify({ 
 
 async function navigate(name) {
   await page.locator('button[data-page=' + name + ']').click()
-  const id = ['web', 'gallery'].includes(name) ? name : 'product'
+  const id = ['web', 'gallery', 'compare'].includes(name) ? name : 'product'
   const visible = page.locator('iframe:visible')
   await expect(visible).toHaveCount(1)
   await expect(visible).toHaveAttribute('id', id)
   await expect(visible).toHaveAttribute('sandbox', /\ballow-scripts\b/)
   await expect(visible).not.toHaveAttribute('sandbox', /\ballow-same-origin\b/)
   frame = await (await visible.elementHandle()).contentFrame()
-  const roots = { gallery: '.ui-gallery', web: '#site-example', product: '.app-shell' }
+  const roots = { gallery: '.ui-gallery', web: '#site-example', product: '.app-shell', compare: '.ui-comparison' }
   await expect(frame.locator(roots[id])).toBeVisible({ timeout: 10000 })
   expect(await frame.evaluate(() => typeof window.require === 'undefined' && typeof window.process === 'undefined')).toBe(true)
 }
@@ -43,7 +46,7 @@ async function size(width, height = 800) {
     win.setSize(width, height)
   }, viewport)
   await expect.poll(() => frame.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
-  await expect(page.locator('button[data-page=web]')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator(orange ? 'button[data-variant=original]' : 'button[data-page=web]')).toBeInViewport({ ratio: 1 })
   entry.sizes.push([width, height])
 }
 
@@ -63,9 +66,9 @@ async function shot(label) {
   if (label !== 'error') await page.waitForTimeout(350)
   await page.screenshot({ path: join(directory, file), animations: 'disabled', timeout: 7000 })
   entry.screenshots.push(file)
-  if (label === 'wide' || label === 'minimum' || label.startsWith('narrow')) {
+  if ((orange && label !== 'error') || label === 'wide' || label === 'minimum' || label.startsWith('narrow')) {
     const overflow = await frame.evaluate(() => {
-      const regions = ['html', '.ui-gallery', '#site-example', '.app-shell', '.reader-scroll', '.ms-detail', '.personal-overview',
+      const regions = ['html', '.ui-gallery', '.ui-comparison', '#site-example', '.app-shell', '.reader-scroll', '.ms-detail', '.personal-overview',
         '.conversation-ai-header', '.conversation-popover', '.ant-drawer-body', '.insight-reader']
       return regions.flatMap(selector => Array.from(document.querySelectorAll(selector))
         .filter(node => node.clientWidth && node.scrollWidth > node.clientWidth + 2)
@@ -76,6 +79,212 @@ async function shot(label) {
     expect(overflow, label + ' 横向溢出').toEqual([])
     expect(bar, label + ' 外层横向溢出').toBeLessThanOrEqual(2)
   }
+}
+
+const variants = ['original', 'a', 'b', 'c', 'd']
+
+async function variant(key) {
+  const control = page.locator('footer button[data-variant=' + key + ']')
+  await control.click()
+  await expect(control).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('footer button[data-variant][aria-pressed=true]')).toHaveCount(1)
+  await expect(frame.locator('html')).toHaveAttribute('data-variant', key)
+}
+
+// Compare the painted selection (including its decorative pseudo-elements), not just the theme flag.
+async function selections(selectors, verifyState) {
+  const measure = () => frame.evaluate(selectors => Object.fromEntries(selectors.map(selector => {
+    const node = document.querySelector(selector)
+    const paint = [null, '::before', '::after'].map(pseudo => {
+      const s = getComputedStyle(node, pseudo)
+      return [s.backgroundColor, s.backgroundImage, s.color, s.borderColor, s.boxShadow, s.opacity]
+    })
+    return [selector, { size: [node.offsetWidth, node.offsetHeight], paint }]
+  })), selectors)
+  entry.styles = {}
+  for (const selector of selectors) await expect(frame.locator(selector)).toBeInViewport()
+  for (const key of variants) {
+    await variant(key)
+    await verifyState()
+    await shot('wide-' + key)
+    entry.styles[key] = await measure()
+  }
+  await variant('original')
+  await verifyState()
+  await shot('restored')
+  expect(await measure(), '原版还原').toEqual(entry.styles.original)
+  for (const selector of selectors) {
+    const readings = Object.values(entry.styles).map(style => style[selector])
+    expect(new Set(readings.map(item => item.size.join('x'))).size, selector + ' 尺寸一致').toBe(1)
+    expect(new Set(readings.map(item => JSON.stringify(item.paint))).size, selector + ' 五种选中态').toBe(5)
+  }
+}
+
+async function orangeCompare() {
+  step('同屏对照 · 四种角色同时可见且尺寸一致')
+  const configure = button('配置服务商')
+  await selections(['.sidebar-footer .nav-control[aria-current=page]', '.conversation-item[data-sample-current]',
+    '.sp-navigation .ant-tabs-tab-active', '.ms-detail .ant-btn-primary'], () => expect(configure).toBeEnabled())
+  await configure.click()
+  const dialog = frame.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+  await button('取消', dialog).focus()
+  await page.keyboard.press('Alt+4')
+  await expect(frame.locator('html')).toHaveAttribute('data-variant', 'c')
+  await expect(button('取消', dialog)).toBeFocused()
+  await shot('focus-c')
+  await button('取消', dialog).click()
+  await expect(dialog).toBeHidden()
+  for (const [width, height] of [[960, 640], [400, 800]]) {
+    step('同屏对照 ' + width + '×' + height)
+    await size(width, height)
+    for (const key of variants) {
+      await variant(key)
+      await expect(frame.locator('.ui-comparison')).toBeVisible()
+      await shot(width + '-' + key)
+    }
+  }
+  await size(1280)
+  await frame.locator('.conversation-item[title="周屿"]').click()
+  await expect(frame.locator('.conversation-item[aria-current=true]')).toHaveAttribute('title', '周屿')
+  await button('设置').click()
+  await expect(frame.locator('.conversation-item[data-sample-current]')).toHaveAttribute('title', '周屿')
+  await navigate('compare')
+  await expect(configure).toBeVisible()
+}
+
+async function orangeGallery() {
+  step('组件库初始画面，五种导航选中态及原版还原')
+  await selections(['.ui-nav[aria-current=page]'], () => expect(button('设计基础')).toHaveAttribute('aria-current', 'page'))
+  await variant('b')
+  const foundation = button('设计基础')
+  await foundation.hover()
+  await expect(foundation).toHaveCSS('filter', 'brightness(0.97)')
+  await page.mouse.down()
+  await expect(foundation).toHaveCSS('filter', 'brightness(0.91)')
+  await shot('pressed-b')
+  await page.mouse.up()
+  await frame.getByText('实色', { exact: true }).click()
+  await variant('d')
+  await expect(foundation).toHaveCSS('background-image', 'none')
+  await frame.getByText('玻璃', { exact: true }).click()
+  await expect(foundation).not.toHaveCSS('background-image', 'none')
+  await size(400)
+  await variant('d')
+  await button('下一条').press('Enter')
+  await expect(frame.locator('.ui-messages')).toContainText('最近修路')
+  await shot('narrow-d')
+  await size(1280)
+}
+
+async function orangeChat() {
+  step('选中会话，跨方案保留消息引用和提问草稿')
+  const editor = textField('向 AI 提问').and(frame.locator('.composer-tiptap'))
+  await expect(editor).toBeInViewport()
+  await button('选择消息').click()
+  await frame.locator('.message[role=option][data-message-id="103"]').click()
+  await button('选择消息').click()
+  const draft = '我们在哪里碰头？'
+  await editor.fill(draft)
+  await selections(['.conversation-item[aria-current=true]'], async () => {
+    await expect(editor).toHaveText(draft)
+    await expect(button('1 组引用')).toBeVisible()
+  })
+  await variant('c')
+  await size(960, 640)
+  await button('1 组引用').click()
+  await expect(role('region', '引用预览')).toContainText('最近修路')
+  await variant('d')
+  await expect(role('region', '引用预览')).toContainText('最近修路')
+  await variant('c')
+  await shot('minimum-c')
+  await page.keyboard.press('Escape')
+  await expect(role('region', '引用预览')).toBeHidden()
+  await size(1280)
+  await button('发送给 AI').click()
+  await variant('b')
+  await expect(frame.getByRole('log')).toContainText('你想从哪一句开始', { timeout:10000 })
+  await shot('reply-b')
+}
+
+async function orangeModels() {
+  step('模型服务侧栏和分类，逐个切换后还原')
+  const provider = button('云汀工作室')
+  await expect(provider).toBeInViewport()
+  await selections(['.sidebar-footer .nav-control[aria-current=page]', '.sp-navigation .ant-tabs-tab-active'],
+    () => expect(button('编辑Cove 3')).toBeVisible())
+  step('抽屉编辑草稿跨方案保留，取消后重开恢复原名')
+  const drawer = role('dialog', '编辑服务商')
+  const field = textField('服务商名称', drawer)
+  const edit = async () => {
+    await provider.click({ button: 'right' })
+    await role('menuitem', '编辑').click()
+    await expect(field).toHaveValue('云汀工作室')
+  }
+  await edit()
+  await field.fill('未保存的改动')
+  for (const key of variants) {
+    await variant(key)
+    await expect(field).toHaveValue('未保存的改动')
+    await shot('edit-' + key)
+  }
+  await button('取消', drawer).click()
+  await expect(drawer).toBeHidden()
+  await edit()
+  step('模拟保存失败，切换方案后重试')
+  await field.fill('云汀试用')
+  await fault()
+  await button('保存', drawer).click()
+  await expect(frame.getByText('无法保存服务商', { exact: true })).toBeVisible()
+  await variant('a')
+  await expect(field).toHaveValue('云汀试用')
+  await shot('failed-a')
+  await button('保存', drawer).click()
+  await expect(drawer).toBeHidden()
+  await expect(button('云汀试用')).toBeVisible()
+  await shot('saved-a')
+}
+
+async function orangeWeb() {
+  step('网页示例同步方案并保留洞察视图')
+  await frame.locator('#read').click()
+  for (const key of variants) {
+    await variant(key)
+    await expect(frame.locator('#insight')).toBeVisible()
+  }
+  await shot('wide-d')
+  await navigate('overview')
+  await expect(frame.locator('.overview-type')).toHaveText('ISFJ')
+  await expect(frame.locator('html')).toHaveAttribute('data-variant', 'd')
+  await variant('c')
+  await expect(button('个人总览')).toHaveAttribute('aria-current','page')
+  await shot('overview-c')
+  if (browser) await comparisonSheet()
+}
+
+// Show the same regions from the saved desktop screenshots at their native pixel size.
+async function comparisonSheet() {
+  const sheet = await browser.newPage({ offline:true, viewport:{ width:1280, height:510 } })
+  const labels = ['原版', 'A　柔和品牌橙', 'B　浅橙色玻璃', 'C　白色透明玻璃', 'D　橙色液态玻璃']
+  const columns = await Promise.all(variants.map(async (key, i) => {
+    const source = async name => 'data:image/png;base64,' +
+      (await readFile(join(directory, 'orange-' + name + '-wide-' + key + '.png'))).toString('base64')
+    const gallery = await source('gallery')
+    const compare = await source('compare')
+    const crop = (src, x, y, w = 220, h = 68) =>
+      '<div><img src="' + src + '" style="width:' + w + 'px;height:' + h + 'px;object-position:-' + x + 'px -' + y + 'px"></div>'
+    return '<section><b>' + labels[i] + '</b>' + crop(gallery,10,99,222) + crop(compare,10,353) +
+      crop(compare,10,722) + crop(compare,336,92,222) + crop(compare,1130,165,150,56) + '</section>'
+  }))
+  await sheet.setContent(`<!doctype html><meta charset="utf-8"><style>
+    body{margin:0;background:#faf9fb;color:#302b36;font:15px "Microsoft YaHei UI",sans-serif;display:flex;padding:10px}
+    section{width:232px;text-align:center}section:first-child{width:100px;color:#655d6d;font-size:14px}
+    b{display:block;line-height:60px;font-size:16px}div{height:86px;display:grid;place-items:center}
+    img{object-fit:none;border-radius:12px}
+  </style><section><b>Whomi</b><div>组件目录</div><div>会话列表</div><div>侧栏导航</div><div>设置分类</div><div>主操作</div></section>` + columns.join(''))
+  await sheet.screenshot({ path:join(directory, 'comparison.png') })
+  entry.screenshots.push('comparison.png')
+  await sheet.close()
 }
 
 async function gallery() {
@@ -474,8 +683,8 @@ try {
   if (browser) await page.goto(pathToFileURL(join(directory, 'Whomi.html')).href)
   else await page.locator('button[data-page=gallery]').waitFor()
   expect(await page.evaluate(() => [typeof window.require, typeof window.process])).toEqual(['undefined', 'undefined'])
-  for (const name of filter ? [filter] : Object.keys(tests)) {
-    entry = { id: 'C-' + name, start: now(), sizes: [], steps: [], screenshots: [], layout: {} }
+  for (const name of filter && !orange ? [filter] : Object.keys(tests)) {
+    entry = { id: (orange ? 'orange-' : 'C-') + name, start: now(), sizes: [], steps: [], screenshots: [], layout: {} }
     results.push(entry)
     try {
       step('加载合成资料')

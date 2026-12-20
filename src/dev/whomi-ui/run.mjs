@@ -7,7 +7,9 @@ import { release } from 'node:os'
 
 const [host = 'electron', ...args] = process.argv.slice(2)
 if (!['electron','edge'].includes(host)) throw Error('选择 electron 或 edge')
-const path = resolve('artifacts/whomi-ui/runs')
+const orange = args[0] === 'orange'
+const artifact = orange ? 'artifacts/whomi-ui/orange' : 'artifacts/whomi-ui/demo'
+const path = resolve(orange ? artifact + '/runs' : 'artifacts/whomi-ui/runs')
 mkdirSync(path, { recursive: true })
 const dir = mkdtempSync(join(path, new Date().toISOString().replace(/[:.]/g, '-') + '-' + host + '-'))
 console.log(dir)
@@ -20,7 +22,7 @@ const info = {
   os: release(), arch: process.arch, node: process.version, debug: env.DEBUG, electronLogging: env.ELECTRON_ENABLE_LOGGING,
   commit: execFileSync('git',['rev-parse','HEAD'],{encoding:'utf8'}).trim(),
   status: execFileSync('git',['status','--short','-uall'],{encoding:'utf8'}),
-  sha256: createHash('sha256').update(readFileSync('artifacts/whomi-ui/demo/Whomi.html')).digest('hex'),
+  sha256: createHash('sha256').update(readFileSync(join(artifact, 'Whomi.html'))).digest('hex'),
   versions: Object.fromEntries(['electron', '@playwright/test'].map(name => [name, JSON.parse(readFileSync('node_modules/' + name + '/package.json', 'utf8')).version])),
   start: new Date().toISOString(), end: null, exitCode: null,
 }
@@ -28,8 +30,8 @@ for (const key of ['src/dev/whomi-ui', 'packages/whomi-ui', 'src/whomi-desktop.c
   cpSync(key, join(dir,'source',key), { recursive:true })
 }
 writeFileSync(join(dir,'changes.patch'), execFileSync('git',['diff','HEAD','--','src','packages'],{maxBuffer: 16 * 1024 * 1024}))
-cpSync('artifacts/whomi-ui/demo/Whomi.html', join(dir,'Whomi.html'))
-if (host === 'edge') {
+cpSync(join(artifact, 'Whomi.html'), join(dir,'Whomi.html'))
+if (host === 'edge' && !orange) {
   cpSync('artifacts/whomi-ui/demo/Website.html', join(dir,'Website.html'))
   cpSync('artifacts/whomi-ui/web-kit', join(dir,'web-kit'), { recursive:true })
 }

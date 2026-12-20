@@ -4,7 +4,8 @@ import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const base = 'src/dev/whomi-ui'
-const output = 'artifacts/whomi-ui/demo'
+const orange = process.argv[2] === 'orange'
+const output = 'artifacts/whomi-ui/' + (orange ? 'orange' : 'demo')
 await mkdir(output, { recursive: true })
 const read = file => readFile(base + '/' + file, 'utf8')
 const image = async name => 'data:image/png;base64,' + (await readFile('assets/branding/' + name + '.png')).toString('base64')
@@ -34,14 +35,23 @@ const web = (await read('web.html'))
   .replace('<link rel="stylesheet" href="theme.css">', () => '<style>' + theme + '</style>')
   .replace('whomi-symbol.png', await image('whomi-symbol'))
   .replace('whomi-wordmark.png', await image('whomi-wordmark'))
-const frame = await read('frame.html')
-const docs = JSON.stringify({ gallery, product, web }).replaceAll('<', '\\u003c')
+let frame = await read('frame.html')
+const pages = { gallery, product, web }
+if (orange) {
+  const controls = await read('orange-bar.html')
+  const layer = '<style>' + await read('orange.css') + '</style><script>' + await read('orange-frame.js') + '</script>'
+  for (const key of Object.keys(pages)) pages[key] = pages[key].replace(/<\/body><\/html>\s*$/, () => layer + '</body></html>')
+  frame = frame.replace('<!--lab-->', () => controls)
+}
+const docs = JSON.stringify(pages).replaceAll('<', '\\u003c')
 await writeFile(output + '/Whomi.html', frame.replace('/*documents*/', () => docs))
-await writeFile(output + '/Website.html', web)
-await copyFile('packages/whomi-ui/theme.css', output + '/theme.css')
-const kit = 'artifacts/whomi-ui/web-kit'
-await mkdir(kit, { recursive: true })
-await copyFile(base + '/web.html', kit + '/index.html')
-for (const file of ['theme.css', 'README.md']) await copyFile('packages/whomi-ui/' + file, kit + '/' + file)
-for (const file of ['whomi-symbol.png', 'whomi-wordmark.png']) await copyFile('assets/branding/' + file, kit + '/' + file)
 console.log('Whomi UI · ' + output + '/Whomi.html')
+if (!orange) {
+  await writeFile(output + '/Website.html', web)
+  await copyFile('packages/whomi-ui/theme.css', output + '/theme.css')
+  const kit = 'artifacts/whomi-ui/web-kit'
+  await mkdir(kit, { recursive: true })
+  await copyFile(base + '/web.html', kit + '/index.html')
+  for (const file of ['theme.css', 'README.md']) await copyFile('packages/whomi-ui/' + file, kit + '/' + file)
+  for (const file of ['whomi-symbol.png', 'whomi-wordmark.png']) await copyFile('assets/branding/' + file, kit + '/' + file)
+}

@@ -1,0 +1,89 @@
+/* Comparison only. Never recolor the brand, chat bubbles, toggles or status indicators. */
+.whomi-ui .sidebar .conversation-item[data-sample-current] {
+  background: var(--whomi-key);
+  box-shadow: var(--whomi-selected-shadow);
+  color: var(--whomi-on-accent);
+  font-weight: 600;
+}
+.whomi-ui .conversation-item[data-sample-current] .conversation-avatar {
+  background: #ffdfd1;
+  color: #9b3008;
+}
+
+.whomi-ui[data-variant=a] {
+  --pick-fill: linear-gradient(112deg, #ed7841, #c94f26 27%, #d35828 54%, #fb934f);
+  --pick-ink: white;
+  --pick-icon: white;
+  --pick-cutout: #bc4719;
+  --pick-shade: inset 0 1px 1px #fff7, 0 2px 5px #88492b17;
+  --action-fill: linear-gradient(145deg, #f47942, #cb5024 33%, #cd5123 68%, #f38446);
+  --action-ink: white;
+  --send: #d95a23;
+}
+.whomi-ui[data-variant=b] {
+  --pick-fill: linear-gradient(160deg, #ffead5dc, #ffb7847a 56%, #ffd5b2bf);
+  --pick-ink: #713111;
+  --pick-icon: #ae3906;
+  --pick-shade: inset 0 1px 1px #fff, inset 1px 0 1px #fff9, inset -1px -1px 1px #fff8,
+    0 0 0 .7px #b8521c3b, 0 2px 5px #9e451912;
+  --action-fill: linear-gradient(165deg, #ffd5ac, #ffa468 66%, #ffb47b);
+  --action-ink: #552007;
+  --send: #c34b12;
+}
+.whomi-ui[data-variant=c] {
+  --pick-fill: linear-gradient(150deg, #ffffffef, #ffffffa3 54%, #fffdfbca);
+  --pick-ink: #2d2525;
+  --pick-icon: #cc4614;
+  --pick-shade: inset 0 1px 1px white, inset 1px 0 1px #fff, inset -1px -1px 1px #fffe,
+    0 0 0 .5px #47304729, 0 2px 4px #49325212, 0 5px 12px #583b4c0d;
+  --action-fill: linear-gradient(180deg, #ed723c, #cc4c1b 20%, #c34416 84%, #da5725);
+  --action-shade: inset 0 1px 1.5px #ffecdf75, 0 1px 2px #923c161a, 0 3px 8px #bd532219;
+  --action-ink: white;
+  --send: #cc4914;
+}
+.whomi-ui[data-variant=d] {
+  --pick-fill: radial-gradient(ellipse 55% 65% at 88% 112%, #ffedbcaa, transparent),
+    linear-gradient(166deg, #ffe2c898, #ff9549b8 45%, #ff792ebd 78%, #ffa555a8);
+  --pick-ink: #50200c;
+  --pick-icon: #762604;
+  --pick-shade: inset 0 1.5px 1px #fff9edf5, inset 1px 0 2px #fffa, inset -1px -1px 1px #fff6ecce,
+    inset 0 -3px 5px #e3642217, 0 0 0 .5px #bf49194d, 0 3px 8px #bf5f2524;
+  --action-fill: radial-gradient(ellipse 60% 58% at 90% 111%, #ffe797aa, transparent),
+    linear-gradient(165deg, #ffcb88, #ff8a40 45%, #ff7731 82%, #ffa650);
+  --action-ink: #461907;
+  --send: #dc5213;
+}
+
+@media not ((prefers-contrast: more) or (forced-colors: active) or (prefers-reduced-transparency: reduce)) {
+  .whomi-ui[data-variant]:not([data-variant=original], [data-whomi-material=solid]) {
+    & :is(.ui-nav[aria-current=page], .sidebar .nav-control[aria-current=page],
+        .sidebar .conversation-item:is([aria-current=true], [data-sample-current]),
+        .ui-results .ant-btn[aria-pressed=true], .w-tabs .ant-tabs-tab-active,
+        .ant-segmented .ant-segmented-item-selected) {
+      --sidebar-icon-selected: var(--pick-icon);
+      --sidebar-icon-inverse: var(--pick-cutout, white);
+      background: var(--pick-fill);
+      box-shadow: var(--pick-shade);
+      color: var(--pick-ink);
+      font-weight: 600;
+      &:hover { filter: brightness(.97); }
+      &:active { filter: brightness(.91); }
+    }
+    & .w-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
+    & .sidebar .nav-control[aria-current=page] .control-label {
+      color: var(--pick-ink);
+      font-weight: 600;
+    }
+    & .ui-nav[aria-current=page] .ant-btn-icon,
+    & .sidebar .nav-control[aria-current=page] .control-icon,
+    & .w-tabs .ant-tabs-tab-active .ant-tabs-tab-icon { color: var(--pick-icon); }
+
+    & :is(.ant-btn.ant-btn-primary, .w-button-primary):not(:disabled, [aria-disabled=true], .ui-nav,
+        [aria-pressed], .ant-btn-dangerous, .ant-btn-color-danger) {
+      background: var(--action-fill);
+      color: var(--action-ink);
+      box-shadow: var(--action-shade, var(--pick-shade), 0 2px 6px #a9481412);
+    }
+    & [data-ui="chat.composer.action.send"][aria-disabled=false] { --primary: var(--send); }
+  }
+}

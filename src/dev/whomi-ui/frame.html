@@ -48,6 +48,7 @@ small b { color:#2b2636; margin-right:10px; font-size:14px }
   <button id="fail" aria-pressed="false" title="让下一次模拟回复、保存、检测或同步失败，然后可以重试">下次失败</button>
 </footer>
 <p id="notice" role="status"></p>
+<!--lab-->
 <script>
 const docs = /*documents*/
 const buttons = Array.from(document.querySelectorAll('nav button'))
@@ -62,7 +63,7 @@ function mark(page) {
   if (page && hash !== location.hash) history.replaceState(null, '', hash)
 }
 function show(page) {
-  const id = ['gallery','web'].includes(page) ? page : 'product'
+  const id = ['gallery','web','compare'].includes(page) ? page : 'product'
   const frame = document.getElementById(id)
   for (const other of document.querySelectorAll('iframe')) other.hidden = frame !== other
   // A small bootstrap keeps the actual app documents out of the host DOM.
@@ -92,7 +93,7 @@ fail.onclick = () => {
 window.addEventListener('message', event => {
   const frame = Array.from(document.querySelectorAll('iframe')).find(f => f.contentWindow === event.source)
   if (!frame || !event.data) return
-  if (event.data.load) event.source.postMessage({html:docs[frame.id]}, '*')
+  if (event.data.load) event.source.postMessage({html:docs[frame.id === 'compare' ? 'product' : frame.id]}, '*')
   if (frame !== product) return
   const {current,blocked,fault} = event.data
   if (event.data.ready) {
@@ -108,6 +109,6 @@ window.addEventListener('message', event => {
   if (fault === false) fail.setAttribute('aria-pressed','false')
 })
 const initial = new URLSearchParams(location.hash.slice(1) || location.search).get('page')
-show(buttons.some(b => b.dataset.page === initial) ? initial : 'gallery')
+show(buttons.some(b => b.dataset.page === initial) ? initial : buttons[0].dataset.page)
 </script>
 </body></html>
