@@ -148,7 +148,7 @@
 .whomi-ui .reader-header { padding-inline: 14px; border: 0; background: transparent; }
 .whomi-ui .reader-heading-row { gap: var(--space-3); }
 .whomi-ui .reader-header h1 { padding-inline-start: var(--space-2); font-size: var(--whomi-font-size-reader); font-weight: 700; }
-.whomi-ui .reader-actions { padding: var(--space-1); gap: 2px; }
+.whomi-ui .reader-actions { padding: 1px var(--space-1); gap: 2px; }
 .whomi-ui .reader-actions .ant-btn { gap: 6px; font-weight: 500; }
 .whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled) {
   padding-inline: 10px;
@@ -163,7 +163,6 @@
   background: var(--hover);
   color: var(--text);
 }
-.whomi-ui .reader-actions :is(.reader-selection-toggle, .reader-identity-toggle) { width: 38px; height: 38px; }
 .whomi-ui .reader-scroll { padding-block-start: var(--space-3); }
 .whomi-ui .reader-selecting .message:not(.message-selected):hover::before { background: var(--hover); }
 .whomi-ui .message-meta { gap: var(--space-2); margin-bottom: var(--space-1); }

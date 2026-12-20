@@ -333,6 +333,7 @@ test('actual import can hide a failure, reopen its log and recover after cancel'
     await page.screenshot({ path: testInfo.outputPath('05-cancelled-restored.png'), animations: 'disabled' })
     await application.evaluate(({ shell }) => {
       const openPath = shell.openPath.bind(shell)
+      shell.showItemInFolder = path => { globalThis.selectedImportLog = path }
       shell.openPath = async path => {
         globalThis.openedImportLog = path
         if (!globalThis.useNativeLogOpen) return ''
@@ -369,10 +370,11 @@ test('actual import can hide a failure, reopen its log and recover after cancel'
     await expect(notice).toHaveCount(0)
     expect(await page.evaluate(id => window.whomi.getImport(id), jobId)).toMatchObject({ status: 'failed' })
     await expect(failure.getByRole('button')).toHaveCount(2)
-    await failure.getByRole('button', { name: '查看错误日志' }).click()
+    await failure.getByRole('button', { name: '定位本次操作日志' }).click()
     const { operationId } = await page.evaluate(id => window.whomi.getImport(id), jobId)
     const logPath = join(importApplicationDirectory(directory), 'logs', 'exports', 'operation-' + operationId + '.jsonl')
-    await expect.poll(() => application.evaluate(() => globalThis.openedImportLog)).toBe(logPath)
+    await expect.poll(() => application.evaluate(() => globalThis.selectedImportLog)).toBe(logPath)
+    expect(await application.evaluate(() => globalThis.openedImportLog)).toBeUndefined()
     const rows = await operationSlice(logPath, operationId, 'failed')
     expect(rows.some(row => row.event === 'op.scan')).toBe(true)
     expect(rows.some(row => row.err?.code === 'NO_IMPORTABLE_CONVERSATIONS' || row.data?.code === 'NO_IMPORTABLE_CONVERSATIONS')).toBe(true)
@@ -428,7 +430,10 @@ for (const [label, phase, code] of [
       const initial = await getLibrary()
       expect(initial.map(item => [item.title, item.messageCount])).toEqual([[originalTitle, 100]])
       await application.evaluate(async (_, method) => { await globalThis.__whomiRuntimeProbe.request(`probe.fail-${method}`, null) }, phase)
-      await application.evaluate(({ shell }) => { shell.openPath = async path => { globalThis.controlledLogPath = path; return '' } })
+      await application.evaluate(({ shell }) => {
+        shell.openPath = async () => { throw Error('Unexpected attempt to open the log with an editor') }
+        shell.showItemInFolder = path => { globalThis.controlledLogPath = path }
+      })
       await page.getByRole('button', { name: '继续导入', exact: true }).click()
       await drop(page, sources)
       await page.getByRole('checkbox', { name: new RegExp(originalTitle) }).check()
@@ -446,7 +451,7 @@ for (const [label, phase, code] of [
       await application.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.setSize(...window.getMinimumSize()) })
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
       await page.screenshot({ path: testInfo.outputPath(`controlled-${phase}-failure-narrow.png`) })
-      await failure.getByRole('button', { name: '查看错误日志' }).click()
+      await failure.getByRole('button', { name: '定位本次操作日志' }).click()
       const operationId = await page.evaluate(async () => (await window.whomi.getImport(localStorage.getItem('whomi:import-job'))).operationId)
       const path = join(importApplicationDirectory(directory), 'logs', 'exports', 'operation-' + operationId + '.jsonl')
       await expect.poll(() => application.evaluate(() => globalThis.controlledLogPath)).toBe(path)
@@ -747,10 +752,11 @@ test('interrupted selection exposes the original log on restart before entering 
 
     application = await launchImportWindow(directory)
     page = await application.firstWindow()
-    // 记录应用交给系统文本查看器的文件，以便核对原始内容与身份。
+    // 单独核对日志目录与资源管理器选中的文件。
     await application.evaluate(({ shell }) => {
       globalThis.openedImportLogs = []
-      shell.openPath = async path => { globalThis.openedImportLogs.push(path); return '' }
+      shell.openPath = async path => { globalThis.openedImportLogs.push({ directory: path }); return '' }
+      shell.showItemInFolder = path => { globalThis.openedImportLogs.push({ selected: path }) }
     })
     const button = name => page.getByRole('button', { name, exact: true })
     const notices = page.getByRole('region', { name: '异常提醒' })
@@ -763,7 +769,7 @@ test('interrupted selection exposes the original log on restart before entering 
     await button('打开错误日志目录').click()
     const opened = () => application.evaluate(() => globalThis.openedImportLogs)
     await expect.poll(opened).toHaveLength(1)
-    const [logs] = await opened()
+    const [{ directory: logs }] = await opened()
     expect(logs).toBe(join(importApplicationDirectory(directory), 'logs'))
     const jobId = await page.evaluate(() => localStorage.getItem('whomi:import-job'))
     const receipt = async () => (await activeJournal(logs)).filter(r => r.event === 'import.failure' && r.taskId === jobId && r.err?.code === 'INTERRUPTED')
@@ -772,9 +778,9 @@ test('interrupted selection exposes the original log on restart before entering 
     expect(original.data).toMatchObject({ phase: 'parse', seen: 4, validRecords: 4, invalidRecords: 0, receiptId: expect.any(String) })
     await button('返回').click()
     await button('导入会话').click()
-    await button('查看错误日志').click()
+    await button('定位本次操作日志').click()
     await expect.poll(opened).toHaveLength(2)
-    const [, recoveredFile] = await opened()
+    const [, { selected: recoveredFile }] = await opened()
     expect(recoveredFile).toBe(join(logs, 'exports', 'operation-' + original.opId + '.jsonl'))
     const recovered = await operationSlice(recoveredFile, original.opId, 'interrupted')
     expect(recovered.filter(row => row.event === 'import.failure' && row.data?.receiptId === original.data.receiptId)).toEqual([original])
@@ -818,7 +824,7 @@ test('restart recovers a scan when the window never received its job number', as
     const notices = page.getByRole('region', { name: '异常提醒' })
     await expect(notices.getByRole('alert')).toHaveText('导入遇到问题')
     await page.getByRole('button', { name: '导入会话', exact: true }).click()
-    await expect(page.getByRole('button', { name: '查看错误日志' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: '定位本次操作日志' })).toBeEnabled()
     await page.getByRole('button', { name: '取消导入' }).click()
     await expect(page.getByRole('button', { name: '选择文件', exact: true })).toBeEnabled()
     await expect(notices).toHaveCount(0)
@@ -848,7 +854,7 @@ test('picker failure survives settings and navigation and the next selection sta
     await button('个人总览').click()
     await expect(notices).toBeVisible()
     await button('导入会话').click()
-    await expect(button('查看错误日志')).toBeEnabled()
+    await expect(button('定位本次操作日志')).toBeEnabled()
     await page.screenshot({ path: testInfo.outputPath('restored-source-failure.png'), animations: 'disabled' })
     await button('取消导入').click()
     await expect(notices).toHaveCount(0)

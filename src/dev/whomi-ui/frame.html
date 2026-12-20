@@ -1,114 +1,42 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" class="whomi-ui">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; frame-src 'self' about:; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
-<title>Whomi UI · 组件与页面</title>
+<title>Whomi UI · 组件与网页示例</title>
+<link rel="stylesheet" href="theme.css">
 <style>
 * { box-sizing: border-box }
-body { margin: 0; background: #f5f7f9; font: 14px 'Segoe UI','Microsoft YaHei UI',sans-serif; color:#2d2836 }
-iframe { display: block; border:0; width:100%; height:calc(100dvh - 56px) }
-[hidden] { display:none!important }
-footer { display:grid; grid-template-columns:1fr auto 1fr; padding:0 20px; align-items:center; gap:12px; height:56px; border-top:1px solid #24143e12; background:#fcfbfdf5; app-region:drag }
-nav { display:flex; align-items:center; padding:3px; background:#35204409; border-radius:24px }
-nav,button { app-region:no-drag }
-button { font:inherit; white-space:nowrap; background:transparent; color:#54505e; border:none; border-radius:20px; padding:7px clamp(10px,1.6vw,26px); cursor:pointer }
-button:hover { background:#fff9; color:#9e300d }
-button:focus-visible { outline:3px solid #ef683da1 }
-button[aria-pressed=true] { background:white; color:#b03b12; font-weight:600; box-shadow:0 1px 4px #4d2e4721,0 0 1px #2f222425 }
-small { color:#645e6b; font-size:12px; white-space:nowrap }
-small b { color:#2b2636; margin-right:10px; font-size:14px }
-#fail { justify-self:end; font-size:12px; box-shadow:inset 0 0 0 1px #36224725; padding:7px 12px }
-#fail[aria-pressed=true] { color:#9c3009; background:#ffe3d4; box-shadow:inset 0 0 0 1px #bb350635 }
-#notice { margin:0; position:fixed; bottom:62px; left:50%; transform:translateX(-50%); background:white; border-radius:16px; box-shadow:0 3px 24px #30204530; padding:8px 16px }
-#notice:empty { display:none }
-@media(max-width:1100px){footer{padding:0 10px;gap:6px}small b{display:none}button{padding:7px 10px}}
-@media(max-width:850px){small{font-size:11px;white-space:normal}button{padding:6px;font-size:12px}}
-@media(max-width:599px){
- iframe {height:calc(100dvh - 84px)}
- footer {height:84px;grid-template-columns:1fr auto;grid-template-rows:43px 32px;gap:0 4px; padding:4px 6px}
- nav {grid-area:1/1/2/3; justify-self:center; max-width:100%; overflow:auto}
- small {grid-area:2/1} small b{display:inline}
- #fail{grid-area:2/2;padding:4px 8px}#notice{bottom:88px;width:max-content;max-width:95vw}
-}
+body { margin: 0; background: #f5f7f9; font: 14px 'Segoe UI','Microsoft YaHei UI',sans-serif }
+iframe { display: block; border: 0; width: 100%; height: calc(100dvh - 56px) }
+[hidden] { display: none !important }
+footer { display: grid; place-items: center; height: 56px; border-top: 1px solid #24143e12; background: #fcfbfdf5; app-region: drag }
+nav { display: flex; padding: 3px; gap: 2px; app-region: no-drag }
 </style>
 <body>
 <iframe hidden id="gallery" title="Whomi 组件库" sandbox="allow-scripts allow-forms"></iframe>
-<iframe hidden id="product" title="Whomi 合成资料体验" sandbox="allow-scripts allow-forms"></iframe>
-<iframe hidden id="web" title="Whomi 网页示例" sandbox="allow-scripts"></iframe>
+<iframe hidden id="web" title="网页示例" sandbox="allow-scripts"></iframe>
 <footer>
-  <small><b>Whomi UI</b>离线示例 · 请勿输入真实密钥</small>
-  <nav aria-label="切换体验">
-    <button data-page="gallery">组件库</button>
-    <button data-page="chat">聊天与 AI</button>
-    <button data-page="models">模型服务</button>
-    <button data-page="overview">个人总览</button>
-    <button data-page="web">网页示例</button>
+  <nav class="w-toolbar" aria-label="切换体验">
+    <button type="button" class="w-button w-nav-item" data-page="gallery">组件库</button>
+    <button type="button" class="w-button w-nav-item" data-page="web">网页示例</button>
   </nav>
-  <button id="fail" aria-pressed="false" title="让下一次模拟回复、保存、检测或同步失败，然后可以重试">下次失败</button>
 </footer>
-<p id="notice" role="status"></p>
-<!--lab-->
 <script>
-const docs = /*documents*/
-const buttons = Array.from(document.querySelectorAll('nav button'))
-const product = document.getElementById('product')
-const fail = document.getElementById('fail')
-const notice = document.getElementById('notice')
-const send = message => product.contentWindow.postMessage(message, '*')
-let pending, ready = false, timer
-function mark(page) {
-  for (const button of buttons) button.setAttribute('aria-pressed', String(page === button.dataset.page))
-  const hash = '#page=' + page
-  if (page && hash !== location.hash) history.replaceState(null, '', hash)
-}
+const pages = /*documents*/
+const buttons = document.querySelectorAll('nav button')
 function show(page) {
-  const id = ['gallery','web','compare'].includes(page) ? page : 'product'
-  const frame = document.getElementById(id)
-  for (const other of document.querySelectorAll('iframe')) other.hidden = frame !== other
-  // A small bootstrap keeps the actual app documents out of the host DOM.
-  if (!frame.srcdoc) frame.srcdoc = `<!doctype html><script>
-    addEventListener('message', event => {
-      if (event.source !== parent || typeof event.data?.html !== 'string') return
-      document.open()
-      document.write(event.data.html)
-      document.close()
-    })
-    parent.postMessage({load:true}, '*')
-  <\/script>`
-  notice.textContent = ''
-  fail.hidden = frame !== product
-  if (frame === product) {
-    pending = page
-    if (ready) send({page})
+  for (const button of buttons) {
+    const frame = document.getElementById(button.dataset.page)
+    const active = frame.id === page
+    frame.hidden = !active
+    button.setAttribute('aria-pressed', String(active))
+    if (active && !frame.hasAttribute('srcdoc')) frame.srcdoc = pages[page]
   }
-  mark(page)
+  history.replaceState(null, '', '#page=' + page)
 }
 for (const button of buttons) button.onclick = () => show(button.dataset.page)
-fail.onclick = () => {
-  const fault = fail.getAttribute('aria-pressed') !== 'true'
-  fail.setAttribute('aria-pressed', String(fault))
-  send({ fault })
-}
-window.addEventListener('message', event => {
-  const frame = Array.from(document.querySelectorAll('iframe')).find(f => f.contentWindow === event.source)
-  if (!frame || !event.data) return
-  if (event.data.load) event.source.postMessage({html:docs[frame.id === 'compare' ? 'product' : frame.id]}, '*')
-  if (frame !== product) return
-  const {current,blocked,fault} = event.data
-  if (event.data.ready) {
-    ready = true
-    send({page:pending,fault:fail.getAttribute('aria-pressed')==='true'})
-  }
-  if (!product.hidden && typeof current === 'string') mark(current)
-  if (blocked) {
-    notice.textContent = '请先保存或关闭当前编辑窗口'
-    clearTimeout(timer)
-    timer = setTimeout(() => notice.textContent = '', 2600)
-  }
-  if (fault === false) fail.setAttribute('aria-pressed','false')
-})
-const initial = new URLSearchParams(location.hash.slice(1) || location.search).get('page')
-show(buttons.some(b => b.dataset.page === initial) ? initial : buttons[0].dataset.page)
+show(location.hash === '#page=web' ? 'web' : 'gallery')
 </script>
-</body></html>
+</body>
+</html>

@@ -1,6 +1,27 @@
 # 008 · 桌面组件库改造
 
-## 第四阶段精修 · 独立桌面实验版（待验收）
+## 第五阶段 · Whomi 1.0.0-rc.1（实施中）
+
+2026-12-20，维护者授权在独立集成分支 `codex/008-whomi-v1-integration` 完成第五阶段。从已体验的 `fffd92e` 开始，沿用暖白玻璃与原操作顺序。新增范围为导出的单次日志在资源管理器中选中、关于页介绍语和诊断刷新控件、主版本号。整理旧对照原型与规则，保留组件展台和网页复用能力。
+
+验收覆盖实际桌面操作、键盘、取消与失败恢复、宽窄窗口、独立资料库迁移及重开、组件包消费和产品构建资源。仅用合成资料和本机模拟服务。保留旧体验，禁止接入正式数据。本轮交付本地候选版，不合并、不发布。
+
+### 本地体验
+
+双击集成工作区的 [WhomiLab.cmd](../../../WhomiLab.cmd)，窗口标题为「Whomi 1.0.0-rc.1 · 独立体验」。也可执行 `npm.cmd run desktop:lab`。新工作区使用锁定依赖和匹配的 Electron 原生模块，先执行 `npm.cmd run desktop:lab:build`。保持 `artifacts/WhomiLab` 目录和工作区完整。候选版使用独立的资料、会话缓存、账户目录和日志。只接受带该实验标识的库。首次从[合成资料](../../../scripts/desktop-lab/stories.ts)写入三个会话和三份报告，重开保留变更。
+
+默认「Whomi 本机模拟」仅在本机响应，回复、分析和用量均为示例。其余桌面操作按实际程序执行。自行选择第三方账号或模型服务会使用真实网络，可能计费。数据迁移请使用独立空目录。
+
+- 设置 → 数据存储，点击「定位本次运行日志」打开资源管理器并选中导出的文件。导入和洞察失败也可定位对应操作日志。保留打开整个目录的入口。
+- 设置 → 关于 Whomi，介绍语为「言为心声　见微知著」。打开调试后，复制按钮旁的刷新图标在悬停或聚焦时显示「重新读取诊断信息」。重读时保留上次结果，报错可重试。
+- [Whomi UI](../../../packages/whomi-ui/README.md) 新增可换行的 ActionRow，用于诊断、日志、模型筛选和订阅账户。网页可直接引入主题 CSS。运行 `npm.cmd run ui:build` 得到 `artifacts/whomi-ui/v2/demo/Whomi.html` 与 `Website.html`。运行 `npm.cmd run ui:pack` 生成本地组件包并验证消费端。两个入口均独立于桌面产品。
+- 保留[视觉基线](../../../DESIGN.md)、页面任务和可访问状态。规则集中在设计规范，公共参数与交互实例以主题和组件展台为准。桌面测试留档、隐私与安装包验收要求继续生效。
+
+## 前期方案归档
+
+以下为对应提交当时的入口、命令与验证记录。完整对照保存在 `fffd92e` 及其历史中。旧版五风格、选中态对照和内存预览均已从集成分支移出。复查时在独立工作区按对应提交查看，当前入口见第五阶段。
+
+## 第四阶段精修 · 独立桌面实验版（已体验）
 
 2026-12-20，维护者选定保留主按钮表现，授权以 `8ae3917` 为基线，在独立分支 `codex/008-whomi-desktop-lab` 提供完整 Electron 桌面体验。沿用现有界面、主进程、预加载、数据与模型工作进程，独立资料库首次预置虚构会话及本机模拟模型。保留五类设置、真实目录和运行日志，核对导入、提问、洞察、总览、取消、失败重试及迁移后重启。不得接入正式资料、已有账户或付费服务，不安装、发布或修改原预览。
 
@@ -8,7 +29,7 @@
 
 2026-12-20，完成实验代码 `57cb4d2`。双击 [WhomiLab.cmd](../../../WhomiLab.cmd)，或在实验工作区执行 `npm.cmd run desktop:lab`。首次从源码准备时使用与桌面端相同的锁定依赖和 Electron 原生模块，执行 `npm.cmd run desktop:lab:build`。保留工作区与 `artifacts/WhomiLab/`。该目录内的 `Whomi Development/` 是首次保存位置，`logs/` 保存实验日志。窗口标题为「Whomi 实验版」。不使用运行时测试探针。重开会保留前次操作，删除的示例不会自动补回。迁移时照常选择空目录，重启后校验资料库的实验标识。
 
-展开会话选择林夏，可核对引用提问和历史。个人总览由三份合成报告实时汇总，点击各行打开报告并查看原文。首次初始化通过正常导入流程写入[三段虚构会话](../../../src/dev/style-lab/stories.ts)共 18 条，另可自行导入[虚构示例](../../fixtures/hongloumeng/conversations/lindaiyu.json)。正式程序中尚未开放的功能保留原状态。
+展开会话选择林夏，可核对引用提问和历史。个人总览由三份合成报告实时汇总，点击各行打开报告并查看原文。首次初始化通过正常导入流程写入三段虚构会话（`fffd92e:src/dev/style-lab/stories.ts`）共 18 条，另可自行导入[虚构示例](../../fixtures/hongloumeng/conversations/lindaiyu.json)。正式程序中尚未开放的功能保留原状态。
 
 默认服务「Whomi 本机模拟」只监听 127.0.0.1，无需密钥，支持同步模型、连接检测、对话和会话洞察。回复、报告内容和用量是演示结果。原有账号、外链、文件操作和其他模型服务保持真实行为，自行选择联网服务可能外发资料或计费。验收只使用合成文件和本机服务。与 `8ae3917` 对比，产品页面、主进程、预加载、业务服务与 Whomi UI 无差异。旧的浏览器预览仍是内存模拟。
 
@@ -34,7 +55,7 @@
 
 ### 本地体验与核验
 
-运行 `npm.cmd run ui:build -- desktop` 后双击 [WhomiDesktop.cmd](../../../src/dev/whomi-ui/WhomiDesktop.cmd)，或打开 `artifacts/whomi-ui/desktop/demo/Whomi.html`。沿用第三阶段离线范围和 `Alt+Shift+F` 模拟失败。操作仅用于体验，勿填真实凭据。前后对照独立放在本机 `artifacts/whomi-ui/desktop/audit/index.html`，按 14 项查看 36 组截图。按左右键切换阶段。对照页在离线 Edge 逐项打开图片并验证体验链接。
+运行 `npm.cmd run ui:build -- desktop` 后双击 WhomiDesktop.cmd（`fffd92e:src/dev/whomi-ui/WhomiDesktop.cmd`），或打开 `artifacts/whomi-ui/desktop/demo/Whomi.html`。沿用第三阶段离线范围和 `Alt+Shift+F` 模拟失败。操作仅用于体验，勿填真实凭据。前后对照独立放在本机 `artifacts/whomi-ui/desktop/audit/index.html`，按 14 项查看 36 组截图。按左右键切换阶段。对照页在离线 Edge 逐项打开图片并验证体验链接。
 
 Windows 正常用户环境依次独立留档于 `artifacts/whomi-ui/desktop/` 下的 `runs/` 与 `audit/runs/`，以下用目录末段定位。Electron 定向复核 `PQQy9w` 6/6，扩展复核 `L7stPv` 11/11（95 张图）。960×640 下总览两个入口返回前后的纵坐标分别保持 297px 和 294px。1280×800 下 AI 输入框在列表展开前、中、后均为 672px。Edge 首轮 `LWWO3I` 4/5，刷新后会话列表已收起，测试直接断言条目可见。补上展开操作，`bTzjxm` 5/5。最终体验文件 Electron `22KWKd` 5/5。原生模拟服务 `Ui8V50` 11/11，修订绑定异常提示后复测订阅与账户 `OY8Dn5` 4/4。仍有第三阶段的空文档预加载诊断，正式页面可用。未测试真实账户、付费服务、macOS 或正式安装包。
 
@@ -54,8 +75,8 @@ Windows 使用隔离合成资料。离线 Electron 7 组流程通过，4 组定�
 
 ### 本地体验
 
-- [桌面主入口](../../../src/main.tsx)与[离线体验入口](../../../src/dev/whomi-ui/desktop.tsx)共用 App 和[桌面样式](../../../src/desktop-ui.css)。实际桌面端沿用原有数据、模型和窗口接口。保留原预览、主工作区和官网，不接入产品内主题选择器。
-- 在装有锁定依赖的实验工作区运行 `npm.cmd run ui:build -- desktop`，双击 [WhomiDesktop.cmd](../../../src/dev/whomi-ui/WhomiDesktop.cmd) 启动隔离窗口，或直接用浏览器打开 `artifacts/whomi-ui/desktop/demo/Whomi.html`。无需登录、联网或填写任何真实信息。关闭再打开可重新体验。
+- [桌面主入口](../../../src/main.tsx)与离线体验入口（`fffd92e:src/dev/whomi-ui/desktop.tsx`）共用 App 和[桌面样式](../../../src/desktop-ui.css)。实际桌面端沿用原有数据、模型和窗口接口。保留原预览、主工作区和官网，不接入产品内主题选择器。
+- 在装有锁定依赖的实验工作区运行 `npm.cmd run ui:build -- desktop`，双击 WhomiDesktop.cmd（`fffd92e:src/dev/whomi-ui/WhomiDesktop.cmd`） 启动隔离窗口，或直接用浏览器打开 `artifacts/whomi-ui/desktop/demo/Whomi.html`。无需登录、联网或填写任何真实信息。关闭再打开可重新体验。
 - 展开「会话」选「林夏」后打开「AI 对话」。在「会话洞察」可看报告、查原文、再次洞察、暂停和换模型。总览和「问一问」使用示例内容，实际桌面端在没有问题时仍为空态，「心事屋」保持未开放。
 - 体验版只使用合成会话。选文件、文件夹或拖入都提供两份内置样例，导入后选「我」为本人可体验示例报告。对话、洞察、反馈和设置写入在内存中模拟。按 `Alt+Shift+F` 让下一次模拟提交失败，可在发送提问、确认本人、提交反馈或保存服务商前试用。真实登录、外链、文件操作、迁移、导出和付费模型均未连接。
 
@@ -88,8 +109,8 @@ Windows 使用隔离合成资料。离线 Electron 7 组流程通过，4 组定�
 
 ### 体验与验收
 
-- [第 2 版设计规范](../../../DESIGN.md#桌面视觉基线第-2-版)收录 7 张合成基准图。控制选中态的代码已从试验层移到 [Whomi UI](../../../packages/whomi-ui/README.md) 和[桌面适配](../../../src/whomi-desktop.css)。仅[离线入口](../../../src/dev/whomi-ui/product.tsx)加载这套桌面样式，原产品入口没有主题切换器。
-- 在仓库根目录运行 `npm run ui:build`，打开 `artifacts/whomi-ui/v2/demo/Whomi.html` 或双击 [Whomi.cmd](../../../src/dev/whomi-ui/Whomi.cmd)。底栏在组件库、聊天与 AI、模型服务、个人总览和网页示例间切换。「下次失败」用于复现失败与重试。刷新恢复初始状态，勿输入真实密钥。
+- [第 2 版设计规范](../../../DESIGN.md#桌面视觉基线第-2-版)收录 7 张合成基准图。控制选中态的代码已从试验层移到 [Whomi UI](../../../packages/whomi-ui/README.md) 和[桌面适配](../../../src/whomi-desktop.css)。仅离线入口（`fffd92e:src/dev/whomi-ui/product.tsx`）加载这套桌面样式，原产品入口没有主题切换器。
+- 在仓库根目录运行 `npm run ui:build`，打开 `artifacts/whomi-ui/v2/demo/Whomi.html` 或双击 Whomi.cmd（`fffd92e:src/dev/whomi-ui/Whomi.cmd`）。底栏在组件库、聊天与 AI、模型服务、个人总览和网页示例间切换。「下次失败」用于复现失败与重试。刷新恢复初始状态，勿输入真实密钥。
 - `artifacts/whomi-ui/v2/demo/Website.html` 可单独打开，`artifacts/whomi-ui/v2/web-kit/` 可直接复用。执行 `npm run ui:pack` 生成同目录上层的 `whomi-ui-0.2.0.tgz`。本地 `Whomi-Web-Kit.zip` 收录纯网页文件和 React 包。类型检查、离线安装、类型声明及 Vite 消费验证通过。
 - Windows 按仓库授权执行 `node src/dev/whomi-ui/run.mjs electron` 和 `node src/dev/whomi-ui/run.mjs edge`，逐次记录在忽略目录 `artifacts/whomi-ui/v2/runs/`。首轮 `2026-12-20T07-42-20-082Z-electron-LqwBLq` 和 `2026-12-20T07-42-29-291Z-edge-NzVvHb` 各通过 5/5。随后补齐不支持背景模糊的实色选中态，并增加预置配置抽屉和实色回退检查。
 - 最终 `2026-12-20T07-45-02-814Z-electron-aBIjSJ` 和 `2026-12-20T07-45-10-604Z-edge-EVlxFx` 各通过 5/5，分别保存 45、47 张截图。覆盖 1280×800、960×640、400×800，Edge 另测 1920×948 配置抽屉、独立网页文件、网页套件和模拟模糊能力缺失。两端均验证草稿与引用、模拟回复、停止、保存、取消、失败重试、模型编辑、详情返回、悬停和键盘。未观测到 HTTP 或 WebSocket 请求。Edge 在首次操作前仍会限制子框架自动聚焦。
@@ -101,12 +122,12 @@ Windows 使用隔离合成资料。离线 Electron 7 组流程通过，4 组定�
 
 2026-12-20，维护者指出抽屉边角、保存颜色、收起侧栏后头像偏移，以及白色选中态在同色背景上辨识度不足。沿用 `codex/008-orange-comparison` 和已授权的本地原型范围，从 `dd5e019` 另建体验入口。复现折叠、同色背景下选中与悬停、配置及保存，实测圆角、对齐、取消、重试和窄窗。B、C 的原配色保留作对照，另试一组白玻璃叠浅橙选中态的搭配。正式基线和产品功能不变，选型待定。
 
-2026-12-20，独立验证完成，待体验。运行 `node src/dev/whomi-ui/build.mjs bc` 后打开 `artifacts/whomi-ui/bc/Whomi.html`，或双击 [BC.cmd](../../../src/dev/whomi-ui/BC.cmd)。Alt+1、2、3 分别为 B、C、B+C，默认 B+C。原五方案文件保持不变。当时的 `ca3a21f:src/dev/whomi-ui/bc.css` 统一抽屉内外层左边角与遮罩，收起侧栏采用 48px 居中区域，菜单按钮适配 44px 行高。B+C 的选中导航采用浅橙底和细边，悬停只提亮，当前会话用暖白底，保存按钮用橙底白字。仅使用合成资料，勿输入真实密钥。
+2026-12-20，独立验证完成，待体验。运行 `node src/dev/whomi-ui/build.mjs bc` 后打开 `artifacts/whomi-ui/bc/Whomi.html`，或双击 BC.cmd（`fffd92e:src/dev/whomi-ui/BC.cmd`）。Alt+1、2、3 分别为 B、C、B+C，默认 B+C。原五方案文件保持不变。当时的 `ca3a21f:src/dev/whomi-ui/bc.css` 统一抽屉内外层左边角与遮罩，收起侧栏采用 48px 居中区域，菜单按钮适配 44px 行高。B+C 的选中导航采用浅橙底和细边，悬停只提亮，当前会话用暖白底，保存按钮用橙底白字。仅使用合成资料，勿输入真实密钥。
 
 按桌面测试约定运行 `node src/dev/whomi-ui/run.mjs electron bc` 和 `node src/dev/whomi-ui/run.mjs edge bc`，证据保存在忽略目录 `artifacts/whomi-ui/bc/runs/`。
 
 - 首轮 Electron `2026-12-20T07-09-58-773Z-electron-E0n326` 通过 3/4。切会话会收起 AI 侧窗，脚本把隐藏标题的内容宽度误计为可见溢出。改为核对隐藏状态并在重新打开时测量。
-- 第二轮 Electron `2026-12-20T07-11-13-559Z-electron-0cgTO8` 通过 3/4。三种方案头像已居中，追加的置顶检查发现模拟列表只更新顺序，摘要漏传置顶字段。已在[内存模拟](../../../src/dev/style-lab/mock.ts)补回该字段，图钉单独定位。
+- 第二轮 Electron `2026-12-20T07-11-13-559Z-electron-0cgTO8` 通过 3/4。三种方案头像已居中，追加的置顶检查发现模拟列表只更新顺序，摘要漏传置顶字段。已在内存模拟（`fffd92e:src/dev/style-lab/mock.ts`）补回该字段，图钉单独定位。
 - 最终 Electron `2026-12-20T07-12-49-744Z-electron-hXTszi` 与 Edge `2026-12-20T07-13-02-922Z-edge-zK2ZXQ` 各通过 4/4，共 50 张图，未观测到 HTTP 或 WebSocket 请求。每端测量三种方案各 10 处图标、头像，中心偏差均为 0 CSS 像素。覆盖折叠与展开、置顶、抽屉圆角、保存与取消、失败重试、相邻悬停和键盘焦点。内容区 1280×800、960×640、400×800，另在 Edge 核对 1920×948 抽屉。Edge 首次操作前仍限制自动聚焦。类型检查通过。最终 HTML 的 SHA-256 为 `61457b84f19394d6c982850bbe692ffc773a9d6ab997edced2ffaf4ed92c9fed`。
 
 ## 橙色选中态对照 · 第 1 版
@@ -115,11 +136,11 @@ Windows 使用隔离合成资料。离线 Electron 7 组流程通过，4 组定�
 
 单独的同屏样例用模型服务预置详情同时呈现侧栏、会话、设置分类和配置按钮。仅在该场景额外标出上次阅读的会话。验收时跨方案保留引用、草稿及编辑内容，核对正常完成、取消、失败重试、宽窄窗、尺寸与原版还原。沿用合成资料与内存服务。
 
-2026-12-20，完成本地验证，待维护者体验并决定取舍。独立构建命令为 `node src/dev/whomi-ui/build.mjs orange`。打开 `artifacts/whomi-ui/orange/Whomi.html` 或双击 [Orange.cmd](../../../src/dev/whomi-ui/Orange.cmd)。底栏点击或按 Alt+1 至 Alt+5 切换[原版与四个方案](../../../src/dev/whomi-ui/orange.css)。仅在玻璃模式试色，实色与系统增强对比度沿用原有回退样式。品牌、消息气泡、服务商列表、开关、激活工具与禁用状态保持原样。
+2026-12-20，完成本地验证，待维护者体验并决定取舍。独立构建命令为 `node src/dev/whomi-ui/build.mjs orange`。打开 `artifacts/whomi-ui/orange/Whomi.html` 或双击 Orange.cmd（`fffd92e:src/dev/whomi-ui/Orange.cmd`）。底栏点击或按 Alt+1 至 Alt+5 切换原版与四个方案（`fffd92e:src/dev/whomi-ui/orange.css`）。仅在玻璃模式试色，实色与系统增强对比度沿用原有回退样式。品牌、消息气泡、服务商列表、开关、激活工具与禁用状态保持原样。
 
 同屏对照独立运行一份原应用，初始选中预置目录里的「智谱开放平台」，可打开「配置服务商」检查保存按钮。再点已激活的「同屏对照」可回到预置详情。普通页面与同屏样例各自使用独立的内存数据。切方案不切页，不重新挂载。预置链接不外跳，服务和回复均在本地模拟，勿填真实密钥。未发布、推送或更换产品默认样式。
 
-通过 [Windows 留档入口](../../../src/dev/whomi-ui/run.mjs) 分别运行 `node src/dev/whomi-ui/run.mjs electron orange` 和 `node src/dev/whomi-ui/run.mjs edge orange`，各轮独立保存在 Git 忽略的 `artifacts/whomi-ui/orange/runs/`。类型检查与差异检查通过。
+通过 Windows 留档入口（`fffd92e:src/dev/whomi-ui/run.mjs`） 分别运行 `node src/dev/whomi-ui/run.mjs electron orange` 和 `node src/dev/whomi-ui/run.mjs edge orange`，各轮独立保存在 Git 忽略的 `artifacts/whomi-ui/orange/runs/`。类型检查与差异检查通过。
 
 - 初轮 Electron `2026-12-20T06-25-04-793Z-electron-3hQKZZ`、调整主按钮亮边后的 Edge `2026-12-20T06-27-53-303Z-edge-ZfWjlc` 均通过 5/5。根据对照图再拉开 A 与原版的亮度差。
 - 最终 Electron `2026-12-20T06-29-34-116Z-electron-HT2F6O` 和 Edge `2026-12-20T06-29-47-331Z-edge-kTxpDo` 各通过 5/5、48 组布局检查，未观测到 HTTP 或 WebSocket 请求。两轮共 97 张图，含 Edge 的 `comparison.png`。覆盖 1280×800、960×640、400×800，窄窗按原逻辑折叠分类。核对五种方案的四处控件尺寸与样式，切换期间保存焦点、引用、提问草稿和编辑内容，完成发送、取消与模拟保存失败后的重试。Edge 首次操作前仍会阻止自动聚焦，点击后键盘检查通过。
@@ -133,15 +154,15 @@ Windows 使用隔离合成资料。离线 Electron 7 组流程通过，4 组定�
 
 ### 体验与复用
 
-2026-12-20，前两阶段已在实验分支实现并验证，待维护者体验。[Whomi UI](../../../packages/whomi-ui/README.md) 提供有作用域的 CSS 和 React 入口。按钮、工具栏、阅读卡片与主题已接到实际页面，专用的[桌面适配](../../../src/whomi-desktop.css)与玻璃主题只在[隔离体验入口](../../../src/dev/whomi-ui/product.tsx)加载。使用上一轮虚构聊天和内存服务，保留第三方成熟控件。没有带入五种风格的切换器或加载原型样式，原有开发预览和正式入口未切换视觉主题。
+2026-12-20，前两阶段已在实验分支实现并验证，待维护者体验。[Whomi UI](../../../packages/whomi-ui/README.md) 提供有作用域的 CSS 和 React 入口。按钮、工具栏、阅读卡片与主题已接到实际页面，专用的[桌面适配](../../../src/whomi-desktop.css)与玻璃主题只在隔离体验入口（`fffd92e:src/dev/whomi-ui/product.tsx`）加载。使用上一轮虚构聊天和内存服务，保留第三方成熟控件。没有带入五种风格的切换器或加载原型样式，原有开发预览和正式入口未切换视觉主题。
 
-- 在装好项目依赖的仓库根目录运行 `npm run ui:build`，打开 `artifacts/whomi-ui/demo/Whomi.html`，也可用 [Whomi.cmd](../../../src/dev/whomi-ui/Whomi.cmd) 启动隔离 Electron。底栏在组件库、聊天与 AI、模型服务、个人总览及独立网页之间切换。切页前先保存或关闭编辑弹窗。切到网页再返回可继续草稿，刷新恢复初始数据。
-- 在[组件展示页](../../../src/dev/whomi-ui/Gallery.tsx)可切换玻璃与实色、查看颜色与材质、筛选、取消同步、编辑、触发失败再重试、预览及移除引用。产品页底栏「下次失败」用于模拟下一次回复、保存、检测等失败。模型回复和反馈由本地模拟，未连接真实账号或模型，勿填写真实密钥。系统操作、图片上传与报告落盘等不属于本轮。
-- 单独打开 `artifacts/whomi-ui/demo/Website.html` 可看[纯网页示例](../../../src/dev/whomi-ui/web.html)。`artifacts/whomi-ui/web-kit/` 提供 HTML、独立主题和品牌原图。`npm run ui:pack` 在 `artifacts/whomi-ui/` 生成本地 React 包，并在另一个项目离线安装校验。官网可按技术栈选择其中一种。未发布 npm 包、改动官网或生成正式安装包。
+- 在装好项目依赖的仓库根目录运行 `npm run ui:build`，打开 `artifacts/whomi-ui/demo/Whomi.html`，也可用 Whomi.cmd（`fffd92e:src/dev/whomi-ui/Whomi.cmd`） 启动隔离 Electron。底栏在组件库、聊天与 AI、模型服务、个人总览及独立网页之间切换。切页前先保存或关闭编辑弹窗。切到网页再返回可继续草稿，刷新恢复初始数据。
+- 在组件展示页（`fffd92e:src/dev/whomi-ui/Gallery.tsx`）可切换玻璃与实色、查看颜色与材质、筛选、取消同步、编辑、触发失败再重试、预览及移除引用。产品页底栏「下次失败」用于模拟下一次回复、保存、检测等失败。模型回复和反馈由本地模拟，未连接真实账号或模型，勿填写真实密钥。系统操作、图片上传与报告落盘等不属于本轮。
+- 单独打开 `artifacts/whomi-ui/demo/Website.html` 可看纯网页示例（`fffd92e:src/dev/whomi-ui/web.html`）。`artifacts/whomi-ui/web-kit/` 提供 HTML、独立主题和品牌原图。`npm run ui:pack` 在 `artifacts/whomi-ui/` 生成本地 React 包，并在另一个项目离线安装校验。官网可按技术栈选择其中一种。未发布 npm 包、改动官网或生成正式安装包。
 
 ### 验证记录
 
-2026-12-20，Windows 本机运行 `npm run ui:check -- electron` 和 `npm run ui:check -- edge`，按桌面测试约定授权并通过[逐轮留档脚本](../../../src/dev/whomi-ui/run.mjs)执行[操作检查](../../../src/dev/whomi-ui/check.mjs)。以下轮次、截图和原始日志仅保存在 Git 忽略的 `artifacts/whomi-ui/runs/`。
+2026-12-20，Windows 本机运行 `npm run ui:check -- electron` 和 `npm run ui:check -- edge`，按桌面测试约定授权并通过逐轮留档脚本（`fffd92e:src/dev/whomi-ui/run.mjs`）执行操作检查（`fffd92e:src/dev/whomi-ui/check.mjs`）。以下轮次、截图和原始日志仅保存在 Git 忽略的 `artifacts/whomi-ui/runs/`。
 
 - 首次 Electron `2026-12-20T05-49-56-153Z-electron-SwgYj5` 通过 4/5，展示页查找搜索框超时。错误上下文确认实际角色为 `searchbox`，脚本按 `textbox` 查找。修正定位后展示页单独复测 `2026-12-20T05-51-12-624Z-electron-zT4Fkq` 通过。根据实测补回输入区焦点边框，调整滚动条底色、浮层遮挡与窄窗目录。
 - Electron `2026-12-20T05-54-12-280Z-electron-CjFjFY` 与 Edge `2026-12-20T05-55-32-359Z-edge-GQQuiB` 各通过 5/5，分别保存 38 张截图和 23 组布局检查。覆盖 1280×800、960×640 与低于桌面最小宽度的 400×800。未记录 HTTP 或 WebSocket 请求。Edge 在用户首次操作前会阻止子框架自动聚焦，点入后键盘交互正常。
@@ -165,11 +186,11 @@ Windows 使用隔离合成资料。离线 Electron 7 组流程通过，4 组定�
 
 ### 本地体验与验证
 
-本地分支 `codex/008-desktop-style-lab` 的[独立入口](../../../src/dev/style-lab/main.tsx)复用 App、侧栏、阅读器、Cherry 输入器、模型编辑及个人总览。A 保留原控件，B/C 在现有控件上模拟 macOS 外观，D/E 分别接入微软和 Adobe 官方按钮、开关与表单输入。保留部分原控件和浮层，包括引用锚点、组合输入、菜单、抽屉及业务专用交互。原版页面、原有预览和产品打包入口均未修改。
+本地分支 `codex/008-desktop-style-lab` 的独立入口（`fffd92e:src/dev/style-lab/main.tsx`）复用 App、侧栏、阅读器、Cherry 输入器、模型编辑及个人总览。A 保留原控件，B/C 在现有控件上模拟 macOS 外观，D/E 分别接入微软和 Adobe 官方按钮、开关与表单输入。保留部分原控件和浮层，包括引用锚点、组合输入、菜单、抽屉及业务专用交互。原版页面、原有预览和产品打包入口均未修改。
 
 双击 `artifacts/style-lab/compare/Whomi.html` 离线试用，或在实验工作树运行 `src\dev\style-lab\Whomi.cmd` 打开 Electron。底部独立对比条用于切页、切风格及触发下一次模拟操作失败。弹窗内可切风格，切页前先退出当前弹窗。刷新恢复初始资料。画廊 `artifacts/style-lab/compare/gallery.html` 可切换 21 个截图状态，每个状态 5 张。按原版布局，宽度不超过 1000 像素时 AI 窗覆盖原文。
 
-全部材料来自[三段虚构聊天和预写报告](../../../src/dev/style-lab/fixtures.ts)。[模拟服务](../../../src/dev/style-lab/mock.ts)在内存中回应、检测、同步、保存和重放报告，Spark 为示例反馈。请勿输入真实凭据。未接入账号授权、真实模型、文件导入、图片上传、报告落盘或系统管理操作。Edge 首次交互前可能拒绝自动聚焦，点击后使用键盘。没有验证 macOS 或制作安装包。
+全部材料来自三段虚构聊天和预写报告（`fffd92e:src/dev/style-lab/fixtures.ts`）。模拟服务（`fffd92e:src/dev/style-lab/mock.ts`）在内存中回应、检测、同步、保存和重放报告，Spark 为示例反馈。请勿输入真实凭据。未接入账号授权、真实模型、文件导入、图片上传、报告落盘或系统管理操作。Edge 首次交互前可能拒绝自动聚焦，点击后使用键盘。没有验证 macOS 或制作安装包。
 
 实验依赖按版本单独安装，不写入产品清单。在本地已安装依赖的工作树直接运行最后两条构建及启动命令即可。全新实验工作树可在仓库根目录执行以下命令。
 
@@ -181,11 +202,11 @@ node src/dev/style-lab/build.mjs
 .\src\dev\style-lab\Whomi.cmd
 ```
 
-2026-12-20 的 Windows 验收使用[逐轮留档脚本](../../../src/dev/style-lab/run.mjs)。证据只存放在被忽略的 `artifacts/style-lab/runs/`，每次有独立时间戳、代码快照、构建文件摘要、启动诊断、标准输出、错误与报告。
+2026-12-20 的 Windows 验收使用逐轮留档脚本（`fffd92e:src/dev/style-lab/run.mjs`）。证据只存放在被忽略的 `artifacts/style-lab/runs/`，每次有独立时间戳、代码快照、构建文件摘要、启动诊断、标准输出、错误与报告。
 
-- 两次启动检查分别覆盖 9、12 个组合。首轮[交互检查](../../../src/dev/style-lab/check.mjs) 6/9 通过。A、D、E 点击停止前模拟回答已完成，按钮卸载导致三项超时。保留了各自的失败图、页面上下文与日志。缩小嵌入页面的初始化内容并调整 Playwright 子帧定位后，复测 9/9 通过，未单独验证两项改变各自的影响。
+- 两次启动检查分别覆盖 9、12 个组合。首轮交互检查（`fffd92e:src/dev/style-lab/check.mjs`） 6/9 通过。A、D、E 点击停止前模拟回答已完成，按钮卸载导致三项超时。保留了各自的失败图、页面上下文与日志。缩小嵌入页面的初始化内容并调整 Playwright 子帧定位后，复测 9/9 通过，未单独验证两项改变各自的影响。
 - 检查截图另发现 D/E 弹层缺少组件库样式变量。将变量覆盖到外置浮层，补测开关几何与点击。两轮全量均 15/15 通过。最终一轮 `2026-12-20T04-10-40-845Z-check-8Ebh9E` 使用 1280×800、960×640、400×800 内容区，另留底部对比条。400 为低于原最小窗口的压力测试。105 张截图、45 次横向溢出检查，未发现被检区域溢出。
-- [Edge 离线文件检查](../../../src/dev/style-lab/edge.mjs)验证了跨风格保留展开引用与表单、切回旧对话、设置返回、暂停和继续模拟洞察、键盘移动及关闭后焦点、刷新重置。最终一轮 `2026-12-20T04-13-49-861Z-edge-fsk1fs` 还核对画廊图片解码和原型跳转，未记录页面 HTTP 请求。实验文件 SHA-256 为 `cd2ddc3da93426bb5acd4894960d740b1024465522e0b8c4902c1bd829af1e3a`。
+- Edge 离线文件检查（`fffd92e:src/dev/style-lab/edge.mjs`）验证了跨风格保留展开引用与表单、切回旧对话、设置返回、暂停和继续模拟洞察、键盘移动及关闭后焦点、刷新重置。最终一轮 `2026-12-20T04-13-49-861Z-edge-fsk1fs` 还核对画廊图片解码和原型跳转，未记录页面 HTTP 请求。实验文件 SHA-256 为 `cd2ddc3da93426bb5acd4894960d740b1024465522e0b8c4902c1bd829af1e3a`。
 
 ## 第 4 版 · 桌面页面重构
 

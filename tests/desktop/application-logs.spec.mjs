@@ -105,6 +105,7 @@ test('Windows data storage and import use installation logs across data changes 
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await app.evaluate(({ shell, dialog }, { file, nativeFolder }) => {
       globalThis.logOpens = []
+      shell.showItemInFolder = path => { globalThis.logOpens.push({ path, selected: true }) }
       const open = shell.openPath
       shell.openPath = async path => {
         const result = path === nativeFolder ? await open(path) : ''
@@ -120,7 +121,7 @@ test('Windows data storage and import use installation logs across data changes 
     await expect(page.getByRole('region', { name: '关于 Whomi', exact: true }).getByRole('button', { name: /日志/ })).toHaveCount(0)
     await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     const storage = page.getByRole('region', { name: '数据存储', exact: true })
-    await expect(storage.getByRole('button', { name: '打开本次运行日志', exact: true })).toBeVisible()
+    await expect(storage.getByRole('button', { name: '定位本次运行日志', exact: true })).toBeVisible()
     await expect(storage.getByRole('button', { name: '打开错误日志目录', exact: true })).toBeVisible()
   }
   const lastOpen = () => app.evaluate(() => globalThis.logOpens.at(-1))
@@ -208,10 +209,10 @@ test('Windows data storage and import use installation logs across data changes 
     const failure = page.getByRole('region', { name: '导入失败' })
     await expect(failure).toBeVisible()
     const importJob = await page.evaluate(() => localStorage.getItem('whomi:import-job'))
-    await failure.getByRole('button', { name: '查看错误日志' }).click()
+    await failure.getByRole('button', { name: '定位本次操作日志' }).click()
     const { operationId } = await page.evaluate(id => window.whomi.getImport(id), importJob)
     const directLog = join(logs, 'exports', 'operation-' + operationId + '.jsonl')
-    await expect.poll(lastOpen).toEqual({ path: directLog, result: '' })
+    await expect.poll(lastOpen).toEqual({ path: directLog, selected: true })
     const imported = await operationSlice(directLog, operationId, 'failed')
     expect(imported.some(row => row.taskId === importJob && row.event === 'import.failure')).toBe(true)
     await writeFile(info.outputPath('log-locations.json'), JSON.stringify({ executablePath, install, profile, data, logs, directLog }, null, 2))
@@ -233,9 +234,10 @@ test('Windows data storage and import use installation logs across data changes 
     expect(JSON.stringify([...records, ...imported])).not.toContain(privateMarker)
     await expect(page.getByText(previousDataLogs, { exact: false })).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('storage-install-logs.png') })
-    await button('打开本次运行日志').click()
+    await button('定位本次运行日志').click()
     await expect.poll(async () => basename((await lastOpen()).path)).toMatch(/^boot-.+\.jsonl$/)
     const bootPath = (await lastOpen()).path
+    expect(await lastOpen()).toEqual({ path: bootPath, selected: true })
     const [boot, ...bootRows] = await jsonlRecords(bootPath)
     expect(bootPath).toBe(join(logs, 'exports', 'boot-' + boot.bootId + '.jsonl'))
     expect(boot).toMatchObject({ event: 'export.manifest', scope: 'boot', outcome: 'running', complete: false })

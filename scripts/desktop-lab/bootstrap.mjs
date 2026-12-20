@@ -72,7 +72,7 @@ async function launch() {
   }
   app.on('browser-window-created', (_event, window) => {
     window.on('page-title-updated', event => event.preventDefault())
-    window.webContents.on('did-finish-load', () => window.setTitle('Whomi 实验版'))
+    window.webContents.on('did-finish-load', () => window.setTitle(app.getName()))
   })
   createRequire(__filename)('./index.cjs')
 }

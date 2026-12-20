@@ -39,7 +39,7 @@ it.each(['event', 'lookup'])('删除保存中的唯一目标后可重新导入�
   else act(() => emit(removed))
   expect(screen.getByRole('checkbox', { name: '会话 y' }).closest('label')).toBeVisible()
   expect(screen.queryByRole('button', { name: '打开会话' })).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '查看错误日志' })).not.toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: '定位本次操作日志' })).not.toBeInTheDocument()
   expect(localStorage.getItem('whomi:import-job')).toBe('next')
   expect(onSaved).not.toHaveBeenCalled()
 })

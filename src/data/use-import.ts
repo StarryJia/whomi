@@ -440,7 +440,7 @@ export function useImport(api?: DesktopApi, { onSaved, onCancelled, onRefresh }:
   async function openErrorLog() {
     if (!failureKey || opening.current) return
     const diagnostics = api?.importDiagnostics
-    if (!diagnostics) { setLogError('无法打开错误日志。'); return }
+    if (!diagnostics) { setLogError('无法定位本次操作日志。'); return }
     const current = session.current, generation = current.generation
     const valid = () => current.alive && current.generation === generation
     opening.current = true
@@ -462,7 +462,7 @@ export function useImport(api?: DesktopApi, { onSaved, onCancelled, onRefresh }:
       if (valid()) {
         const error = importError(cause)
         if (writeError && error.code === 'IMPORT_LOG_MISSING') setLogError(writeError)
-        else setLogError(error.code === 'OPERATION_FAILED' ? '无法打开错误日志。' : error.action)
+        else setLogError(error.code === 'OPERATION_FAILED' ? '无法定位本次操作日志。' : error.action)
       }
     } finally {
       if (valid()) {

@@ -3,7 +3,6 @@
 .account-summary .setting-name > svg { color: #245a36; flex: none; }
 .account-login-card strong { font-weight: 600; }
 .account-login-card p { margin: 5px 0 0; overflow-wrap: anywhere; }
-.account-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
 .account-device-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .account-device-code code { font-size: 16px; font-weight: 650; letter-spacing: .06em; }

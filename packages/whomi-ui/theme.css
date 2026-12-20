@@ -149,6 +149,12 @@
   backdrop-filter: var(--whomi-blur);
 }
 .whomi-ui .w-toolbar { border-radius: var(--whomi-radius-toolbar); }
+.whomi-ui .w-action-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--whomi-space-2);
+}
 .whomi-ui .w-glass { border-radius: var(--whomi-radius-card); }
 .whomi-ui .w-reading {
   border: 0;

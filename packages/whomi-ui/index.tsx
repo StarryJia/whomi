@@ -59,6 +59,10 @@ export function ReadingCard({ className = '', ...props }: ComponentProps<typeof 
 
 type SurfaceProps = ComponentProps<'div'>
 
+export function ActionRow({ className = '', ...props }: SurfaceProps) {
+  return <div {...props} className={`w-action-row ${className}`} />
+}
+
 export function ReadingSurface({ className = '', ...props }: SurfaceProps) {
   return <div {...props} className={`w-reading ${className}`} />
 }

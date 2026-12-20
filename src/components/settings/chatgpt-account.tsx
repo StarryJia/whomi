@@ -1,4 +1,4 @@
-import Button from '../ui/button'
+import { ActionRow, Button } from '../../../packages/whomi-ui'
 import { SettingHelp } from './setting-help'
 import { useEffect, useRef, useState } from 'react'
 import { CircleCheck, LogIn } from 'lucide-react'
@@ -143,13 +143,13 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
           : '已登录 ' + (status.email || 'ChatGPT') + '，尚未授权使用套餐。'}</p>}
         {deviceCode && <div className="account-device-code"><code>{deviceCode}</code>{trustedDeviceLink && <a href={deviceUrl} target="_blank" rel="noreferrer">打开 GitHub 验证页面</a>}</div>}
       </div>
-      <div className="account-actions">
+      <ActionRow>
         {unverified ? <Button disabled={working} onClick={() => void change('read')}>重试读取状态</Button>
           : connected ? <Button disabled={working} onClick={() => setConfirmExit(true)}>退出登录</Button>
           : pending ? <Button disabled={working} onClick={() => void change('cancel')}>取消登录</Button>
             : <><Button type="primary" disabled={working} onClick={() => void connect(false)}><LogIn size={14} aria-hidden="true" />{needsPlanPermission ? '授权使用 ChatGPT 套餐' : '使用 ' + accountName + ' 登录'}</Button>
               {hadAccount && !needsPlanPermission && <Button type="link" disabled={working} onClick={() => void connect(true)}>使用其他账号登录</Button>}</>}
-      </div>
+      </ActionRow>
       {(error || readError) && <ExceptionNotice title={error ? '账号操作失败' : '无法读取账号状态'} detail={error || readError} className="ms-error" />}
     </section>
     {isCodex && connected && <CodexUsage key={status.accountId ?? status.email} api={api} accountId={status.accountId ?? ''} />}

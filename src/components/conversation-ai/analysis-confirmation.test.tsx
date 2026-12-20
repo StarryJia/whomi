@@ -177,7 +177,7 @@ describe('会话洞察确认与任务用量', () => {
     expect(screen.getByRole('status')).toHaveTextContent(previous)
     expect(await screen.findByRole('alert')).toHaveTextContent('洞察 #7 操作失败')
     expect(screen.getByText('发生未知错误')).toBeVisible()
-    expect(screen.queryByRole('button', { name: '打开本次操作日志' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '定位本次操作日志' })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: action }))
     act(() => publish({ task: { ...saved, state: 'running', eventSequence: 3, error: undefined, failureOperationId: undefined }, analyzedMessages: 8, totalMessages: 24 }))
     expect(screen.getByRole('status')).toHaveTextContent('生成中')
@@ -209,7 +209,7 @@ describe('会话洞察确认与任务用量', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('洞察 #17 生成失败')
     expect(screen.getByText('未读到更多原文，请缩小范围。')).toBeVisible()
     expect(screen.getByRole('time')).toHaveAttribute('datetime', new Date(failureAtMs).toISOString())
-    expect(screen.getByRole('button', { name: '打开本次操作日志' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '定位本次操作日志' })).toBeVisible()
   })
 
   it.each([

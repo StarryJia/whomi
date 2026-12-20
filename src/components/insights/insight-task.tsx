@@ -97,7 +97,7 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
       <Button type="link" size="small" className="insight-notice-link" disabled={copyState === 'pending'} aria-live="polite" onClick={() => void copy()}>
         {copyState === 'copied' ? '已复制' : '复制错误'}
       </Button>
-      {operationId && <Button type="link" size="small" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>打开本次操作日志</Button>}
+      {operationId && <Button type="link" size="small" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>定位本次操作日志</Button>}
     </div>
     {copyState === 'failed' && <span role="alert">复制失败，可选中正文手动复制。</span>}
     {error && <span role="alert">{error}</span>}

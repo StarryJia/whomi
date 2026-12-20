@@ -19,7 +19,7 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
     })
     const page = await app.firstWindow()
     const snapshot = await page.evaluate(() => window.whomi.settings.get())
-    await app.evaluate(({ BrowserWindow, ipcMain }, { width, snapshot }) => {
+    await app.evaluate(({ app, BrowserWindow, ipcMain }, { width, snapshot }) => {
       const win = BrowserWindow.getAllWindows()[0]
       win.setMinimumSize(320, 320)
       win.setSize(width, 800)
@@ -30,6 +30,7 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
         { id: 'cherry:grok-cli', name: 'Grok CLI', enabled: false, hasCredential: false, baseUrl: 'https://api.x.ai' },
       ]
       snapshot.providers = [...legacy]
+      snapshot.debug = false
       globalThis.localUsageFixture = { requests:2, inputTokens:98, outputTokens:12, partial:true }
       globalThis.completeSubscriptionFixture = id => {
         const connected = { state: 'connected', accountId: 'fixture', email: '演示账号' }
@@ -42,6 +43,8 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
       ipcMain.handle('whomi:settings-call', async (_event, { method, args: [id, next] }) => {
         let value
         if (method === 'get') value = snapshot
+        else if (method === 'setDebug') snapshot.debug = id
+        else if (method === 'getDiagnostics') value = { version: app.getVersion(), platform: process.platform, entries: [] }
         else if (method === 'getAccountStatus') value = statuses.get(id) ?? disconnected
         else if (method === 'getCodexQuota') value = disconnected
         else if (method === 'getAccountUsage') {
@@ -185,8 +188,21 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
     await expect(notices.getByRole('alert')).toHaveCount(0)
     if (await button('分类').isVisible()) await button('分类').click()
     await page.getByRole('tab', { name: '关于 Whomi', exact: true }).click()
-    await expect(page.getByText('从对话中找出你不曾注意的细节')).toBeVisible()
+    await expect(page.getByText('言为心声　见微知著', { exact: true })).toBeVisible()
     await shot('07-about')
+    await page.getByRole('switch', { name: '调试模式' }).click()
+    const copy = button('复制诊断信息')
+    const refresh = button('重新读取诊断信息')
+    await copy.scrollIntoViewIfNeeded()
+    await copy.focus()
+    await page.keyboard.press('Tab')
+    await expect(refresh).toBeFocused()
+    await expect(page.getByRole('tooltip').filter({ hasText: '重新读取诊断信息' })).toBeVisible()
+    const [textBox, iconBox] = await Promise.all([copy.boundingBox(), refresh.boundingBox()])
+    expect(Math.abs(textBox.y - iconBox.y)).toBeLessThan(1)
+    expect(iconBox.height).toBe(textBox.height)
+    expect(iconBox.x + iconBox.width).toBeLessThanOrEqual(width)
+    await shot('08-diagnostics')
   } catch (error) {
     await app?.windows()[0]?.screenshot({ path: info.outputPath('failure.png') }).catch(() => {})
     throw error

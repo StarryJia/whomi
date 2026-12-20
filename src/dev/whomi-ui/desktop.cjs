@@ -1,4 +1,29 @@
-// Reuse the offline sandbox host, directing it only to this build and its temporary profile.
-const { resolve } = require('node:path')
-process.env.WHOMI_LAB_OUTPUT ||= resolve('artifacts/whomi-ui/v2/demo')
-require('../style-lab/desktop.cjs')
+// Standalone component gallery. No Whomi preload, database, account or network.
+const { app, BrowserWindow, session, screen } = require('electron')
+const { join, resolve } = require('node:path')
+const { mkdtempSync } = require('node:fs')
+const root = process.env.WHOMI_LAB_OUTPUT || resolve('artifacts/whomi-ui/v2/demo')
+const profile = mkdtempSync(join(process.env.WHOMI_LAB_OUTPUT || app.getPath('temp'), 'whomi-ui-'))
+app.setPath('userData', profile)
+app.setPath('crashDumps', profile)
+app.whenReady().then(() => {
+  const { width, height } = screen.getPrimaryDisplay().workAreaSize
+  const isolated = session.fromPartition('whomi-ui')
+  isolated.setPermissionRequestHandler((_, __, callback) => callback(false))
+  isolated.webRequest.onBeforeRequest({ urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }, ({ url }, callback) => {
+    console.error('Blocked network', new URL(url).protocol)
+    callback({ cancel: true })
+  })
+  const window = new BrowserWindow({
+    width: Math.min(width, 1200), height: Math.min(height, 856),
+    minWidth: Math.min(width, 960), minHeight: Math.min(height, 696),
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#5c6674', height: 36 },
+    backgroundColor: '#f5f7f9', autoHideMenuBar: true,
+    webPreferences: { session: isolated, contextIsolation: true, sandbox: true, nodeIntegration: false },
+  })
+  window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+  window.webContents.on('will-navigate', event => event.preventDefault())
+  window.webContents.on('render-process-gone', (_, details) => console.error(details))
+  window.loadFile(join(root, 'Whomi.html'))
+})
+app.on('window-all-closed', () => app.quit())

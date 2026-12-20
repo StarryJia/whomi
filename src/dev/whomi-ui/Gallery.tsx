@@ -5,7 +5,7 @@ import {
   Pencil, Quote, RefreshCw, Search, SlidersHorizontal, SquarePen, Star, X,
 } from 'lucide-react'
 import {
-  Alert, Avatar, Badge, Button, Checkbox, Divider, Drawer, Dropdown, GlassSurface, IconButton,
+  ActionRow, Alert, Avatar, Badge, Button, Checkbox, Divider, Drawer, Dropdown, GlassSurface, IconButton,
   Input, Menu, Modal, Popover, Progress, Radio, ReadingSurface, Segmented, Select, Sidebar,
   Spin, Switch, Tabs, Toolbar, Tooltip,
 } from '../../../packages/whomi-ui'
@@ -95,13 +95,13 @@ function Actions() {
   return <>
     <ReadingSurface className="ui-block">
       <h2>按钮</h2>
-      <div className="ui-row">
+      <ActionRow>
         <Button type="primary" loading={save === '保存中'} disabled={save === '已保存'} onClick={() => setSave('保存中')}>{save}</Button>
         <Button onClick={() => { setSave('保存示例'); setFavorite(false) }}>重置</Button>
         <Button type="text" icon={<Star fill={favorite ? 'currentColor' : 'none'} />} aria-pressed={favorite}
           onClick={() => setFavorite(!favorite)}>{favorite ? '已收藏' : '收藏'}</Button>
         <Button disabled>不可用</Button>
-      </div>
+      </ActionRow>
     </ReadingSurface>
     <section className="ui-scene ui-actions">
       <h2>阅读工具栏</h2>

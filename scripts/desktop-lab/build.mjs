@@ -15,6 +15,6 @@ const bundle = await rolldown({
 await bundle.write({ file: join(root, 'out/main/lab.cjs'), format: 'cjs' })
 await bundle.close()
 writeFileSync(join(root, 'package.json'), JSON.stringify({
-  name: 'whomi-desktop-lab', productName: 'Whomi 实验版', version, main: 'out/main/lab.cjs',
+  name: 'whomi-desktop-lab', productName: `Whomi ${version} · 独立体验`, version, main: 'out/main/lab.cjs',
 }))
 console.log(root)

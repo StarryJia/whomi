@@ -24,7 +24,7 @@ function diagnostic(value: unknown): ImportDiagnostic {
   return { code, phase, jobId }
 }
 
-export function createJournalImportDiagnostics(journal: Journal, openPath: (path: string) => Promise<string>,
+export function createJournalImportDiagnostics(journal: Journal, showItemInFolder: (path: string) => void,
   getImport: (jobId: string) => Promise<ImportSnapshot>, receipts: Receipts) {
   let queue = Promise.resolve()
   function schedule(operation: () => Promise<void>) {
@@ -74,9 +74,9 @@ export function createJournalImportDiagnostics(journal: Journal, openPath: (path
             .sort((a, b) => (b.endedAt ?? '').localeCompare(a.endedAt ?? ''))[0]?.opId
           : await journal.findOperationByTask('import', typeof jobId === 'string' ? jobId : 'source', job?.jobCreatedAt ?? 0))
         if (!id || !imports.some(op => op.opId === id)) throw new BoundaryError('IMPORT_LOG_MISSING', '找不到错误日志。')
-        try {
-          if (await openPath(await journal.exportOperation(id))) throw Error('Native open failed')
-        } catch { throw new BoundaryError('IMPORT_LOG_OPEN_FAILED', '请检查默认文本查看应用后重试。') }
+        const path = await journal.exportOperation(id)
+        try { showItemInFolder(path) }
+        catch { throw new BoundaryError('IMPORT_LOG_OPEN_FAILED', '无法定位日志，请检查日志目录权限后重试。') }
       })
     },
     flush: () => queue,

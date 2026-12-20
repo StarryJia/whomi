@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { json } from 'node:stream/consumers'
 import { setTimeout as wait } from 'node:timers/promises'
-import { sampleInsight, stories } from '../../src/dev/style-lab/stories.ts'
+import { sampleInsight, stories } from './stories.ts'
 import { attachedTranscript, completeModel, markdownInsightDraft, readTurns } from '../../tests/desktop/fixtures/pi-insight-model.mjs'
 
 const model = 'whomi-lab'

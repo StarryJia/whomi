@@ -14,6 +14,24 @@ function readExport(path: string) {
   return { manifest: manifest as ExportManifest, rows: rows as LogRecord[] }
 }
 
+it('skips the initial blank document before the desktop page loads', async () => {
+  const exposeInMainWorld = vi.fn()
+  vi.doMock('electron', () => ({ contextBridge: { exposeInMainWorld }, ipcRenderer: {}, webUtils: {} }))
+  const argv = process.argv
+  try {
+    process.argv = [...argv, '--whomi-log-boot=boot', '--whomi-log-instance=window']
+    vi.stubGlobal('location', { href: 'about:blank' })
+    vi.stubGlobal('crypto', {})
+    await import('../../electron/preload/index')
+    expect(exposeInMainWorld).not.toHaveBeenCalled()
+  } finally {
+    process.argv = argv
+    vi.unstubAllGlobals()
+    vi.doUnmock('electron')
+    vi.resetModules()
+  }
+})
+
 it('forwards only valid operation IDs from the exposed preload reporter', async () => {
   const exposeInMainWorld = vi.fn<(_name: string, api: DesktopApi) => void>()
   const send = vi.fn()

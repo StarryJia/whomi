@@ -206,14 +206,14 @@ it.each([
   await act(async () => { pending.resolve('job') })
   expect(screen.queryByText('已取消导入')).not.toBeInTheDocument()
 })
-it('保存失败结束进度，只保留查看日志和取消导入', async () => {
+it('保存失败结束进度，只保留定位日志和取消导入', async () => {
   const { api } = fakeImportApi(), original = vi.mocked(api.startImport).getMockImplementation()!
   vi.mocked(api.startImport).mockImplementationOnce(original).mockRejectedValueOnce({ code: 'WRITE_FAILED', action: '请释放磁盘空间后重试。' })
   render(<FileImport api={api} />)
   await userEvent.click(screen.getByRole('button', { name: '选择文件' }))
   expect(await screen.findByRole('heading', { name: '保存失败' })).toBeVisible()
   const workspace = within(screen.getByRole('region', { name: '文件导入' }))
-  expect(workspace.getAllByRole('button').map(button => button.textContent)).toEqual(['查看错误日志', '取消导入'])
+  expect(workspace.getAllByRole('button').map(button => button.textContent)).toEqual(['定位本次操作日志', '取消导入'])
   expect(workspace.queryByRole('progressbar')).not.toBeInTheDocument()
   await userEvent.click(workspace.getByRole('button', { name: '取消导入' }))
   expect(await screen.findByRole('button', { name: '选择文件' })).toBeVisible()
@@ -379,7 +379,7 @@ it('没有可导入会话时隐藏未识别文件并提供日志和取消操作'
   await userEvent.click(screen.getByRole('button', { name: '选择文件' }))
   expect(await screen.findByRole('heading', { name: '没有可导入的会话' })).toBeVisible()
   expect(screen.queryByText('invalid.json')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '查看错误日志' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '定位本次操作日志' })).toBeVisible()
   expect(screen.getByRole('button', { name: '取消导入' })).toBeVisible()
 })
 it('拖入真实文件自动开始，阻止窗口导航到文件', async () => {

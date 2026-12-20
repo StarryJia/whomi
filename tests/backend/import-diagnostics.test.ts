@@ -15,13 +15,13 @@ async function setup() {
   const root = await mkdtemp(join(tmpdir(), 'whomi-import-diagnostics-'))
   const { journal } = journalFixture(root)
   cleanups.push(async () => { await journal.close(); await rm(root, { recursive: true, force: true }) })
-  const opened = vi.fn(async (_path: string) => '')
+  const opened = vi.fn((_path: string) => {})
   const log = createJournalImportDiagnostics(journal, opened, async () => { throw Error('Missing job') }, receipts)
   return { root, opened, journal, log }
 }
 
 test('exports a source failure, preserves an open code and rejects private payloads before writing', async () => {
-  const { root, opened, log } = await setup()
+  const { root, opened, log, journal } = await setup()
   await expect(log.open(null)).rejects.toMatchObject({ code: 'IMPORT_LOG_MISSING' })
   await expect(log.report({ phase: 'source', code: 'SCAN_PRIVATE', message: 'private message' })).rejects.toMatchObject({ code: 'INVALID_ARGUMENT' })
   await log.report({ phase: 'source', code: 'Provider.Scanner_42' })
@@ -32,8 +32,13 @@ test('exports a source failure, preserves an open code and rejects private paylo
   expect(manifest).toMatchObject({ complete: true, outcome: 'failed' })
   expect(records).toContainEqual(expect.objectContaining({ event: 'import.failure', err: expect.objectContaining({ code: 'Provider.Scanner_42' }) }))
   expect(text).not.toContain('private message')
-  opened.mockResolvedValueOnce('No viewer')
-  await expect(log.open(null)).rejects.toMatchObject({ code: 'IMPORT_LOG_OPEN_FAILED' })
+  const writeFailure = new Error('Export failed')
+  vi.spyOn(journal, 'exportOperation').mockRejectedValueOnce(writeFailure)
+  await expect(log.open(null)).rejects.toBe(writeFailure)
+  opened.mockImplementationOnce(() => { throw Error('File manager unavailable') })
+  await expect(log.open(null)).rejects.toMatchObject({ code: 'IMPORT_LOG_OPEN_FAILED', action: '无法定位日志，请检查日志目录权限后重试。' })
+  await log.open(null)
+  expect(opened.mock.calls).toEqual([[path], [path], [path]])
 })
 
 test('an incomplete Google Takeout archive keeps the blocking scanner code in its diagnostic', async () => {

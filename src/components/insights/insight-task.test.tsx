@@ -18,7 +18,7 @@ it.each(['Unsupported request parameter', '服务商拒绝了参数', '模型服
     expect(notice.queryByRole('button', { name: /展开|重试|日志/ })).toBeNull()
   })
 
-it('长错误默认三行，展开收起保留换行，复制完整正文并可直接打开日志', async () => {
+it('长错误默认三行，展开收起保留换行，复制完整正文并可直接定位日志', async () => {
   const text = '模型服务拒绝了本次参数。'.repeat(25) + '\n' + 'Unsupported reasoning_effort. '.repeat(12)
   const user = userEvent.setup(), copy = vi.spyOn(navigator.clipboard, 'writeText')
   const openInsightLog = vi.fn().mockResolvedValue(undefined)
@@ -40,7 +40,7 @@ it('长错误默认三行，展开收起保留换行，复制完整正文并可�
     await user.click(screen.getByRole('button', { name: '复制错误' }))
     expect(copy).toHaveBeenCalledWith(text)
     expect(screen.getByRole('button', { name: '已复制' })).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '打开本次操作日志' }))
+    await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
     expect(openInsightLog).toHaveBeenCalledWith('failure-op')
     copy.mockRejectedValueOnce(new Error('clipboard unavailable'))
     await user.click(screen.getByRole('button', { name: '已复制' }))

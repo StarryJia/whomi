@@ -142,7 +142,7 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
             subTitle={noticeDismissed && logError && <span role="status">{logError}</span>} />
           <Flex className="import-step-actions" wrap justify="center" gap={12}>
             <Button disabled={openingLog}
-              onClick={() => { void controller.openErrorLog() }}>查看错误日志</Button>
+              onClick={() => { void controller.openErrorLog() }}>定位本次操作日志</Button>
             <Button type="primary" onClick={cancel}>取消导入</Button>
           </Flex>
         </div>

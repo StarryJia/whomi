@@ -176,7 +176,7 @@ it('acknowledges an import SQLite receipt only after its source error reaches th
         expect((await journalRows(root)).find(row => row.event === 'import.failure')).toMatchObject({ err: { code: 'ENOENT' } })
         acknowledgeImportDiagnostic(store, receipt)
       }) }
-    const open = vi.fn(async (_path: string) => '')
+    const open = vi.fn((_path: string) => {})
     const blocked = createJournalImportDiagnostics({ ...journal, logDurable: async () => false }, open, service.getImport, receipts)
     await expect(blocked.report(failure.diagnostic)).rejects.toMatchObject({ code: 'IMPORT_LOG_WRITE_FAILED' })
     expect(receipts.acknowledge).not.toHaveBeenCalled()

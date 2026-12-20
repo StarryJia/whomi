@@ -15,7 +15,9 @@ import { isRendererErrorEvent, rendererErrorChannel } from '../../src/shared/ren
 
 const arg = (name: string) => process.argv.find(value => value.startsWith(name))?.slice(name.length)
 const bootId = arg('--whomi-log-boot='), windowInstance = arg('--whomi-log-instance=')
-const emitRenderer = isLogId(bootId) && isLogId(windowInstance)
+// Electron can preload about:blank before navigation. It has no desktop UI or randomUUID.
+const initialBlank = globalThis.location?.href === 'about:blank'
+const emitRenderer = !initialBlank && isLogId(bootId) && isLogId(windowInstance)
   ? createProcessEmitter({ bootId, proc: 'renderer', procInst: windowInstance + '_' + crypto.randomUUID(), pid: process.pid },
     record => ipcRenderer.send(rendererErrorChannel, record)) : undefined
 const credential = process.argv.find(value => value.startsWith('--whomi-drop-key='))?.slice('--whomi-drop-key='.length)
@@ -77,7 +79,7 @@ const operationDiagnostics: OperationDiagnosticsApi = {
     await ipcRenderer.invoke(operationDiagnosticsChannel, 'importRefresh', { jobId, createdAt, result })
   },
 }
-contextBridge.exposeInMainWorld('whomi', Object.freeze({
+if (!initialBlank) contextBridge.exposeInMainWorld('whomi', Object.freeze({
   appVersion: arg('--whomi-app-version=') || '0.0.0',
   reportRendererError(event, evidence, operationId) {
     if (isRendererErrorEvent(event) && validateFailureEvidence(evidence)) emitRenderer?.({ sub: 'ui', lvl: 'ERROR', event,

@@ -54,7 +54,7 @@
 .cherry-presets { display:flex; flex-wrap:wrap; gap:6px; }
 .cherry-sync-toolbar { display:flex; gap:8px; align-items:center; }
 .cherry-sync-toolbar .ms-search { flex:1; }
-.cherry-sync-filters { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-top:8px; }
+.cherry-sync-filters { margin-top:8px; }
 .cherry-sync-filters>button:last-child { margin-left:auto; }
 .cherry-sync-filters button[aria-pressed=true] { background:var(--selected); color:var(--focus); padding-inline:8px; }
 .cherry-sync-filters button { font-variant-numeric:tabular-nums; }

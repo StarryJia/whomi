@@ -21,7 +21,7 @@ Whomi 暖白玻璃（桌面视觉基线第 2 版）的公共组件与样式。�
 
 ## React 项目
 
-在 Whomi 仓库根运行 `npm run ui:pack`。把生成的 `artifacts/whomi-ui/v2/whomi-ui-0.2.0.tgz` 复制到目标项目，在已有 React 19、React DOM 19 和 Ant Design 6.7.4 或兼容的 6.x 项目执行 `npm install ./whomi-ui-0.2.0.tgz`。这是本地 ESM 包，含类型声明，未发布到 npm。
+在 Whomi 仓库根运行 `npm run ui:pack`。把生成的 `artifacts/whomi-ui/v2/whomi-ui-1.0.0-rc.1.tgz` 复制到目标项目，在已有 React 19、React DOM 19 和 Ant Design 6.7.4 或兼容的 6.x 项目执行 `npm install ./whomi-ui-1.0.0-rc.1.tgz`。这是本地 ESM 包，含类型声明，未发布到 npm。
 
 ```tsx
 import { useState } from 'react'
@@ -52,11 +52,14 @@ export function Example() {
 | 页面背景、导航 | `Sidebar` | `w-canvas`、`w-sidebar` |
 | 悬浮操作和选择 | `Toolbar`、`GlassSurface`、`Tabs`、`Segmented`、`Menu` | `w-toolbar`、`w-glass`、`w-tabs` |
 | 阅读与编辑 | `ReadingSurface`、`ReadingCard` | `w-reading` |
+| 同组操作，窄屏自动换行 | `ActionRow` | `w-action-row` |
 | 操作和表单 | `Button`、`IconButton`、`Input`、`Switch`、`Checkbox`、`Radio`、`Select` | `w-button`、`w-button-primary`、`w-icon-button`、`w-input`、`w-switch` |
 | 浮层 | `Popover`、`Modal`、`Drawer`、`Dropdown`、`Tooltip` | `w-sheet` |
 | 反馈与展示 | `Alert`、`Progress`、`Spin`、`Badge`、`Avatar`、`Divider` | 使用语义颜色和尺寸变量 |
 
 `WhomiProvider` 提供中文环境与 Ant Design 主题。复合控件保留原有 API，例如 `Input.Search` 和 `Radio.Group`。`IconButton` 需要传入 `aria-label`。控件用于切换时保留 `aria-pressed`、`aria-selected` 或 `aria-expanded` 等实际状态。
+
+在已有卡片里用 `ActionRow` 排列同一任务的操作，沿用卡片底色。图标按钮与文字按钮并排时可用 `IconButton type="default"`，两者等高。为图标提供完整的操作名称，并用 `Tooltip trigger={['hover', 'focus']}` 在悬停和键盘聚焦时显示名称。
 
 ### 选中态和主操作
 

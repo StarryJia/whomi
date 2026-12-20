@@ -440,7 +440,7 @@ describe('正式设置', () => {
     const { api, user } = setup(false)
     await screen.findByRole('button', { name: '添加服务商' })
     await user.click(screen.getByRole('tab', { name: '关于 Whomi' }))
-    expect(await screen.findByText('从对话中找出你不曾注意的细节')).toBeVisible()
+    expect(await screen.findByText('言为心声　见微知著', { normalizer: text => text })).toBeVisible()
     expect(api.getDiagnostics).not.toHaveBeenCalled()
     await user.click(screen.getByRole('switch', { name: '调试模式' }))
     await screen.findByText('win32')
@@ -449,6 +449,37 @@ describe('正式设置', () => {
     expect(copy).toHaveBeenCalledWith(JSON.stringify({ version: '0.1.2', platform: 'win32', entries: [] }, null, 2))
     expect(screen.getByRole('link', { name: /项目仓库/ })).toHaveAttribute('href', 'https://github.com/StarryJia/whomi')
     expect(screen.queryByRole('button', { name: '第三方声明' })).not.toBeInTheDocument()
+  })
+
+  it('诊断刷新可用键盘操作，读取中保留上次结果，失败后可原位重试', async () => {
+    const { api, user } = setup(false, false, true)
+    await user.click(await screen.findByRole('tab', { name: '关于 Whomi' }))
+    await user.click(screen.getByRole('switch', { name: '调试模式' }))
+    const copy = await screen.findByRole('button', { name: '复制诊断信息' })
+    const refresh = screen.getByRole('button', { name: '重新读取诊断信息' })
+    await user.click(copy)
+    expect(await screen.findByText('已复制。')).toBeVisible()
+    await user.tab()
+    expect(refresh).toHaveFocus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('重新读取诊断信息')
+    let fail!: () => void
+    vi.mocked(api.getDiagnostics)
+      .mockImplementationOnce(() => new Promise((_, reject) => { fail = () => reject(new TypeError('private error')) }))
+      .mockResolvedValueOnce({ version: '0.1.3', platform: 'win32', entries: [] })
+    await user.keyboard('{Enter}')
+    expect(refresh).toHaveAttribute('aria-busy', 'true')
+    expect(copy).toBeDisabled()
+    expect(screen.getByText('win32')).toBeVisible()
+    expect(screen.queryByText('已复制。')).not.toBeInTheDocument()
+    await user.keyboard('{Enter}')
+    expect(api.getDiagnostics).toHaveBeenCalledTimes(2)
+    fail()
+    expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
+    expect(refresh).toHaveFocus()
+    await user.keyboard(' ')
+    expect(await screen.findByText('0.1.3')).toBeVisible()
+    expect(copy).toBeEnabled()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('数据存储提供唯一日志目录入口，恢复权限后可重试', async () => {
@@ -474,13 +505,13 @@ describe('正式设置', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('桌面接口可用时从数据存储打开本次运行日志，工单说明指向导出的 JSONL 文件', async () => {
+  it('桌面接口可用时从数据存储定位本次运行日志，工单说明指向导出的 JSONL 文件', async () => {
     const openBootLog = vi.fn().mockRejectedValueOnce(new TypeError('private error')).mockResolvedValue(undefined)
     vi.stubGlobal('whomi', { operationDiagnostics: { openBootLog } })
     try {
       const { api, user } = setup(false, false, true)
       await user.click(await screen.findByRole('tab', { name: '数据存储' }))
-      const open = screen.getByRole('button', { name: '打开本次运行日志' })
+      const open = screen.getByRole('button', { name: '定位本次运行日志' })
       await user.click(open)
       expect(await screen.findByRole('alert')).toHaveTextContent('发生未知错误')
       await user.click(open)
@@ -490,9 +521,9 @@ describe('正式设置', () => {
       await user.click(screen.getByRole('button', { name: '创建问题工单说明' }))
       const help = await screen.findByRole('tooltip')
       expect(help).toHaveTextContent('logs/whomi.jsonl')
-      expect(help).toHaveTextContent('打开本次操作日志')
-      expect(help).toHaveTextContent('打开本次运行日志')
-      expect(help).toHaveTextContent('导出的 .jsonl 文件')
+      expect(help).toHaveTextContent('定位本次操作日志')
+      expect(help).toHaveTextContent('定位本次运行日志')
+      expect(help).toHaveTextContent('文件资源管理器会选中导出的 .jsonl 文件')
     } finally { vi.unstubAllGlobals() }
   })
 

@@ -95,7 +95,7 @@ test('startup and a restored failure page retain the original expiry and never r
     let dispatch = connect()
     const lookup = async (id: string) => await dispatch('getImportDiagnosticFailure', id) as PersistedImportFailure
     const outstanding = async () => await dispatch('unresolvedImportDiagnostics', null) as StoredImportDiagnostic[]
-    const reporter = () => createJournalImportDiagnostics(journal, async () => '', async id => getSnapshot(store, id), {
+    const reporter = () => createJournalImportDiagnostics(journal, () => {}, async id => getSnapshot(store, id), {
       find: lookup, acknowledge: async receipt => { await dispatch('acknowledgeImportDiagnostic', receipt) },
     })
     const [recent] = await outstanding()

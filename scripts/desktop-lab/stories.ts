@@ -1,4 +1,4 @@
-import type { InsightDimensions } from '../../shared/conversation-insights'
+import type { InsightDimensions } from '../../src/shared/conversation-insights'
 
 export const stories = [
   {
