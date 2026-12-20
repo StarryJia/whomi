@@ -15,6 +15,8 @@
     "test:watch": "vitest",
     "desktop:dev": "electron-vite dev",
     "desktop:build": "electron-vite build",
+    "desktop:lab:build": "npm run desktop:build && node scripts/desktop-lab/build.mjs",
+    "desktop:lab": "node scripts/desktop-lab/open.mjs",
     "desktop:pack": "npm run desktop:build && electron-builder --dir --win --x64",
     "desktop:dist": "node scripts/desktop-dist.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.electron.json",
