@@ -6,7 +6,7 @@ import { resolve } from 'node:path'
 const base = 'src/dev/whomi-ui'
 const bc = process.argv[2] === 'bc'
 const orange = bc || process.argv[2] === 'orange'
-const output = 'artifacts/whomi-ui/' + (orange ? process.argv[2] : 'demo')
+const output = 'artifacts/whomi-ui/' + (orange ? process.argv[2] : 'v2/demo')
 await mkdir(output, { recursive: true })
 const read = file => readFile(base + '/' + file, 'utf8')
 const image = async name => 'data:image/png;base64,' + (await readFile('assets/branding/' + name + '.png')).toString('base64')
@@ -40,7 +40,7 @@ let frame = await read('frame.html')
 const pages = { gallery, product, web }
 if (orange) {
   const controls = (await read('orange-bar.html')).replace('/*refine*/false', String(bc))
-  const css = await read('orange.css') + (bc ? await read('bc.css') : '')
+  const css = await read('orange.css')
   const layer = '<style>' + css + '</style><script>' + await read('orange-frame.js') + '</script>'
   for (const key of Object.keys(pages)) pages[key] = pages[key].replace(/<\/body><\/html>\s*$/, () => layer + '</body></html>')
   frame = frame.replace('<!--lab-->', () => controls)
@@ -51,7 +51,7 @@ console.log('Whomi UI · ' + output + '/Whomi.html')
 if (!orange) {
   await writeFile(output + '/Website.html', web)
   await copyFile('packages/whomi-ui/theme.css', output + '/theme.css')
-  const kit = 'artifacts/whomi-ui/web-kit'
+  const kit = 'artifacts/whomi-ui/v2/web-kit'
   await mkdir(kit, { recursive: true })
   await copyFile(base + '/web.html', kit + '/index.html')
   for (const file of ['theme.css', 'README.md']) await copyFile('packages/whomi-ui/' + file, kit + '/' + file)

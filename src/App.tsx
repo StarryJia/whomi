@@ -541,7 +541,7 @@ function HomeShell({ conversations, overview, saveFeedback,
             ].map(({ key, label, Icon, action }) => ({
               key, role: 'none', title: '',
               label: action ? <Tooltip content={label}>
-                <Button className="nav-control" type="text" aria-label={key === 'library' ? '会话洞察列表' : label}
+                <Button className="nav-control w-nav-item" type="text" aria-label={key === 'library' ? '会话洞察列表' : label}
                   aria-current={!settingsOpen && view === key ? 'page' : undefined} onClick={() => navigateFromSidebar(action)}>
                   <span className="control-icon"><Icon className="sidebar-icon" aria-hidden="true" /></span>
                   <span className="control-label" aria-hidden="true">{label}</span>
@@ -566,7 +566,7 @@ function HomeShell({ conversations, overview, saveFeedback,
             error={reader.listError} onLoadMore={() => { void reader.loadMore() }} onRefresh={() => { void reader.refresh() }} />
         </nav>
         <footer className="sidebar-footer">
-          {api?.settings ? <Button ref={settingsEntry} className="nav-control" type="text" aria-label="设置" aria-current={settingsOpen ? 'page' : undefined} onClick={() => {
+          {api?.settings ? <Button ref={settingsEntry} className="nav-control w-nav-item" type="text" aria-label="设置" aria-current={settingsOpen ? 'page' : undefined} onClick={() => {
             if (renameBusy.current) return
             closeMobile()
             setSettingsOpen(true)

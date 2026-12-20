@@ -1,10 +1,25 @@
 # 008 · 桌面组件库改造
 
+## Whomi 暖白玻璃 · 桌面视觉基线第 2 版
+
+2026-12-20，维护者体验后确认采用 B+C 暖白玻璃。已核对 `ca3a21f`，在本地分支 `codex/008-warm-glass` 落实到 Whomi UI 共用样式、组件展示、原三个页面和可复用网页示例。保留对照入口。导航和分类用浅橙，当前会话用暖白，主操作用橙底白字。沿用原有功能、操作顺序和模拟数据。对照验收选中与相邻悬停、收起后的头像与图钉、抽屉圆角和保存、取消、重试、实色模式和窄窗。暂不扩展到其他产品页、实际官网、发布或推送。
+
+### 体验与验收
+
+- [第 2 版设计规范](../../../DESIGN.md#桌面视觉基线第-2-版)收录 7 张合成基准图。控制选中态的代码已从试验层移到 [Whomi UI](../../../packages/whomi-ui/README.md) 和[桌面适配](../../../src/whomi-desktop.css)。仅[离线入口](../../../src/dev/whomi-ui/product.tsx)加载这套桌面样式，原产品入口没有主题切换器。
+- 在仓库根目录运行 `npm run ui:build`，打开 `artifacts/whomi-ui/v2/demo/Whomi.html` 或双击 [Whomi.cmd](../../../src/dev/whomi-ui/Whomi.cmd)。底栏在组件库、聊天与 AI、模型服务、个人总览和网页示例间切换。「下次失败」用于复现失败与重试。刷新恢复初始状态，勿输入真实密钥。
+- `artifacts/whomi-ui/v2/demo/Website.html` 可单独打开，`artifacts/whomi-ui/v2/web-kit/` 可直接复用。执行 `npm run ui:pack` 生成同目录上层的 `whomi-ui-0.2.0.tgz`。本地 `Whomi-Web-Kit.zip` 收录纯网页文件和 React 包。类型检查、离线安装、类型声明及 Vite 消费验证通过。
+- Windows 按仓库授权执行 `node src/dev/whomi-ui/run.mjs electron` 和 `node src/dev/whomi-ui/run.mjs edge`，逐次记录在忽略目录 `artifacts/whomi-ui/v2/runs/`。首轮 `2026-12-20T07-42-20-082Z-electron-LqwBLq` 和 `2026-12-20T07-42-29-291Z-edge-NzVvHb` 各通过 5/5。随后补齐不支持背景模糊的实色选中态，并增加预置配置抽屉和实色回退检查。
+- 最终 `2026-12-20T07-45-02-814Z-electron-aBIjSJ` 和 `2026-12-20T07-45-10-604Z-edge-EVlxFx` 各通过 5/5，分别保存 45、47 张截图。覆盖 1280×800、960×640、400×800，Edge 另测 1920×948 配置抽屉、独立网页文件、网页套件和模拟模糊能力缺失。两端均验证草稿与引用、模拟回复、停止、保存、取消、失败重试、模型编辑、详情返回、悬停和键盘。未观测到 HTTP 或 WebSocket 请求。Edge 在首次操作前仍会限制子框架自动聚焦。
+- 折叠后两端各 10 处中心偏差均为 0 CSS 像素。置顶头像偏差不超过 0.5px。配置与编辑抽屉内外层左侧圆角均为 24px，右侧为 0，顶部距窗口 36px。与 `ca3a21f` 的 Electron B+C 同状态图对照，排除体验栏后，收起侧栏、模型服务、编辑抽屉、总览悬停四图的单通道最大像素差依次为 2、4、5、0（0 到 255）。体验文件 SHA-256 为 `985d42d138a7ceb54d3e823338a166da7d0d3e97342cd3c984ffebc98b2cfa9e`。
+
+后续页面按第 2 版设计，具体迁移和发布范围待单独确定。以下均为选型时的历史记录，命令与产物路径对应当时的分支。
+
 ## 橙色选中态对照 · B 与 C 细节试验
 
 2026-12-20，维护者指出抽屉边角、保存颜色、收起侧栏后头像偏移，以及白色选中态在同色背景上辨识度不足。沿用 `codex/008-orange-comparison` 和已授权的本地原型范围，从 `dd5e019` 另建体验入口。复现折叠、同色背景下选中与悬停、配置及保存，实测圆角、对齐、取消、重试和窄窗。B、C 的原配色保留作对照，另试一组白玻璃叠浅橙选中态的搭配。正式基线和产品功能不变，选型待定。
 
-2026-12-20，独立验证完成，待体验。运行 `node src/dev/whomi-ui/build.mjs bc` 后打开 `artifacts/whomi-ui/bc/Whomi.html`，或双击 [BC.cmd](../../../src/dev/whomi-ui/BC.cmd)。Alt+1、2、3 分别为 B、C、B+C，默认 B+C。原五方案文件保持不变。[共用修整](../../../src/dev/whomi-ui/bc.css)统一抽屉内外层左边角与遮罩，收起侧栏采用 48px 居中区域，菜单按钮适配 44px 行高。B+C 的选中导航采用浅橙底和细边，悬停只提亮，当前会话用暖白底，保存按钮用橙底白字。仅使用合成资料，勿输入真实密钥。
+2026-12-20，独立验证完成，待体验。运行 `node src/dev/whomi-ui/build.mjs bc` 后打开 `artifacts/whomi-ui/bc/Whomi.html`，或双击 [BC.cmd](../../../src/dev/whomi-ui/BC.cmd)。Alt+1、2、3 分别为 B、C、B+C，默认 B+C。原五方案文件保持不变。当时的 `ca3a21f:src/dev/whomi-ui/bc.css` 统一抽屉内外层左边角与遮罩，收起侧栏采用 48px 居中区域，菜单按钮适配 44px 行高。B+C 的选中导航采用浅橙底和细边，悬停只提亮，当前会话用暖白底，保存按钮用橙底白字。仅使用合成资料，勿输入真实密钥。
 
 按桌面测试约定运行 `node src/dev/whomi-ui/run.mjs electron bc` 和 `node src/dev/whomi-ui/run.mjs edge bc`，证据保存在忽略目录 `artifacts/whomi-ui/bc/runs/`。
 

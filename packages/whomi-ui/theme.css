@@ -48,7 +48,18 @@
   --whomi-ring: 0 0 0 3px var(--whomi-solid-focus, #fa5a2d52);
   --whomi-key: linear-gradient(165deg, #e95823, #be3e13 76%);
   --whomi-key-shadow: inset 0 1px 2px #ffefe785, 0 4px 12px #bd401e35;
-  --whomi-selected-shadow: inset 0 1px 2px #ffefe785, inset 0 -2px 3px #9220031c, 0 3px 9px #a93b1426;
+  --whomi-action-bg: var(--whomi-solid-focus, linear-gradient(170deg, #c94b19, #bd4015));
+  --whomi-action-shadow: var(--whomi-solid-edge, inset 0 1px 1px #ffe6cc52, 0 2px 5px #a7401424);
+  --whomi-action-icon: var(--whomi-solid-focus, #c54917);
+  --whomi-nav-bg: var(--whomi-solid-focus, linear-gradient(145deg, #fff8eef2, #ffddc3da 52%, #fff3e5e6));
+  --whomi-nav-ink: var(--whomi-solid-bg, #492919);
+  --whomi-nav-icon: var(--whomi-solid-bg, #bd400e);
+  --whomi-nav-hover: var(--whomi-solid-canvas, #ffffff85);
+  --whomi-nav-shadow: var(--whomi-solid-edge, inset 0 0 0 1px #c05d265c, inset 0 2px 1px #fff,
+    inset 1px -1px 2px #fffb, 0 2px 5px #7e452013);
+  --whomi-list-bg: var(--whomi-solid-focus, linear-gradient(150deg, #fffffff2, #fff8f2c4 65%, #ffeadbcc));
+  --whomi-list-shadow: var(--whomi-solid-edge, inset 0 0 0 1px #ffffffed, inset 0 -1px 3px #af6d3f22,
+    0 0 0 .7px #bd541e5e, 0 2px 6px #52332814);
   --whomi-switch-off: #cdccd1;
   --whomi-switch-hover: #e8501b;
   --whomi-switch-shadow: inset 0 1px 3px #21203426;
@@ -102,6 +113,8 @@
 }
 @supports not (backdrop-filter: blur(1px)) {
   .whomi-ui {
+    --whomi-key: var(--whomi-focus);
+    --whomi-solid-focus: var(--whomi-focus);
     --whomi-solid-canvas: var(--whomi-canvas);
     --whomi-solid-bg: var(--whomi-surface);
     --whomi-solid-filter: none;
@@ -150,13 +163,20 @@
   box-shadow: var(--whomi-sheet-shadow);
   backdrop-filter: var(--whomi-blur);
 }
-.whomi-ui .ant-drawer-right .ant-drawer-section {
-  border-radius: var(--whomi-radius-card) 0 0 var(--whomi-radius-card);
-}
 .whomi-ui .ant-popover .ant-popover-container {
   background: var(--whomi-preview-bg);
 }
 .whomi-ui .ant-drawer-content-wrapper { box-shadow: var(--whomi-sheet-shadow); }
+/* The wrapper casts the shadow. Paint the inner reflection only once. */
+.whomi-ui .ant-drawer-right > .ant-drawer-content-wrapper {
+  border-radius: var(--whomi-radius-card) 0 0 var(--whomi-radius-card);
+  background: transparent;
+  box-shadow: var(--whomi-solid-edge, -8px 10px 38px #39374526, -2px 0 8px #41334e0a);
+}
+.whomi-ui .ant-drawer-right > .ant-drawer-content-wrapper > .ant-drawer-section {
+  border-radius: inherit;
+  box-shadow: var(--whomi-reflection);
+}
 .whomi-ui :is(.ant-drawer-mask, .ant-modal-mask), .whomi-ui .w-sheet::backdrop { background: var(--whomi-scrim); }
 .whomi-ui :is(.ant-select-item, .ant-dropdown-menu-item) {
   min-height: 34px;
@@ -207,14 +227,18 @@
   background: var(--whomi-glass);
   box-shadow: var(--whomi-reflection);
 }
-.whomi-ui :is(.w-button:not(.ant-btn, .w-button-primary), .ant-btn.ant-btn-default):hover:not(:disabled, [aria-disabled=true]) {
+.whomi-ui :is(.w-button:not(.ant-btn, .w-button-primary), .ant-btn.ant-btn-default):hover:not(:disabled, [aria-disabled=true], .w-nav-item, .w-list-item) {
   background: var(--whomi-surface);
   color: var(--whomi-focus);
 }
 .whomi-ui :is(.w-button-primary, .ant-btn.ant-btn-primary):not(:disabled, [aria-disabled=true]) {
-  background: var(--whomi-key);
+  background: var(--whomi-action-bg);
   color: var(--whomi-on-accent);
   border-color: transparent;
+  box-shadow: var(--whomi-action-shadow);
+}
+.whomi-ui .ant-btn.ant-btn-primary:is([aria-pressed], .ant-btn-dangerous, .ant-btn-color-danger):not(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-key);
   box-shadow: var(--whomi-key-shadow);
 }
 .whomi-ui :is(.w-button-primary, .ant-btn.ant-btn-primary):hover:not(:disabled, [aria-disabled=true], :active) {
@@ -222,19 +246,18 @@
 }
 .whomi-ui .ant-btn.ant-btn-link:not(:disabled) { color: var(--whomi-focus); }
 .whomi-ui .ant-btn.ant-btn-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
-.whomi-ui :is(.w-icon-button, .ant-btn.ant-btn-text):hover:not(:disabled, [aria-disabled=true], [aria-current=page]) {
+.whomi-ui :is(.w-icon-button, .ant-btn.ant-btn-text):hover:not(:disabled, [aria-disabled=true], [aria-current=page], .w-nav-item, .w-list-item) {
   background: var(--whomi-hover);
 }
 .whomi-ui .w-toolbar .w-button:not(.w-button-primary, .ant-btn, :disabled, [aria-disabled=true]) {
   background: transparent;
   box-shadow: none;
 }
-.whomi-ui .w-toolbar .w-button:hover:not(.w-button-primary, .ant-btn, :disabled, [aria-disabled=true]) {
+.whomi-ui .w-toolbar .w-button:hover:not(.w-button-primary, .w-nav-item, .w-list-item, .ant-btn, :disabled, [aria-disabled=true]) {
   color: var(--whomi-text);
   background: var(--whomi-hover);
 }
-.whomi-ui .w-toolbar :is(.w-button, .w-icon-button)[aria-pressed=true]:not(:disabled, [aria-disabled=true]),
-.whomi-ui .w-toolbar :is(.w-button, .w-icon-button)[aria-pressed=true]:hover:not(:disabled, [aria-disabled=true]) {
+.whomi-ui .w-toolbar :is(.w-button, .w-icon-button)[aria-pressed=true]:not(.w-nav-item, .w-list-item, :disabled, [aria-disabled=true]) {
   background: var(--whomi-key);
   color: var(--whomi-on-accent);
 }
@@ -324,7 +347,6 @@
   box-shadow: var(--whomi-reflection);
 }
 .whomi-ui .ant-segmented .ant-segmented-item { border-radius: var(--whomi-radius-button); padding-inline: 6px; }
-.whomi-ui .ant-segmented .ant-segmented-item-selected { background: var(--whomi-key); color: var(--whomi-on-accent); }
 
 .whomi-ui .w-tabs:not(.ant-tabs) { display: inline-flex; flex-wrap: wrap; }
 .whomi-ui :is(.w-tabs:not(.ant-tabs), .w-tabs .ant-tabs-nav-list) {
@@ -353,10 +375,28 @@
   background: var(--whomi-hover);
   color: var(--whomi-text);
 }
-.whomi-ui .w-tabs .ant-tabs-tab-active,
-.whomi-ui .w-tabs:not(.ant-tabs) [role=tab][aria-selected=true] { background: var(--whomi-key); }
-.whomi-ui .w-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
-.whomi-ui .w-tabs:not(.ant-tabs) [role=tab][aria-selected=true] { font-weight: 600; color: var(--whomi-on-accent); }
+/* Navigation and list selection follow the host's ARIA state. */
+.whomi-ui :is(.w-nav-item, .w-list-item):hover:not(:disabled, [aria-disabled=true], [aria-current], [aria-pressed=true], :active) {
+  background: var(--whomi-nav-hover);
+}
+.whomi-ui :is(.w-nav-item:is([aria-current=page], [aria-pressed=true]),
+    .w-list-item:is([aria-current=true], [aria-pressed=true]),
+    .w-tabs .ant-tabs-tab-active, .w-tabs:not(.ant-tabs) [role=tab][aria-selected=true],
+    .ant-segmented .ant-segmented-item-selected):not(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-nav-bg);
+  box-shadow: var(--whomi-nav-shadow);
+  color: var(--whomi-nav-ink);
+  font-weight: 600;
+  &:where(.w-list-item) {
+    background: var(--whomi-list-bg);
+    box-shadow: var(--whomi-list-shadow);
+  }
+  &:hover { filter: brightness(.97); }
+  &:active { filter: brightness(.91); }
+}
+.whomi-ui .w-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { font-weight: 600; color: var(--whomi-nav-ink); }
+.whomi-ui .w-tabs .ant-tabs-tab-active .ant-tabs-tab-icon,
+.whomi-ui .w-nav-item[aria-current=page] .ant-btn-icon { color: var(--whomi-nav-icon); }
 .whomi-ui .w-tabs:not(.ant-tabs) [role=tab]:is(:disabled, [aria-disabled=true]) {
   color: var(--whomi-text-muted);
   cursor: not-allowed;
@@ -367,6 +407,11 @@
 @media (forced-colors: active) {
   .whomi-ui {
     --whomi-key: Highlight;
+    --whomi-nav-bg: Highlight;
+    --whomi-list-bg: Highlight;
+    --whomi-action-bg: Highlight;
+    --whomi-nav-ink: HighlightText;
+    --whomi-nav-icon: HighlightText;
     --whomi-on-accent: HighlightText;
     --whomi-outline: 3px solid Highlight;
   }
@@ -379,7 +424,8 @@
     outline: var(--whomi-outline);
     outline-offset: 1px;
   }
-  .whomi-ui :is(.w-button-primary, .ant-btn-primary, .w-tabs [aria-selected=true], .w-toolbar [aria-pressed=true]) {
+  .whomi-ui :is(.w-button-primary, .ant-btn-primary, .w-tabs [aria-selected=true], .w-toolbar [aria-pressed=true],
+      .w-nav-item[aria-current=page], .w-list-item[aria-current=true], .w-list-item[aria-pressed=true]) {
     text-decoration: underline;
     text-underline-offset: 3px;
   }

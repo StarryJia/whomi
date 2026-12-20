@@ -1,8 +1,20 @@
 /* Comparison only. Never recolor the brand, chat bubbles, toggles or status indicators. */
-.whomi-ui .sidebar .conversation-item[data-sample-current] {
-  background: var(--whomi-key);
-  box-shadow: var(--whomi-selected-shadow);
-  color: var(--whomi-on-accent);
+.whomi-ui[data-variant=original] {
+  --whomi-nav-bg: var(--whomi-key);
+  --whomi-nav-ink: var(--whomi-on-accent);
+  --whomi-nav-icon: var(--whomi-on-accent);
+  --whomi-nav-shadow: inset 0 1px 2px #ffefe785, inset 0 -2px 3px #9220031c, 0 3px 9px #a93b1426;
+  --whomi-list-bg: var(--whomi-key);
+  --whomi-list-shadow: var(--whomi-nav-shadow);
+  --whomi-action-bg: var(--whomi-key);
+  --whomi-action-shadow: var(--whomi-key-shadow);
+  --whomi-action-icon: var(--whomi-accent);
+}
+.whomi-ui[data-variant=original] .nav-control[aria-current=page] { --sidebar-icon-inverse: var(--whomi-accent); }
+.whomi-ui[data-variant] .sidebar .conversation-item[data-sample-current] {
+  background: var(--whomi-list-bg);
+  box-shadow: var(--whomi-list-shadow);
+  color: var(--whomi-nav-ink);
   font-weight: 600;
 }
 .whomi-ui .conversation-item[data-sample-current] .conversation-avatar {
@@ -55,8 +67,8 @@
 }
 
 @media not ((prefers-contrast: more) or (forced-colors: active) or (prefers-reduced-transparency: reduce)) {
-  .whomi-ui[data-variant]:not([data-variant=original], [data-whomi-material=solid]) {
-    & :is(.ui-nav[aria-current=page], .sidebar .nav-control[aria-current=page],
+  .whomi-ui[data-variant]:not([data-variant=original], [data-variant=bc], [data-whomi-material=solid]) {
+    & :is(.w-nav-item[aria-pressed=true], .ui-nav[aria-current=page], .sidebar .nav-control[aria-current=page],
         .sidebar .conversation-item:is([aria-current=true], [data-sample-current]),
         .ui-results .ant-btn[aria-pressed=true], .w-tabs .ant-tabs-tab-active,
         .ant-segmented .ant-segmented-item-selected) {

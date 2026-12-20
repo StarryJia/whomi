@@ -60,21 +60,21 @@
 .whomi-ui .sidebar :is(.ant-menu .ant-menu-item, .nav-control.ant-btn) { border-radius: var(--whomi-radius-sidebar); }
 .whomi-ui .sidebar .nav-control.ant-btn { gap: 0; }
 .whomi-ui .sidebar .control-label { font-weight: 500; }
-.whomi-ui .sidebar :is(.nav-control[aria-current=page], .conversation-item[aria-current=true]) {
-  --sidebar-icon-selected: var(--whomi-on-accent);
-  --sidebar-icon-inverse: var(--whomi-accent);
-  background: var(--whomi-key);
-  color: var(--whomi-on-accent);
-  box-shadow: var(--whomi-selected-shadow);
+.whomi-ui .sidebar .nav-control[aria-current=page] {
+  --sidebar-icon-selected: var(--whomi-nav-icon);
+  --sidebar-icon-inverse: var(--whomi-solid-focus, white);
 }
+.whomi-ui .sidebar .nav-control[aria-current=page] .control-label { color: var(--whomi-nav-ink); font-weight: 600; }
+.whomi-ui .sidebar .nav-control[aria-current=page] .control-icon { color: var(--whomi-nav-icon); }
+.whomi-ui .sidebar .primary-menu .ant-menu-item:hover { background: transparent; }
+.whomi-ui .sidebar .nav-control.ant-btn:hover:not([aria-current], [aria-disabled=true], :active),
+.whomi-ui .sidebar .conversation-item:hover:not([aria-current], :active) { background: var(--whomi-nav-hover); }
 .whomi-ui .sidebar .conversation-menu-wide .conversation-tool {
   background: var(--whomi-solid-bg, #fff9);
   box-shadow: var(--whomi-reflection);
   border-radius: 50%;
 }
 .whomi-ui .conversation-item { padding-inline: 7px var(--space-3); }
-.whomi-ui .conversation-item[aria-current=true] { font-weight: 600; }
-.whomi-ui .conversation-item:hover:not([aria-current]) { background: var(--whomi-solid-bg, #ffffff80); }
 .whomi-ui .conversation-avatar, .whomi-ui .conversation-item .ant-avatar.conversation-avatar {
   background: linear-gradient(160deg, #aaa9b3, #747582);
   color: var(--surface);
@@ -83,6 +83,33 @@
 .whomi-ui :is(.message-self, .conversation-item[aria-current=true]) .conversation-avatar {
   background: #ffdfd1;
   color: #9b3008;
+}
+
+.whomi-ui .app-shell:not(.sidebar-open) .sidebar {
+  & :is(.sidebar-navigation, .sidebar-header, .sidebar-footer) {
+    padding-inline: calc((var(--sidebar-collapsed) - 2 * var(--whomi-sidebar-inset) - var(--control-size)) / 2);
+  }
+  & .control-label { display: none; }
+  & :is(.nav-control.ant-btn, .brand-expand, .conversation-item) {
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0;
+  }
+  & .conversation-item { position: relative; }
+  & .list-item-pin {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--whomi-surface);
+  }
+}
+
+/* Both the button and icon must fit inside the 44px Ant menu row. */
+.whomi-ui .sidebar .primary-menu :is(.nav-control.ant-btn, .control-icon) {
+  height: 44px;
+  min-height: 44px;
 }
 
 /* Original messages and the adjacent AI conversation. */
@@ -173,7 +200,7 @@
   border-radius: var(--whomi-radius-item);
 }
 .whomi-ui .cherry-model-trigger:is(:hover, [data-state=open]) { color: var(--focus); background: var(--selected); }
-.whomi-ui [data-ui="chat.composer.action.send"] { --primary: var(--whomi-accent); }
+.whomi-ui [data-ui="chat.composer.action.send"] { --primary: var(--whomi-action-icon); }
 @media (prefers-reduced-motion: no-preference) {
   .whomi-ui [data-ui="chat.composer.action.send"]:hover[aria-disabled=false] { transform: scale(1.08); }
 }
@@ -194,7 +221,11 @@
   background: var(--selected);
 }
 
-/* Settings and provider editing. */
+/* Settings and provider editing. Keep the title bar usable above the sheet. */
+.whomi-ui .cherry-panel.ant-drawer-right { top: 0; }
+.whomi-ui .cherry-panel.ant-drawer-right > .ant-drawer-content-wrapper {
+  top: var(--desktop-titlebar-height, 0px);
+}
 .whomi-ui :is(.settings-page, .sp-header, .ms-workspace, .cherry-settings .ms-detail),
 .whomi-ui .sp-navigation.ant-tabs > .ant-tabs-nav { background: transparent; }
 .whomi-ui .sp-heading-row h1, .whomi-ui .personal-overview h1 { font-size: var(--whomi-font-size-title); }

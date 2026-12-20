@@ -5,7 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { build } from 'vite'
 
 const source = 'packages/whomi-ui'
-const output = 'artifacts/whomi-ui'
+const output = 'artifacts/whomi-ui/v2'
 const stage = join(output, 'package')
 const dist = join(stage, 'dist')
 const consumer = join(output, 'consumer')

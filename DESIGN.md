@@ -6,61 +6,30 @@
 
 设计前阅读 [PRODUCT.md](PRODUCT.md) 和[对应规划主记录](docs/planning/README.md)，确认用户任务、已授权范围及验收场景。本文件记录持续适用的界面约束；当前能力以产品文档与代码为准。
 
-## 桌面视觉基线第 1 版
+## 桌面视觉基线第 2 版
 
-2026-12-20 选定 [008](docs/planning/ideas/008-desktop-experience.md) 的 **C · Apple Liquid Glass**，适用于 Whomi 所有新页面和既有页面后续的设计改动。封面、导入、会话洞察等未出现在试验中的页面也按区域用途套用下表。保留 Whomi 品牌、名称、功能入口和操作步骤。试验底部的风格对比条不进入产品。
+[008](docs/planning/ideas/008-desktop-experience.md) 于 2026-12-20 选定 **Whomi 暖白玻璃（B+C）**。沿用 Liquid Glass 的空间层次，用不同深浅区分当前位置、选中内容和下一步操作。适用于所有新页面、既有页面的后续设计和共用控件。保留品牌、名称、功能入口与原有操作顺序。
 
-**玻璃承载导航和操作，稳定的浅色底承载阅读和编辑。** 窗口共用一幅背景，左上暖桃色，向右下过渡到浅蓝紫和暖白。背景随窗口铺开，滚动内容时保持固定。避免每个区块各画一片渐变，或在玻璃工具栏里给每个按钮再叠一层玻璃。
+窗口共用一幅固定的暖桃色、浅蓝紫和暖白渐变。导航和短操作组共用玻璃表面，正文、表单和长报告用稳定浅底。按任务决定分栏、留白、信息密度和阅读顺序。封面、导入、会话洞察等页面可自由组合这些区域。
 
-| 区域 | 同类控件沿用的外观与尺寸 | 基准图 |
+| 角色 | 可见标准 | 实际状态 |
 | --- | --- | --- |
-| 导航和工具栏 | 侧栏距窗边 10px，内圆角 26px，标志下方白底自然淡出。工具栏圆角 28px，整组共用高光和投影。阅读工具栏内边距 4px，按钮间距 2px，按钮高至少 38px。 | [聊天与 AI 同屏](docs/design/liquid-glass-v1/C-chat-wide.png) |
-| 正文与输入 | 普通消息近白，本人消息浅桃色 `#ffddcb`，气泡圆角 19px。长回答用白底，输入区圆角 25px，聚焦时整组亮起。多选消息有轮廓，引用预览盖住下层文字。 | [选中、引用和焦点](docs/design/liquid-glass-v1/C-chat-references.png) |
-| 分栏与表单 | 分类标签和服务商列表用透光底。详情区用 `#ffffffea`、24px 圆角，常规输入框 13px 圆角。当前分类用橙底白字，列表内当前项用白底深橙字。 | [模型服务](docs/design/liquid-glass-v1/C-models-wide.png) |
-| 菜单、弹窗和抽屉 | 近白底、亮边和较深投影，菜单与弹窗圆角 20px，贴右侧的抽屉只在左侧留 24px 圆角。下层内容不能干扰表单或穿透浮层接收点击。 | [编辑服务商](docs/design/liquid-glass-v1/C-models-edit.png) |
-| 报告与长列表 | 同一段阅读内容共用近白底。用字重、留白和细分隔线区分层次，关系行可用浅灰底和 16px 圆角，避免逐行叠加阴影。 | [个人总览](docs/design/liquid-glass-v1/C-overview-wide.png) |
-| 窄窗覆盖 | 按原有断点收拢分栏，覆盖原文时加实底色。关闭浮层后恢复焦点和阅读位置。 | [最小窗口的 AI 历史](docs/design/liquid-glass-v1/C-chat-minimum.png) |
+| 当前位置 | 导航、设置分类和分段选择用浅橙底、细橙边、深棕粗体和橙图标。在白底上仍能与相邻悬停项区分。 | [选中与相邻悬停](docs/design/warm-glass-v2/overview-hover.png) · [模型服务](docs/design/warm-glass-v2/models-wide.png) |
+| 当前内容 | 会话列表用暖白底、细桃色描边。收起时图标、头像和选中框共用中心线，图钉贴角。 | [会话与 AI 同屏](docs/design/warm-glass-v2/chat-wide.png) · [收起侧栏](docs/design/warm-glass-v2/chat-collapsed.png) |
+| 主操作和浮层 | 保存等主操作用橙底白字，取消用浅底。右侧抽屉内外层左上、左下圆角均为 24px，右侧贴边。遮罩连续，窗口控制可用。 | [配置服务商](docs/design/warm-glass-v2/models-configure.png) |
+| 阅读、编辑和反馈 | 本人消息浅桃色。原文多选有轮廓，输入焦点清晰，预览遮住下层文字。窄窗收拢分栏，关闭后恢复焦点和阅读位置。 | [引用与草稿](docs/design/warm-glass-v2/chat-references.png) · [窄窗对话列表](docs/design/warm-glass-v2/chat-minimum.png) |
 
-### 共用样式与状态
+### 沿用与验收
 
-- **排版**沿用系统中文字体。主文字 `#202023`，次文字 `#5f5967`。宽窗页面标题 28px，阅读标题 24px，AI 侧窗标题 17px。消息行高 1.5，长回答 1.75。窄窗优先保留正文可读性和操作空间。
-- **材质**由半透明白色渐变、内侧白色高光、细边和两层浅投影构成。工具栏背景使用 `blur(20px) saturate(155%)`，侧栏用 `blur(26px) saturate(145%)`。模糊只作用于背后。系统要求减少透明度、提高对比度或无法模糊时，改用实色浅底与清晰边界。
-- **操作**保留品牌橙。主要按钮、当前导航和激活的工具用 `linear-gradient(165deg, #e95823, #be3e13 76%)` 配白字。次要操作默认低调，悬停增加底色，按下加深，移开后仍能识别选中项。键盘焦点用 3px 橙色外环，已选中时也能看清。禁用和处理中分别表达，错误保留原因和恢复入口。
+1. 开始前找最接近的任务和状态。复用 [Whomi UI](packages/whomi-ui/README.md) 和现有业务控件。[共用主题](packages/whomi-ui/theme.css)集中定义颜色、字体、圆角、材质和交互状态。[桌面样式](src/whomi-desktop.css)负责布局适配。独立网页可单独引入主题。
+2. 悬停只提亮，按下加深，键盘焦点用可见外环。选中、禁用、处理中和错误各自可辨。减少透明度、增强对比或不支持模糊时检查实色底、文字和边界。
+3. 对照 1280×800 和 960×640 内容区，核对选中与悬停、折叠与展开、浮层边角、滚动后的可读性和键盘焦点。按[验收证据](#验收证据)覆盖完成、取消和失败重试，说明有意差异。
 
-<details>
-<summary>第 1 版窗口底色与玻璃参数（与 C 版原型一致）</summary>
+基准图来自 Windows Electron 的离线验收，使用[合成资料](src/dev/style-lab/fixtures.ts)。比对时忽略底部 56px 体验栏。体验栏和方案切换器仅供试验。
 
-工具栏的背景、阴影和背景滤镜依次使用 `--apple-glass`、`--apple-reflection` 和 `--apple-blur`。浮层使用近白底和更深的 `--apple-sheet` 投影。
+<a id="桌面视觉基线第-1-版"></a>
 
-```css
-:root {
-  --apple-glass: linear-gradient(160deg, #ffffffc9, #ffffff73 52%, #f8f8ffad);
-  --apple-reflection: inset 0 1px 1px #fffffff5, inset 1px 0 1px #fffd, inset -1px -1px 1px #ffffffc4,
-    inset 0 -2px 4px #69618410, 0 0 0 .5px #87789424, 0 2px 5px #3424410c, 0 8px 20px #30275112;
-  --apple-blur: blur(20px) saturate(155%);
-  --apple-sheet: var(--apple-reflection), 0 18px 56px #39374530;
-}
-
-.app-shell {
-  background:
-    radial-gradient(ellipse 46% 85% at -10% 10%, #fff6e4 15%, #ffbb99 53%, #ffcdb5aa 65%, transparent 66%),
-    radial-gradient(ellipse 64% 118% at -13% 3%, #ffdfd3 48%, #f7c6c3 54%, #f3d2d6 60%, transparent 61%),
-    radial-gradient(ellipse 96% 92% at 99% 97%, #fff7f2 50%, #faf8ff 70%, transparent 71%),
-    linear-gradient(145deg,#f7f0f0 25%,#c9d3f3 58%,#e1e9ff 76%,#fffbf6);
-  background-size: 100vw 100vh;
-  background-attachment: fixed;
-}
-```
-
-</details>
-
-### 如何沿用与验收
-
-1. 设计时写明任务和状态变化，按区域查基准图。例如导入页的操作组参考聊天工具栏，文件列表参考总览，失败详情用稳定浅底。沿用视觉层级，无须照搬参考页的分栏或增加容器。
-2. 实现时优先复用 Ant Design 6、现有业务控件、共用主题和 CSS 变量。相同角色的值在共用层维护，包含挂载到页面外的菜单和弹窗。原型样式可用 `git show f713929:src/dev/style-lab/apple.css` 查阅，C 同时使用文件开头的 B/C 共用规则和 C 专用规则。产品不依赖试验入口或风格切换器。
-3. 验收时对照 1280×800 和 960×640 内容区，检查导航位置、文字层级、材质边缘、悬停、按下、选中、键盘焦点和浮层遮挡。滚过密集文字后复查可读性，特别检查橙色渐变亮处的白字和降低透明度后的边界。按[验收证据](#验收证据)记录适用的完成、取消和失败重试场景，说明与基准的差异及原因。
-
-以上六张基准图取自 008 在 Windows 上的 C 版原型，资料来自 `f713929:src/dev/style-lab/fixtures.ts` 的虚构聊天和预写报告。比较时排除底部 56px 深色试验条。更新视觉基线时记录新版本和选定依据，保留当前版本供对照。
+历史对照保留[第 1 版 C · Apple Liquid Glass](docs/design/liquid-glass-v1) 和 `ca3a21f` 的 B+C 选型原型。
 
 ## 按任务组织连续操作
 
@@ -85,7 +54,7 @@
 
 ## 品牌、导航与动效
 
-使用既有[图形标识](assets/branding/whomi-symbol.png)和[文字标识](assets/branding/whomi-wordmark.png)，保持原比例、字形和颜色；不重新绘制。侧栏与工作区按[桌面视觉基线](#桌面视觉基线第-1-版)组织，复用 [src/styles.css](src/styles.css) 的共用变量。例如品牌入口悬停时，背景连续，不露出图片的白色矩形边缘。
+使用既有[图形标识](assets/branding/whomi-symbol.png)和[文字标识](assets/branding/whomi-wordmark.png)，保持原比例、字形和颜色；不重新绘制。侧栏与工作区按[桌面视觉基线](#桌面视觉基线第-2-版)组织，复用[共用主题](packages/whomi-ui/theme.css)的变量。例如品牌入口悬停时，背景连续，不露出图片的白色矩形边缘。
 
 展开态品牌返回封面并保持侧栏展开，独立按钮负责收起。收起态标志在悬停或键盘聚焦时呈现展开入口。收起会话列表只隐藏列表，不改变右侧正在阅读的内容。设置固定在侧栏底部。例如阅读长聊天时收起列表，再展开，正文仍停在原位置。
 

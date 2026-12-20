@@ -8,8 +8,8 @@ import { release } from 'node:os'
 const [host = 'electron', ...args] = process.argv.slice(2)
 if (!['electron','edge'].includes(host)) throw Error('选择 electron 或 edge')
 const orange = ['orange', 'bc'].includes(args[0])
-const artifact = 'artifacts/whomi-ui/' + (orange ? args[0] : 'demo')
-const path = resolve(orange ? artifact + '/runs' : 'artifacts/whomi-ui/runs')
+const artifact = 'artifacts/whomi-ui/' + (orange ? args[0] : 'v2/demo')
+const path = resolve(orange ? artifact + '/runs' : 'artifacts/whomi-ui/v2/runs')
 mkdirSync(path, { recursive: true })
 const dir = mkdtempSync(join(path, new Date().toISOString().replace(/[:.]/g, '-') + '-' + host + '-'))
 console.log(dir)
@@ -32,8 +32,8 @@ for (const key of ['src/dev/whomi-ui', 'packages/whomi-ui', 'src/whomi-desktop.c
 writeFileSync(join(dir,'changes.patch'), execFileSync('git',['diff','HEAD','--','src','packages'],{maxBuffer: 16 * 1024 * 1024}))
 cpSync(join(artifact, 'Whomi.html'), join(dir,'Whomi.html'))
 if (host === 'edge' && !orange) {
-  cpSync('artifacts/whomi-ui/demo/Website.html', join(dir,'Website.html'))
-  cpSync('artifacts/whomi-ui/web-kit', join(dir,'web-kit'), { recursive:true })
+  cpSync(join(artifact, 'Website.html'), join(dir,'Website.html'))
+  cpSync('artifacts/whomi-ui/v2/web-kit', join(dir,'web-kit'), { recursive:true })
 }
 const save = () => writeFileSync(join(dir,'run.json'), JSON.stringify(info,null,2))
 save()

@@ -129,7 +129,7 @@ function Inputs() {
       <h2>会话</h2>
       <Input.Search aria-label="搜索会话" placeholder="搜索会话" searchIcon={<Search aria-label="搜索" />} value={query} allowClear onChange={e => setQuery(e.target.value)} onSearch={setQuery} />
       <div className="ui-results">{matches.length ? matches.map(name =>
-        <Button key={name} type="text" aria-label={name} aria-pressed={name === who} onClick={() => setWho(name)}>
+        <Button key={name} className="w-list-item" type="text" aria-label={name} aria-pressed={name === who} onClick={() => setWho(name)}>
           <Avatar size={28}>{name[0]}</Avatar>{name}
         </Button>) : <p>未找到会话</p>}</div>
     </GlassSurface>
@@ -283,7 +283,7 @@ export default function Gallery() {
         <IconButton aria-label={collapsed ? '展开目录' : '收起目录'} icon={collapsed ? <PanelLeftOpen /> : <PanelLeftClose />} onClick={() => setCollapsed(!collapsed)} />
       </div>
       <nav aria-label="组件目录">{pages.map(({ name, Icon }, index) =>
-        <Button key={name} className="ui-nav" type={page === index ? 'primary' : 'text'} icon={<Icon />}
+        <Button key={name} className="ui-nav w-nav-item" type="text" icon={<Icon />}
           title={name} aria-label={name} aria-current={page === index ? 'page' : undefined}
           onClick={() => { setPage(index); main.current?.scrollTo(0, 0) }}><span>{name}</span></Button>)}
       </nav>

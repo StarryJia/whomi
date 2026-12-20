@@ -36,6 +36,10 @@ async function navigate(name) {
   const roots = { gallery: '.ui-gallery', web: '#site-example', product: '.app-shell', compare: '.ui-comparison' }
   await expect(frame.locator(roots[id])).toBeVisible({ timeout: 10000 })
   expect(await frame.evaluate(() => typeof window.require === 'undefined' && typeof window.process === 'undefined')).toBe(true)
+  if (!orange) {
+    await expect(page.locator('[data-variant], button[data-page=compare]')).toHaveCount(0)
+    await expect(frame.locator('html[data-variant]')).toHaveCount(0)
+  }
 }
 
 async function size(width, height = 800) {
@@ -67,7 +71,7 @@ async function shot(label) {
   if (label !== 'error') await page.waitForTimeout(350)
   await page.screenshot({ path: join(directory, file), animations: 'disabled', timeout: 7000 })
   entry.screenshots.push(file)
-  if ((orange && label !== 'error') || label === 'wide' || label === 'minimum' || label.startsWith('narrow')) {
+  if ((orange && label !== 'error') || label.endsWith('-bc') || label === 'wide' || label === 'minimum' || label.startsWith('narrow')) {
     const overflow = await frame.evaluate(() => {
       const regions = ['html', '.ui-gallery', '.ui-comparison', '#site-example', '.app-shell', '.reader-scroll', '.ms-detail', '.personal-overview',
         '.has-ai-panel .conversation-ai-header', '.conversation-popover', '.ant-drawer-body', '.insight-reader']
@@ -82,7 +86,7 @@ async function shot(label) {
   }
 }
 
-const variants = bc ? ['b', 'c', 'bc'] : ['original', 'a', 'b', 'c', 'd']
+const variants = !orange ? ['bc'] : bc ? ['b', 'c', 'bc'] : ['original', 'a', 'b', 'c', 'd']
 
 async function variant(key) {
   const control = page.locator('footer button[data-variant=' + key + ']')
@@ -121,6 +125,42 @@ async function selections(selectors, verifyState) {
   }
 }
 
+// Check the actual paint as well as the shared token. Cherry buttons have their own data-variant.
+async function warmFill(control, kind) {
+  const gradient = {
+    nav: /linear-gradient\(145deg, rgba\(255, 248, 238, .+rgba\(255, 221, 195,/,
+    list: /linear-gradient\(150deg, rgba\(255, 255, 255, .+rgba\(255, 248, 242,/,
+    action: /linear-gradient\(170deg, rgb\(201, 75, 25\), rgb\(189, 64, 21\)\)/,
+  }
+  await expect(control).toHaveCSS('background-image', gradient[kind])
+  await expect(control).toHaveCSS('color', kind === 'action' ? 'rgb(255, 255, 255)' : 'rgb(73, 41, 25)')
+  const paint = await control.evaluate((node, kind) => {
+    const css = getComputedStyle(node)
+    return { kind, token: css.getPropertyValue('--whomi-' + kind + '-bg'), background: css.backgroundImage, color: css.color }
+  }, kind)
+  entry.paint ??= []
+  entry.paint.push(paint)
+  expect(paint.token).toContain('linear-gradient')
+}
+
+async function measureDrawer(top) {
+  const wrapper = frame.locator('.ant-drawer-content-wrapper:visible')
+  const surface = wrapper.locator('.ant-drawer-section')
+  const parts = await wrapper.evaluate(node => [node, node.querySelector('.ant-drawer-section')].map(el => {
+    const style = getComputedStyle(el)
+    return { radius:style.borderRadius, shadow:style.boxShadow, top:el.getBoundingClientRect().top }
+  }))
+  for (const part of [wrapper,surface]) {
+    await expect(part).toHaveCSS('border-top-left-radius', '24px')
+    await expect(part).toHaveCSS('border-bottom-left-radius', '24px')
+    await expect(part).toHaveCSS('border-top-right-radius', '0px')
+    await expect(part).toHaveCSS('border-bottom-right-radius', '0px')
+  }
+  expect(parts[0].shadow).not.toContain('inset')
+  expect(parts[0].top).toBe(top)
+  return parts
+}
+
 async function checkDrawer() {
   step('检查配置服务商的遮罩、圆角和保存按钮')
   await expect(frame.locator('html')).toHaveAttribute('data-variant', 'bc')
@@ -130,19 +170,7 @@ async function checkDrawer() {
   const field = textField('服务商名称', drawer)
   await expect(field).toHaveValue('智谱开放平台')
   await field.fill('云汀工作室示例')
-  const wrapper = frame.locator('.ant-drawer-content-wrapper')
-  const surface = wrapper.locator('.ant-drawer-section')
-  entry.drawer = await wrapper.evaluate(node => [node, node.querySelector('.ant-drawer-section')].map(el => {
-    const style = getComputedStyle(el)
-    return { radius:style.borderRadius, shadow:style.boxShadow, top:el.getBoundingClientRect().top }
-  }))
-  for (const part of [wrapper,surface]) {
-    await expect(part).toHaveCSS('border-top-left-radius', '24px')
-    await expect(part).toHaveCSS('border-bottom-left-radius', '24px')
-    await expect(part).toHaveCSS('border-top-right-radius', '0px')
-  }
-  expect(entry.drawer[0].shadow).not.toContain('inset')
-  expect(entry.drawer[0].top).toBe(36)
+  entry.drawer = await measureDrawer(36)
   for (const key of variants) {
     await variant(key)
     await expect(field).toHaveValue('云汀工作室示例')
@@ -173,8 +201,9 @@ async function checkRail() {
   await page.mouse.move(320,300)
   entry.centers = {}
   for (const key of variants) {
-    await variant(key)
+    if (bc) await variant(key)
     await shot('collapsed-' + key)
+    if (!orange) await warmFill(row, 'list')
     const centers = await frame.locator('.sidebar').evaluate(rail => {
       const middle = node => {
         const r = node.getBoundingClientRect()
@@ -220,16 +249,22 @@ async function checkSelection() {
   await expect(selected).toHaveAttribute('aria-current','page')
   await expect(frame.locator('.overview-type')).toHaveText('ISFJ')
   for (const key of variants) {
-    await variant(key)
+    if (bc) await variant(key)
     await hover.hover()
     await shot('hover-' + key)
     await expect(selected).toHaveAttribute('aria-current','page')
+    if (!orange) {
+      await warmFill(selected, 'nav')
+      await expect(hover).toHaveCSS('background-image', 'none')
+      await expect(hover).toHaveCSS('background-color', /rgba\(255, 255, 255, 0\.52/)
+    }
   }
   await hover.press('Shift+Tab')
   await selected.focus()
   await expect(selected).toBeFocused()
   await expect(selected).toHaveCSS('outline-style', 'solid')
   await shot('focus')
+  if (!bc) return
   await size(960,640)
   await shot('minimum')
   if (browser) await detailSheet()
@@ -427,6 +462,8 @@ async function comparisonSheet() {
 async function gallery() {
   await expect(page.locator('#fail')).toBeHidden()
   await shot('wide')
+  const current = button('设计基础')
+  await warmFill(current, 'nav')
   step('切换消息、选中引用，检查实色与玻璃材质')
   await button('下一条').press('Enter')
   await expect(frame.locator('.ui-gallery')).toContainText('四点半吧。最近修路，怕赶不上你们那班船。')
@@ -437,10 +474,14 @@ async function gallery() {
   await frame.getByText('实色', { exact: true }).click()
   await expect(frame.locator('html')).toHaveAttribute('data-whomi-material', 'solid')
   await expect(toolbar).toHaveCSS('backdrop-filter', 'none')
+  await expect(current).toHaveCSS('background-image', 'none')
+  await expect(current).toHaveCSS('background-color', 'rgb(183, 57, 12)')
+  await expect(current).toHaveCSS('color', 'rgb(255, 255, 255)')
   await shot('solid')
   await frame.getByText('玻璃', { exact: true }).click()
   await expect(frame.locator('html')).not.toHaveAttribute('data-whomi-material', 'solid')
   await expect(toolbar).toHaveCSS('backdrop-filter', material)
+  await warmFill(current, 'nav')
   step('工具栏悬停和保存完成后的禁用状态')
   await button('按钮与工具栏').click()
   const save = button('保存示例')
@@ -474,6 +515,8 @@ async function gallery() {
   await expect(field).toHaveValue('云汀工作室')
   await field.fill('未保存的改动')
   await shot('edit')
+  entry.providerDrawer = await measureDrawer(0)
+  await warmFill(button('保存', drawer), 'action')
   await button('取消', drawer).click()
   await expect(drawer).toBeHidden()
   step('窄窗保存失败保留输入，重试成功')
@@ -540,11 +583,14 @@ async function web() {
   await expect(original).toBeVisible()
   await expect(insight).toBeHidden()
   await shot('wide')
+  await warmFill(read, 'action')
+  await warmFill(back, 'nav')
   step('官网示例阅读洞察，键盘回到原文')
   await read.click()
   await expect(insight).toBeVisible()
   await expect(original).toBeHidden()
   await shot('insight')
+  await warmFill(frame.locator('[data-view=insight]'), 'nav')
   await back.press('Enter')
   await expect(original).toBeVisible()
   await expect(insight).toBeHidden()
@@ -572,6 +618,9 @@ async function web() {
     expect(await standalone.locator('script[src], iframe').count()).toBe(0)
     expect(await standalone.evaluate(() => Array.from(document.images).every(image => image.naturalWidth > 0))).toBe(true)
     await expect(standalone.locator('.w-toolbar')).toHaveCSS('border-radius', '28px')
+    await expect(standalone.locator('html[data-variant], button[data-variant]')).toHaveCount(0)
+    await warmFill(standalone.locator('#read'), 'action')
+    await warmFill(standalone.locator('.w-toolbar .w-nav-item[aria-pressed=true]'), 'nav')
     await standalone.locator('#read').click()
     await expect(standalone.locator('#insight')).toBeVisible()
     await standalone.locator('[data-view=original]').click()
@@ -579,6 +628,14 @@ async function web() {
   }
   await standalone.screenshot({ path: join(directory, 'web-standalone.png') })
   entry.screenshots.push('web-standalone.png')
+  step('模拟浏览器缺少背景模糊，检查实色导航与主按钮')
+  const theme = await readFile(join(directory, 'web-kit/theme.css'), 'utf8')
+  await standalone.addStyleTag({ content: theme.replace('@supports not (backdrop-filter: blur(1px))', '@media all') })
+  await expect(standalone.locator('.w-toolbar')).toHaveCSS('backdrop-filter', 'none')
+  for (const selector of ['.w-nav-item[aria-pressed=true]', '#read']) {
+    await expect(standalone.locator(selector)).toHaveCSS('background-color', 'rgb(183, 57, 12)')
+    await expect(standalone.locator(selector)).toHaveCSS('color', 'rgb(255, 255, 255)')
+  }
   await standalone.close()
 }
 
@@ -662,6 +719,12 @@ async function chat() {
   await shot('narrow')
   await button('移除第 1 组引用').click()
   await expect(preview).toBeHidden()
+  await expect(page.locator('#fail')).toHaveAttribute('aria-pressed', 'false')
+  await size(1280)
+  await page.reload()
+  await navigate('chat')
+  await expect(frame.getByRole('log')).toContainText('一起计划周六')
+  await checkRail()
 }
 
 async function models() {
@@ -682,6 +745,8 @@ async function models() {
   await expect(provider).toBeInViewport()
   await expect(button('编辑Cove 3')).toBeVisible()
   await shot('wide')
+  await warmFill(button('设置'), 'nav')
+  await warmFill(frame.locator('.sp-navigation .ant-tabs-tab-active'), 'nav')
   step('切换服务商，编辑后取消')
   await button('南岸笔记').click()
   await expect(button('编辑Reed Pro')).toBeVisible()
@@ -689,6 +754,9 @@ async function models() {
   await openEditor(true)
   await field.fill('未保存的改动')
   await expect(field).toHaveValue('未保存的改动')
+  await shot('edit-bc')
+  entry.providerDrawer = await measureDrawer(36)
+  await warmFill(button('保存', drawer), 'action')
   await button('取消', drawer).click()
   await expect(drawer).toBeHidden()
   await openEditor()
@@ -749,6 +817,28 @@ async function models() {
   await button('取消', manual).click()
   await expect(manual).toBeHidden()
   await expect(button('编辑test-model')).toHaveCount(0)
+  step('从预置目录配置服务商，检查边角、保存按钮和取消后恢复')
+  await size(1280)
+  await frame.locator('.ms-provider').filter({ hasText: '智谱开放平台' }).click()
+  await button('配置服务商').click()
+  const preset = frame.getByRole('dialog')
+  const title = textField('服务商名称', preset)
+  await expect(title).toHaveValue('智谱开放平台')
+  await shot('configure')
+  entry.presetDrawer = await measureDrawer(36)
+  await warmFill(button('保存', preset), 'action')
+  if (browser) {
+    await size(1920, 948)
+    await shot('configure-desktop')
+    await expect(button('保存', preset)).toBeInViewport()
+  }
+  await title.fill('未保存的改动')
+  await button('取消', preset).click()
+  await expect(preset).toBeHidden()
+  await button('配置服务商').click()
+  await expect(title).toHaveValue('智谱开放平台')
+  await button('取消', preset).click()
+  await expect(preset).toBeHidden()
 }
 
 async function overview() {
@@ -758,6 +848,7 @@ async function overview() {
   await expect(frame.locator('.overview-preference-row')).toHaveCount(4)
   await expect(frame.locator('.overview-memory-link')).toHaveCount(3)
   await shot('wide')
+  await checkSelection()
   step('关系详情、引用原文与返回')
   await relation.click()
   await expect(role('heading', '给迟到的人留一盏灯')).toBeVisible()

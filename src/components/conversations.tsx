@@ -93,7 +93,7 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
         <div className="conversation-drawer-inner">
           {conversations.length > 0 && <ul className="conversation-list">
             {conversations.map(conversation => <li key={conversation.id}>
-              <ManagedRow item={conversation} scope="conversations" className="conversation-item" active={activeId === conversation.id}
+              <ManagedRow item={conversation} scope="conversations" className="conversation-item w-list-item" active={activeId === conversation.id}
                 onSelect={() => onSelect(conversation.id)} arrange={arrange} remove={remove && (() => remove(conversation.id))}>
                 <Avatar size={36} className="conversation-avatar" aria-hidden="true">{conversationInitial(conversation.title)}</Avatar>
                 {wide && <span className="conversation-name">{conversation.title}</span>}

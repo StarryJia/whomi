@@ -1,6 +1,6 @@
 # Whomi UI
 
-Whomi 桌面视觉基线第 1 版的公共组件与样式。桌面端和官网可共用材质、颜色、层级和交互状态。组件包不引入桌面桥、账号、聊天数据、品牌图片或产品业务逻辑。
+Whomi 暖白玻璃（桌面视觉基线第 2 版）的公共组件与样式。桌面端和官网可共用材质、颜色、层级和交互状态。组件包不引入桌面桥、账号、聊天数据、品牌图片或产品业务逻辑。
 
 ## 纯网页
 
@@ -10,18 +10,18 @@ Whomi 桌面视觉基线第 1 版的公共组件与样式。桌面端和官网�
 <link rel="stylesheet" href="theme.css">
 <section class="whomi-ui w-canvas" style="padding:32px">
   <div class="w-toolbar" role="group" aria-label="阅读视图" style="display:inline-flex;padding:4px">
-    <button type="button" class="w-button" aria-pressed="true">聊天原文</button>
-    <button type="button" class="w-button" aria-pressed="false">会话洞察</button>
+    <button type="button" class="w-button w-nav-item" aria-pressed="true">聊天原文</button>
+    <button type="button" class="w-button w-nav-item" aria-pressed="false">会话洞察</button>
   </div>
   <article class="w-reading" style="margin-top:24px;padding:24px">在南岸走走。</article>
 </section>
 ```
 
-按钮行为、键盘操作与 ARIA 状态由宿主网页维护。完整可点击示例在 Whomi 仓库的 `src/dev/whomi-ui/web.html`，运行 `npm run ui:build` 会内嵌实际样式表和 Whomi 两张原始标志，生成独立的 `artifacts/whomi-ui/demo/Website.html`。
+按钮行为、键盘操作与 ARIA 状态由宿主网页维护。完整可点击示例在 Whomi 仓库的 `src/dev/whomi-ui/web.html`，运行 `npm run ui:build` 会内嵌实际样式表和 Whomi 两张原始标志，生成独立的 `artifacts/whomi-ui/v2/demo/Website.html`。
 
 ## React 项目
 
-在 Whomi 仓库根运行 `npm run ui:pack`。把生成的 `artifacts/whomi-ui/whomi-ui-0.1.0.tgz` 复制到目标项目，在已有 React 19、React DOM 19 和 Ant Design 6.7.4 或兼容的 6.x 项目执行 `npm install ./whomi-ui-0.1.0.tgz`。这是本地 ESM 包，含类型声明，未发布到 npm。
+在 Whomi 仓库根运行 `npm run ui:pack`。把生成的 `artifacts/whomi-ui/v2/whomi-ui-0.2.0.tgz` 复制到目标项目，在已有 React 19、React DOM 19 和 Ant Design 6.7.4 或兼容的 6.x 项目执行 `npm install ./whomi-ui-0.2.0.tgz`。这是本地 ESM 包，含类型声明，未发布到 npm。
 
 ```tsx
 import { useState } from 'react'
@@ -57,6 +57,16 @@ export function Example() {
 | 反馈与展示 | `Alert`、`Progress`、`Spin`、`Badge`、`Avatar`、`Divider` | 使用语义颜色和尺寸变量 |
 
 `WhomiProvider` 提供中文环境与 Ant Design 主题。复合控件保留原有 API，例如 `Input.Search` 和 `Radio.Group`。`IconButton` 需要传入 `aria-label`。控件用于切换时保留 `aria-pressed`、`aria-selected` 或 `aria-expanded` 等实际状态。
+
+### 选中态和主操作
+
+| 用途 | 控件与状态 | 外观 |
+| --- | --- | --- |
+| 页面导航、视图 | 文本按钮加 `w-nav-item`，当前页用 `aria-current="page"`，视图切换用 `aria-pressed`。Tabs 和 Segmented 已内置样式 | 浅橙底、深棕字、橙色图标 |
+| 会话或结果列表 | 文本按钮加 `w-list-item`，选中项用 `aria-current="true"` 或 `aria-pressed="true"` | 暖白底、细桃色描边 |
+| 保存、继续等主操作 | React 用 `<Button type="primary">`，纯网页用 `w-button-primary` | 橙底白字 |
+
+只在当前项标记 `aria-current`。同一行同时有头像和图钉时，图钉放在角上，避免挤动头像。桌面导航和网页导航都可直接使用同一组 `--whomi-nav-*`、`--whomi-list-*`、`--whomi-action-*` 变量。
 
 窗口共享一幅环境底色。短操作组用玻璃，长文和表单用稳定浅底，正文上方的浮层要能遮住下方文字。各页自行决定内容宽度、留白和排列。通过 `--whomi-space-*`、`--whomi-radius-*`、`--whomi-text`、`--whomi-text-muted` 等变量取值，避免把页面尺寸写进公共主题。
 

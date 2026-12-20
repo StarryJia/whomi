@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0..\..\.."
-if not exist "artifacts\whomi-ui\demo\Whomi.html" (
+if not exist "artifacts\whomi-ui\v2\demo\Whomi.html" (
   call npm.cmd run ui:build
   if errorlevel 1 exit /b 1
 )
