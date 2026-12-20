@@ -37,7 +37,7 @@ test('消息处理在正常和最小窗口中区分设置层级，开关、输�
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await button('设置').click()
-    await button('消息处理').click()
+    await page.getByRole('tab', { name: '消息处理', exact: true }).click()
     await expect(number).toHaveValue('180')
     for (const size of ['normal', 'minimum']) {
       const viewport = await app.evaluate(({ BrowserWindow }, size) => {
@@ -75,11 +75,13 @@ test('消息处理在正常和最小窗口中区分设置层级，开关、输�
       await expect(merge).not.toBeChecked()
       await merge.click()
       await expect(number).toBeVisible()
-      await button('系统提示词').click()
-      await button('消息处理').click()
+      await page.getByRole('tab', { name: '系统提示词', exact: true }).click()
+      await page.getByRole('tab', { name: '消息处理', exact: true }).click()
       await expect(merge).toBeChecked()
       await expect(privacy.getByRole('switch', { name: '数据脱敏' })).toBeEnabled()
       await number.evaluate(element => element.scrollIntoView({ block: 'center' }))
+      expect(await page.evaluate(() => window.scrollY)).toBe(0)
+      await expect(page.getByRole('heading', { name: '设置', exact: true })).toBeInViewport({ ratio: 1 })
       for (const value of ['1', '60', '600', '180']) {
         await number.fill(value)
         await number.press('Enter')

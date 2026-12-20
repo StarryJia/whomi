@@ -110,7 +110,7 @@ test('详情切换协议立即保存，清除旧连接检测并用新配置重�
   await user.click(screen.getByRole('option', { name: 'OpenAI Responses' }))
   await waitFor(() => expect(api.saveProvider).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1', protocol: 'openai-responses' })))
   await waitFor(() => expect(screen.queryByText('连接成功')).not.toBeInTheDocument())
-  expect(screen.getByRole('combobox', { name: '连接协议' })).toHaveTextContent('OpenAI Responses')
+  expect(screen.getByRole('combobox', { name: '连接协议' }).closest('.ant-select')).toHaveTextContent('OpenAI Responses')
   await user.click(screen.getByRole('button', { name: '添加模型' }))
   await waitFor(() => expect(api.syncModels).toHaveBeenCalledWith('p1'))
 })

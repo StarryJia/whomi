@@ -27,7 +27,7 @@ beforeEach(() => {
 })
 
 describe('双语题词封面', () => {
-  it('只显示一组题词和出处，侧栏在对话洞察上方提供个人总览入口', () => {
+  it('只显示一组题词和出处，侧栏在会话洞察上方提供个人总览入口', () => {
     vi.spyOn(Math, 'random').mockReturnValue(0)
     render(<App />)
 
@@ -42,7 +42,7 @@ describe('双语题词封面', () => {
     expect(navigation.queryByRole('button', { name: '个人仪表台' })).not.toBeInTheDocument()
     const destinations = navigation.getAllByRole('button')
     expect(destinations[0]).toHaveAccessibleName('个人总览')
-    expect(destinations[1]).toHaveAccessibleName('对话洞察')
+    expect(destinations[1]).toHaveAccessibleName('会话洞察列表')
     expect(within(main).queryByText('点击任意位置，进入个人总览')).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: '个人总览' })).not.toBeInTheDocument()
   })

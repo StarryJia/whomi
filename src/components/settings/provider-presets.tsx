@@ -1,3 +1,5 @@
+import Card from 'antd/es/card'
+import Descriptions from 'antd/es/descriptions'
 import Button from '../ui/button'
 import { ArrowLeft } from 'lucide-react'
 import { modelProtocolLabels, type ModelProtocol } from '../../shared/model-protocol'
@@ -47,10 +49,13 @@ export function PresetDetail({ preset, onConfigure, onBack }: {
       <div className="ms-detail-title"><ProviderAvatar name={preset.name} preset={preset} /><h2>{preset.name}</h2>{preset.setupNote && <SettingHelp name={preset.name}>{preset.setupNote}</SettingHelp>}</div>
       {preset.protocol && <Button type="primary" className="ms-button" onClick={onConfigure}>配置服务商</Button>}
     </div>
-    <dl className="ms-preset-connection">
-      {(preset.baseUrl || preset.protocol) && <><dt>接口地址</dt><dd>{preset.baseUrl || '配置时填写'}</dd></>}
-      {preset.protocol && <><dt>连接协议</dt><dd>{modelProtocolLabels[preset.protocol]}</dd></>}
-    </dl>
-    <PresetLinks preset={preset} />
+    {(preset.baseUrl || preset.protocol || preset.website) && <Card>
+      {(preset.baseUrl || preset.protocol) && <Descriptions column={1} layout="vertical" size="small"
+        items={[
+          { key: 'url', label: '接口地址', children: preset.baseUrl || '配置时填写' },
+          ...(preset.protocol ? [{ key: 'protocol', label: '连接协议', children: modelProtocolLabels[preset.protocol] }] : []),
+        ]} />}
+      <PresetLinks preset={preset} />
+    </Card>}
   </div></section>
 }

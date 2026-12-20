@@ -1,3 +1,5 @@
+import Card from 'antd/es/card'
+import Flex from 'antd/es/flex'
 import Button from '../ui/button'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
@@ -253,10 +255,11 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
 
   return <ReaderDialog busy={false} onDismiss={onClose} returnFocus={returnFocus} labelledBy={heading}>
     <div className="reader-modal-overlay" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
-      <section className="insight-source-card">
-        <header className="insight-source-heading"><div><h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p></div>
-          <Button autoFocus type="text" className="insight-source-close" aria-label="关闭原文" icon={<X aria-hidden="true" />} onClick={onClose} />
-        </header>
+      <Card className="insight-source-card"
+        title={<header className="insight-source-heading">
+          <h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p>
+        </header>}
+        extra={<Button autoFocus type="text" className="insight-source-close" aria-label="关闭原文" icon={<X aria-hidden="true" />} onClick={onClose} />}>
         {pending && pendingIndex === null && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
           {current && <ReadOnlyMessages messages={current.page.items}
@@ -270,24 +273,24 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
             retry.current()
           }}>重试</Button>
         </div>}
-        {current && <footer className="insight-source-footer">
+        {current && <Flex component="footer" className="insight-source-footer" align="center" wrap gap={8}>
           {replyOrigin && <Button onClick={returnToReply}>返回引用位置</Button>}
           {away && <Button onClick={() => {
             scroll.current?.focus({ preventScroll: true })
             void locateCitation(activeIndex, activeIndex === 0 ? undefined : activeMessageId)
           }}>回到引用</Button>}
-          <div className="insight-source-navigation">
+          <Flex className="insight-source-navigation" wrap align="center" justify="end" gap={8}>
             {pendingIndex !== null && <span role="status">正在定位第 {pendingIndex + 1} 条</span>}
-            <div ref={navigation} className="insight-source-navigation-controls">
+            <Flex ref={navigation} className="insight-source-navigation-controls" wrap align="center" justify="end" gap={8}>
               <Button data-rollback={rollbackIndex === 0 || undefined}
                 disabled={targetIndex === 0} onClick={event => stepCitation(-1, event.currentTarget)}>上一条</Button>
               <span aria-live="polite" aria-atomic="true">{activeIndex + 1} / {current.highlightIds.length}</span>
               <Button data-rollback={rollbackIndex === current.highlightIds.length - 1 || undefined}
                 disabled={targetIndex === current.highlightIds.length - 1} onClick={event => stepCitation(1, event.currentTarget)}>下一条</Button>
-            </div>
-          </div>
-        </footer>}
-      </section>
+            </Flex>
+          </Flex>
+        </Flex>}
+      </Card>
     </div>
   </ReaderDialog>
 }

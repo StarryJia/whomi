@@ -1,7 +1,7 @@
 import type { MessageView } from '../shared/desktop-api'
 
-export function ConversationAvatar({ name }: { name: string }) {
-  return <span className="conversation-avatar" aria-hidden="true">{[...name.trim()][0] || '·'}</span>
+export function conversationInitial(name: string) {
+  return [...name.trim()][0] || '·'
 }
 
 const dayFormat = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: 'long', day: 'numeric' })
@@ -53,7 +53,7 @@ export function ChatMessageContent({ message, firstUnknownTime, sourceLabel, rep
     {sourceLabel && <span className="source-range-label">{sourceLabel}</span>}
   </div>
   return <>
-    <ConversationAvatar name={message.senderName} />
+    <span className="conversation-avatar" aria-hidden="true">{conversationInitial(message.senderName)}</span>
     <div className="message-content">
       {firstUnknownTime && <p className="message-time-unknown">时间未知</p>}
       <div className="message-meta">

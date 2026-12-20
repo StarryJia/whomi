@@ -91,7 +91,7 @@ test('额度失败后取消换模、拒绝无效模型，重启后跨服务商�
     expect(invalid.code).toBe('INVALID_MODEL')
     expect(await task()).toMatchObject({ id: failed.id, modelId: ids.original, analyzedMessages: 1 })
     await app.close(); await launch()
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await expect(page.getByText(/已提交分析 1 \/ 8 条/)).toBeVisible()
     await button('更换模型并继续').click()
     await page.getByRole('combobox', { name: '接续模型' }).click()

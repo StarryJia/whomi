@@ -1,9 +1,4 @@
-.ms-protocol-trigger { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
-.ms-protocol-trigger > span:first-child { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.ms-protocol-trigger:focus-visible { outline: 2px solid var(--text-muted); outline-offset: 2px; }
-.ms-protocol-trigger:disabled { opacity: .5; cursor: default; }
-.ms-protocol-menu { z-index: 500; max-width: calc(100vw - 24px); min-width: var(--radix-select-trigger-width); max-height: var(--radix-select-content-available-height); overflow: auto; }
-.ms-protocol-option { justify-content: space-between; }
+.ms-protocol.ant-select { width: 100%; min-width: 0; }
 .ms-dialog.custom-provider-dialog[open] { display: flex; flex-direction: column; width: min(560px,calc(100vw - 32px)); max-height: min(820px,calc(100dvh - 64px)); }
 .custom-provider-dialog .ms-modal-body { overflow: auto; min-height: 0; padding: 4px 24px 20px; }
 .custom-provider-dialog .ms-modal-header, .custom-provider-dialog .ms-modal-footer { flex-shrink: 0; }

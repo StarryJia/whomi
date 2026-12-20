@@ -1,5 +1,7 @@
 .aw-page { width: min(100%, 900px); margin: 0 auto; padding: 36px 44px 48px; color: var(--text); }
-.aw-page-heading h1 { margin: 0; font-size: 25px; line-height: 1.4; font-weight: 650; letter-spacing: -.025em; }
+.aw-page-heading h1 { margin: 0; font-size: 24px; line-height: 1.4; font-weight: 650; letter-spacing: -.025em; }
+.aw-about { margin-top:20px; }
+.aw-about .ant-card-body { padding-block: 0; }
 .aw-identity { display: flex; align-items: center; flex-direction: column; padding: 42px 0 36px; text-align: center; }
 .aw-symbol { display: block; width: 96px; height: 96px; object-fit: contain; mix-blend-mode: multiply; }
 .aw-wordmark { position: relative; display: block; overflow: hidden; width: 132px; height: 39px; margin-top: 8px; mix-blend-mode: multiply; }
@@ -7,7 +9,7 @@
 .aw-version { margin: 9px 0 0; font-size: 12px; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 .aw-introduction { margin: 18px 0 0; font-size: 14px; line-height: 1.75; color: var(--text-muted); }
 .aw-information { border-top: 1px solid var(--line); }
-.aw-information-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; min-height: 61px; padding: 16px 0; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; color: var(--text); background: transparent; font: inherit; font-size: 14px; line-height: 1.6; text-align: left; text-decoration: none; cursor: pointer; }
+.aw-information-row { display: flex; align-items: center; justify-content: space-between; gap: 24px; width: 100%; min-height: 61px; padding: 16px 0; border: 0; border-radius: 0; color: var(--text); background: transparent; font: inherit; font-size: 14px; line-height: 1.6; text-align: left; text-decoration: none; cursor: pointer; }
 .aw-information-row:is(a, button):hover { background: var(--hover); }
 .aw-information-row:is(a, button):active { background: var(--pressed); }
 .aw-information-row > span { min-width: 0; overflow-wrap: anywhere; }
@@ -15,7 +17,7 @@
 .aw-link-value { display: inline-flex; align-items: center; gap: 6px; color: var(--focus); font-size: 13px; }
 .aw-link-value svg { flex-shrink: 0; }
 .aw-information-static { cursor: default; }
-.aw-debug { margin-top:32px; }
+.aw-debug { margin-top:16px; }
 .aw-debug h2 { margin:0 0 8px; font-size:14px; line-height:1.6; font-weight:600; }
 .aw-debug-control { display:flex; align-items:center; justify-content:space-between; gap:20px; min-height:48px; }
 .aw-debug-content { padding:16px 0 0; border-top:1px solid var(--line); }

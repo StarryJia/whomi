@@ -1,9 +1,15 @@
 import Button from './ui/button'
+import Avatar from 'antd/es/avatar'
+import Card from 'antd/es/card'
+import Empty from 'antd/es/empty'
+import Flex from 'antd/es/flex'
+import Spin from 'antd/es/spin'
+import Tag from 'antd/es/tag'
 import Radio from 'antd/es/radio'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { actionError, ManagedRow, ReaderDialog } from './ui/managed-row'
 import { ExceptionNotice } from './ui/exception-notices'
-import { ChatMessageContent, ConversationAvatar } from './chat-message-content'
+import { ChatMessageContent, conversationInitial } from './chat-message-content'
 import { useMessageJump } from './use-message-jump'
 import { ArrowLeft, ChevronRight, MousePointer2, Plus, UserRound } from 'lucide-react'
 import clsx from 'clsx'
@@ -88,7 +94,7 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
             {conversations.map(conversation => <li key={conversation.id}>
               <ManagedRow item={conversation} scope="conversations" className="conversation-item" active={activeId === conversation.id}
                 onSelect={() => onSelect(conversation.id)} arrange={arrange} remove={remove && (() => remove(conversation.id))}>
-                <ConversationAvatar name={conversation.title} />
+                <Avatar size={36} className="conversation-avatar" aria-hidden="true">{conversationInitial(conversation.title)}</Avatar>
                 {wide && <span className="conversation-name">{conversation.title}</span>}
               </ManagedRow>
             </li>)}
@@ -419,8 +425,8 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
       {onReturn && <Button className="reader-return" type="text" onClick={onReturn}>
         <ArrowLeft aria-hidden="true" />{returnLabel}
       </Button>}
-      <div className="reader-heading-row"><h1 id="conversation-title" ref={heading} tabIndex={-1}>{conversation.title}</h1>
-        <div className="reader-actions">
+      <Flex className="reader-heading-row" align="center" justify="space-between"><h1 id="conversation-title" ref={heading} tabIndex={-1}>{conversation.title}</h1>
+        <Flex className="reader-actions" align="center">
           <Button ref={selectionButton} className="reader-selection-toggle" aria-label="选择消息" disabled={referencesLocked}
             title={selectionMode ? '退出选择' : '选择消息'} aria-pressed={selectionMode} onClick={toggleSelectionMode}>
             <MousePointer2 aria-hidden="true" />
@@ -439,8 +445,8 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
             </Button>
             {showSelfHint && <span role="status" className="reader-identity-hint">可在这里选择本人</span>}
           </div>
-        </div>
-      </div>
+        </Flex>
+      </Flex>
       {quoteReturnId && <Button className="reader-return reader-quote-return" type="text" disabled={quoteBusy}
         onClick={() => { void navigateQuote({ targetId: quoteReturnId }) }}><ArrowLeft aria-hidden="true" />返回引用位置</Button>}
       {quoteFailure && (!quoteFailure.pending || selection.selectedIds.has(quoteFailure.targetId)) && <p className="reader-source-note"><ExceptionNotice title="未找到原消息，请重试。" />{' '}
@@ -477,40 +483,39 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
             firstUnknownTime={message.timeBucket === 1 && (index === 0 || conversation.messages[index - 1].timeBucket !== 1)}
             onOpenReply={replyTarget || onLocateMessageId ? targetId => { void navigateQuote({ targetId, originId: message.id }) } : undefined} />
         </li>})}
-      </ol> : !loading && !error && !sourceStatus ? <p className="reader-empty">这段会话还没有聊天记录。</p> : null}
-      {loading && !sourceStatus && <p className="reader-empty" role="status">正在读取…</p>}
+      </ol> : !loading && !error && !sourceStatus ? <Empty className="reader-empty" image={Empty.PRESENTED_IMAGE_SIMPLE} description="这段会话还没有聊天记录。" /> : null}
+      {loading && !sourceStatus && <Flex className="reader-empty" align="center" justify="center" gap={8} role="status"><Spin size="small" />正在读取…</Flex>}
       {afterCursor && <Button className="reader-load" disabled={loading} onClick={() => { void load('after') }}>加载后文</Button>}
     </div>
     {composer}
     {selfModalOpen && (
       <ReaderDialog busy={selfSaving} onDismiss={dismissIdentity} returnFocus={selfReturnFocus} labelledBy="self-modal-title">
       <div className="reader-modal-overlay" role="presentation" onClick={e => { if (e.target === e.currentTarget) dismissIdentity() }}>
-        <div className="reader-modal-card" ref={selfCard}>
-          <h2 id="self-modal-title">选择本人</h2>
+        <Card className="reader-modal-card" variant="borderless" ref={selfCard} title={<h2 id="self-modal-title">选择本人</h2>}>
           <p className="reader-modal-description">{selfOrigin === 'insight' ? '请先选择本人，再开始会话洞察。' : '这段聊天里，哪位是你？'}</p>
           {selfError && <>
             <ExceptionNotice title={selfReadFailed ? '无法读取成员' : '无法保存本人设置'} detail={selfError} className="import-error" />
             {selfReadFailed && <Button onClick={() => void readMembers(false)}>重新读取成员</Button>}
           </>}
-          <div className="reader-modal-body" role="radiogroup" aria-label="成员列表">
+          <Radio.Group className="reader-modal-body" name="self-member" role="radiogroup" aria-label="成员列表"
+            value={selectedMemberId} onChange={event => setSelectedMemberId(event.target.value)}>
             {selfLoading ? <p className="reader-modal-empty">正在读取成员…</p> : selfReadFailed ? null : !members.length ? <p className="reader-modal-empty">该会话暂无成员。</p> : (
               members.map(member => {
                 const isSelected = selectedMemberId === member.id
                 return (
                   <Radio key={member.id} className={clsx('reader-member-item', isSelected && 'is-selected')}
-                    name="self-member" value={member.id} checked={isSelected}
-                    onChange={() => setSelectedMemberId(member.id)}>
+                    value={member.id}>
                     <span className="reader-member-info">
                       <span>{member.displayName}</span>
-                      {member.confirmedSelf && <span className="reader-member-badge is-self">当前本人</span>}
-                      {!member.confirmedSelf && member.selfHint && <span className="reader-member-badge">来源推测</span>}
+                      {member.confirmedSelf && <Tag color="orange" variant="filled">当前本人</Tag>}
+                      {!member.confirmedSelf && member.selfHint && <Tag variant="filled">来源推测</Tag>}
                     </span>
                   </Radio>
                 )
               })
             )}
-          </div>
-          <div className="reader-modal-footer">
+          </Radio.Group>
+          <Flex className="reader-modal-footer" wrap justify="end" gap={8}>
             {members.some(m => m.confirmedSelf) && (
               <Button
                 disabled={selfSaving}
@@ -532,8 +537,8 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
             >
               {selfSaving ? '正在保存…' : '设为本人'}
             </Button>
-          </div>
-        </div>
+          </Flex>
+        </Card>
       </div>
       </ReaderDialog>
     )}

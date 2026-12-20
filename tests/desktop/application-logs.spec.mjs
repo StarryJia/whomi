@@ -116,9 +116,9 @@ test('Windows data storage and import use installation logs across data changes 
   }
   async function openStorage() {
     await button('设置').click()
-    await button('关于 Whomi').click()
+    await page.getByRole('tab', { name: '关于 Whomi', exact: true }).click()
     await expect(page.getByRole('region', { name: '关于 Whomi', exact: true }).getByRole('button', { name: /日志/ })).toHaveCount(0)
-    await button('数据存储').click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     const storage = page.getByRole('region', { name: '数据存储', exact: true })
     await expect(storage.getByRole('button', { name: '打开本次运行日志', exact: true })).toBeVisible()
     await expect(storage.getByRole('button', { name: '打开错误日志目录', exact: true })).toBeVisible()
@@ -386,7 +386,7 @@ test('data storage opens installation logs with the data service offline', async
       await globalThis.__whomiRuntimeProbe.close()
     })
     await button('设置').click()
-    await button('数据存储').click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     await expect(button('重新读取设置')).toBeVisible()
     await button('打开错误日志目录').click()
     await expect.poll(() => app.evaluate(() => globalThis.openedLogFolder)).toBe(join(profile, 'logs'))

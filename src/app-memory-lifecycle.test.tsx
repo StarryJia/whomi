@@ -54,7 +54,7 @@ it('后台更新列表失败时仍能读完原文并回到对应的报告条目'
   const list = vi.fn(async () => [insightTask])
   const api = { ai: { getReport: async () => report, listAnalyses: list, onEvent: (cb: typeof listener) => { listener = cb; return () => { listener = undefined } } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const row = await screen.findByRole('button', { name: /周末的安排.*#1/ })
   await user.click(row)
   expect(screen.getByRole('article')).toHaveTextContent('你们会一起商量。')
@@ -104,21 +104,21 @@ it('空库保留四维和 Spark，洞察只指向会话，问一问通过侧栏�
   expect(screen.getAllByText('尚待了解')).toHaveLength(4)
   expect(screen.getByRole('heading', { name: /Spark/ })).toBeVisible()
   expect(screen.queryByRole('img', { name: /倾向/ })).toBeNull()
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   expect(screen.getByText('暂无洞察报告')).toBeVisible()
   expect(screen.getByRole('button', { name: '前往会话' })).toBeVisible()
   await user.click(screen.getByRole('button', { name: '问一问' }))
   expect(screen.getByRole('heading', { name: '目前还没有问题哦' })).toBeVisible()
   expect(screen.queryByRole('button', { name: /^返回/ })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
-  expect(screen.getByRole('heading', { name: '对话洞察' })).toBeVisible()
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
+  expect(screen.getByRole('heading', { name: '会话洞察' })).toBeVisible()
 })
 
 it('空列表导航到会话，选择会话后由工具栏打开范围，取消保留原聊天', async () => {
   const user = userEvent.setup()
   const adapter: ConversationAiAdapter = { models: [{id:'m',label:'测试模型'}], skills: [], analyze: vi.fn(), respond: vi.fn() }
   render(<App conversations={[{id:'1',title:'老同学',messages:[]},{id:'2',title:'周末同行',messages:[]}]} conversationAiAdapter={adapter} />)
-  await user.click(screen.getByRole('button', {name:'对话洞察'}))
+  await user.click(screen.getByRole('button', {name:'会话洞察列表'}))
   await user.click(await screen.findByRole('button', { name: '前往会话' }))
   await user.click(screen.getByRole('button', {name:/周末同行/}))
   expect(await screen.findByRole('heading', { name: '周末同行' })).toBeVisible()
@@ -141,15 +141,15 @@ it('总览只打开当前本人的报告，删除最后一份有效报告后仍�
   } } as unknown as DesktopApi
   render(<App conversations={[{ id: '1', title: '周末', messages: [] }]} preview importApi={api} />)
   await user.click(screen.getByRole('button', { name: '个人总览' }))
-  await user.click(await screen.findByRole('button', { name: '查看对话洞察' }))
+  await user.click(await screen.findByRole('button', { name: '查看会话洞察' }))
   expect(await screen.findByRole('heading', { name: current.title })).toBeVisible()
 
   await user.click(screen.getByRole('button', { name: '个人总览' }))
   await act(async () => onEvent({ kind: 'analysis-deleted', taskId: current.id, conversationId: current.conversationId }))
   expect(await screen.findByText(/生成第一份会话洞察。/)).toBeVisible()
   expect(screen.getByRole('button', { name: '打开会话整理' })).toBeVisible()
-  expect(screen.queryByRole('button', { name: '查看对话洞察' })).not.toBeInTheDocument()
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  expect(screen.queryByRole('button', { name: '查看会话洞察' })).not.toBeInTheDocument()
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   await user.click(await screen.findByRole('button', { name: /周末的安排.*#1/ }))
   expect(await screen.findByRole('heading', { name: previous.title })).toBeVisible()
 })
@@ -191,7 +191,7 @@ it('启动时预读一次，读取中进入总览不会误报空库或重新请�
   expect(screen.queryByRole('button', { name: '导入聊天记录' })).toBeNull()
   await act(async () => loaded([insightTask]))
   expect(await screen.findByRole('button', { name: /在「周末」这段聊天中.*你的倾向/ })).toBeVisible()
-  await userEvent.click(screen.getByRole('button', { name: '对话洞察' }))
+  await userEvent.click(screen.getByRole('button', { name: '会话洞察列表' }))
   expect(listAnalyses).toHaveBeenCalledTimes(1)
 })
 
@@ -202,7 +202,7 @@ it('初读与运行进度交错时保留最新版本和删除结果', async () =
   const api = { ai: { listAnalyses: () => new Promise<AnalysisTask[]>(resolve => { loaded = resolve }),
     onEvent: (callback: typeof listener) => { listener = callback; return () => {} } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
-  await userEvent.click(screen.getByRole('button', { name: '对话洞察' }))
+  await userEvent.click(screen.getByRole('button', { name: '会话洞察列表' }))
   await act(async () => {
     listener({ kind: 'analysis', snapshot: { ...partial, analyzedMessages: 3, eventSequence: 2 } })
     listener({ kind: 'analysis-deleted', taskId: '1', conversationId: '1' })
@@ -221,7 +221,7 @@ it('运行进度更新保留同一会话的置顶和手动排列顺序', async (
   const api = { ai: { listAnalyses: async () => [pinned, first, running, last],
     onEvent: (callback: typeof listener) => { listener = callback; return () => {} } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
-  await userEvent.click(screen.getByRole('button', { name: '对话洞察' }))
+  await userEvent.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const rows = [
     await screen.findByRole('button', { name: /#23/ }),
     screen.getByRole('button', { name: /#21/ }),
@@ -244,7 +244,7 @@ it('新任务到达及生成完成后仍排在同会话的置顶报告后面', a
   const api = { ai: { getReport: async () => report, listAnalyses: async () => stored,
     onEvent: (callback: typeof listener) => { listener = callback; return () => {} } } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
-  await userEvent.click(screen.getByRole('button', { name: '对话洞察' }))
+  await userEvent.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const pinnedRow = await screen.findByRole('button', { name: /#23/ })
   const firstRow = screen.getByRole('button', { name: /#21/ })
   const lastRow = screen.getByRole('button', { name: /#22/ })
@@ -278,7 +278,7 @@ it('置顶与取消置顶后的新顺序在后续进度更新中保持生效', a
     },
   } } as unknown as DesktopApi
   render(<App conversations={[]} preview importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const reportRow = await screen.findByRole('button', { name: /#23/ })
   const runningRow = screen.getByRole('button', { name: /#24/ })
   expect(screen.getAllByRole('button', { name: /#2[34]/ })).toEqual([runningRow, reportRow])

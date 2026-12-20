@@ -19,7 +19,7 @@
 .hello-cover-veil {
   position: absolute;
   inset: 0;
-  background: var(--canvas);
+  background: #fdfbf8;
   opacity: 1;
   transition: opacity 500ms var(--ease-sidebar);
 }
@@ -35,20 +35,36 @@
   transition: opacity 180ms ease-out;
 }
 .greeting {
-  max-width: 100%;
+  max-width: min(100%, 820px);
   color: var(--text);
   text-align: center;
   text-wrap: balance;
   line-break: strict;
   overflow-wrap: anywhere;
 }
+.greeting::before {
+  content: '“';
+  display: block;
+  height: .7em;
+  margin-bottom: 12px;
+  color: var(--sidebar-icon-selected);
+  font: 700 clamp(52px, 10cqi, 84px)/1 Georgia, serif;
+}
 .greeting h1 {
   margin: 0;
-  font: 500 clamp(21px, 4.35cqi, 32px)/1.55 'Songti SC', SimSun, 'Noto Serif CJK SC', serif;
+  font: 500 clamp(21px, 4.35cqi, 36px)/1.55 'Songti SC', SimSun, 'Noto Serif CJK SC', serif;
 }
 .greeting [lang='en'] {
   margin: var(--space-4) 0 0;
-  font: 400 clamp(15px, 2.45cqi, 18px)/1.5 Georgia, 'Times New Roman', serif;
+  font: italic 400 clamp(15px, 2.45cqi, 20px)/1.5 Georgia, 'Times New Roman', serif;
+}
+.epigraph-source::before {
+  content: '';
+  display: block;
+  width: 32px;
+  height: 1px;
+  margin: 0 auto 16px;
+  background: #cbbcaf;
 }
 .epigraph-source {
   margin: var(--space-8) 0 0;

@@ -76,7 +76,7 @@ test('settings use the provider model drawer and a neutral grouped number focus'
     await page.getByLabel('最大输出长度', { exact: true }).press('Tab')
     await page.getByRole('button', { name: '关闭编辑模型', exact: true }).click()
     await expect.poll(() => page.evaluate(async () => (await window.whomi.settings.get()).models[0])).toMatchObject({ contextWindow: 8192, maxTokens: 1024 })
-    await page.getByRole('button', { name: '消息处理', exact: true }).click()
+    await page.getByRole('tab', { name: '消息处理', exact: true }).click()
     const merge = page.getByRole('switch', { name: '合并连续发言', exact: true })
     await expect(merge).toHaveAttribute('aria-checked', 'true')
     const number = page.getByRole('spinbutton', { name: '合并时间窗口', exact: true })

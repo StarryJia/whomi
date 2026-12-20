@@ -228,7 +228,7 @@ test('风险事实先于人格预测，在宽窗和窄窗均可阅读并打开�
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 30_000 })
       .toMatchObject({ state: 'completed', reportSummary: { format: 'conversation-insights-markdown-v1' } })
     expect(await page.evaluate(id => window.whomi.ai.getReport(id), task.id)).toMatchObject({ riskNotice: '这段聊天中，你提到过自伤想法。' })
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await btn(`${title} · 会话洞察 #${task.id}`).click()
     const risk = page.getByRole('note', { name: '风险提示' })
     const prediction = page.getByRole('region', { name: 'MBTI 人格倾向' })
@@ -279,7 +279,7 @@ async function checkLegacyInsight(info, discoveredOnResume) {
     if (!discoveredOnResume) expect(await h.app.evaluate(() => globalThis.__whomiRuntimeProbe.request('probe.legacyInsight', null))).toBe(true)
     current = await h.restart()
     const { app, page, btn, shot } = current
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     const row = page.locator('.insight-task-row')
     if (discoveredOnResume) {
       await expect(btn('继续洞察')).toBeVisible()
@@ -351,7 +351,7 @@ test('task row opens its progress from mouse and keyboard while actions stay on 
     await expect(progress.getByRole('progressbar', { name: '消息处理进度' })).toBeVisible()
     await expect(progress.getByText('当前会话：' + syntheticInsightConversation)).toBeVisible()
     await btn('关闭会话洞察').click()
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await expect(task).toBeVisible()
   }
   try {
@@ -433,7 +433,7 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
   test.setTimeout(90_000)
   const h = await harness(), { page, app, btn, shot, evidence } = h
   const management = async name => {
-    await btn('关闭会话洞察').click(); await btn('对话洞察').click()
+    await btn('关闭会话洞察').click(); await btn('会话洞察列表').click()
     await expect(page.locator('.insight-task-row')).toBeVisible()
     await shot(name)
     if (name === '20-management-running') { await btn('详情').click(); await shot('21-management-details') }
@@ -481,8 +481,8 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     const usageDetails = page.getByRole('group', { name: '分析用量' })
     await expect(usageDetails).toBeVisible()
     // 前两个模拟回执各报告输入 20、输出 10，第三个请求仍在等待。
-    await expect(usageDetails.locator('div').filter({ has: page.getByText('输入 token', { exact: true }) }).locator('dd')).toHaveText('40')
-    await expect(usageDetails.locator('div').filter({ has: page.getByText('输出 token', { exact: true }) }).locator('dd')).toHaveText('20')
+    await expect(usageDetails.getByRole('cell', { name: '输入 token 40', exact: true })).toBeVisible()
+    await expect(usageDetails.getByRole('cell', { name: '输出 token 20', exact: true })).toBeVisible()
     await shot('06-progress-expanded')
     await management('20-management-running')
     await btn('暂停生成').click()
@@ -631,7 +631,7 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     await expect(citation).toBeFocused()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await btn('返回').click()
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     const row = page.locator('.insight-report-row[data-list-id]')
     await expect(row).toContainText('合成报告 · 建议与倾听')
     await row.click()
@@ -681,7 +681,7 @@ test('real Electron insight UI validates scope, pauses and retries, reads exact 
     await shot('simulated-delete-failed')
     await deletion.getByRole('button', { name: '确认删除', exact: true }).click()
     await expect(page.getByRole('heading', { name: '暂无洞察报告' })).toBeVisible()
-    await expect(page.getByRole('heading', { name: '对话洞察', exact: true })).toBeFocused()
+    await expect(page.getByRole('heading', { name: '会话洞察', exact: true })).toBeFocused()
     await shot('report-delete-final-focus')
     expect(await page.evaluate(async () => (await window.whomi.ai.previewInsightScope({ conversationId: '1', scope: { kind: 'all' } })).totalMessages)).toBe(284)
     expect(h.errors).toEqual([]); expect(h.fixtureErrors).toEqual([])
@@ -742,7 +742,7 @@ test('citation reply navigation returns to the reply and matches conversation ti
       return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'citation-reply-navigation' })
     }, syntheticInsightScope)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 }).toMatchObject({ state: 'completed' })
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await page.locator('.insight-report-row[data-list-id]').click()
     const trigger = btn('你在谈话开始时提出建议')
     const dialog = page.getByRole('dialog', { name: /^原文 · / })
@@ -829,7 +829,7 @@ test('逐条核对同一处引用，跨页失败后重试，窄窗操作区可�
       return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'spaced-citation-navigation' })
     }, syntheticInsightScope)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 }).toMatchObject({ state: 'completed' })
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await page.locator('.insight-report-row[data-list-id]').click()
     await app.evaluate(({ ipcMain }) => {
       const channel = 'whomi:ai-call', original = ipcMain._invokeHandlers.get(channel)
@@ -974,7 +974,7 @@ test('narrow citation dialog ignores late source and context reads after opening
     }, syntheticInsightScope)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 }).toMatchObject({ state: 'completed' })
     const requests = h.requests.length
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await page.locator('.insight-report-row[data-list-id]').click()
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(960, 640))
     const first = btn('你一开始就给了三个办法'), second = btn('ta 也会主动问你有没有主意。')
@@ -1112,7 +1112,7 @@ test('real Electron report list shows loading and retryable first-read failure',
     })
     await expect(page.locator('.hello-cover')).toBeAttached()
     await expect(page.locator('.startup-intro')).toHaveCount(0)
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await expect(page.getByText('正在读取报告列表…')).toBeVisible()
     await shot('simulated-26-management-loading')
     await app.evaluate(() => globalThis.__insightUiReleaseList())
@@ -1137,7 +1137,7 @@ test('real Electron preserves long report reading position and fits an 80-charac
       return window.whomi.ai.confirmAnalysis({ token: prepared.token, requestId: 'synthetic-long-reader' })
     }, syntheticInsightScope)
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 }).toMatchObject({ state: 'completed' })
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     const row = page.locator('.insight-report-row[data-list-id]')
     await row.click()
     await app.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows()[0].setSize(960, 640) })
@@ -1195,7 +1195,7 @@ test('real Electron preserves long report reading position and fits an 80-charac
     try {
       await expect(page.getByRole('region', { name: '引用聊天记录' })).toHaveCount(0)
       await expect(page.getByRole('heading', { name: '暂无洞察报告' })).toBeVisible()
-      await expect(page.getByRole('heading', { name: '对话洞察', exact: true })).toBeFocused()
+      await expect(page.getByRole('heading', { name: '会话洞察', exact: true })).toBeFocused()
       await expect(btn(syntheticInsightConversation)).toHaveCount(0)
     } catch (error) {
       await shot('failure-conversation-deletion-keeps-source-open')
@@ -1228,7 +1228,7 @@ test('real Electron retains elapsed insight time across abrupt exit', async ({},
     await expect.poll(() => h.requests.map(request => request.action), { timeout: 20_000 }).toEqual(['open', 'check-source', 'report'])
     const readTask = target => target.evaluate(id => window.whomi.ai.getAnalysis(id), task.id)
     const beforeWait = await readTask(page)
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await page.locator(`[data-insight-task="${task.id}"] .insight-task-link`).click()
     await expect(btn('暂停生成')).toBeVisible()
     const elapsed = page.locator('.insight-task-runtime dd').first()
@@ -1254,7 +1254,7 @@ test('real Electron retains elapsed insight time across abrupt exit', async ({},
     await info.attach('elapsed-recovery.json', { contentType: 'application/json', body: JSON.stringify({
       taskId: task.id, exit, atRequest: beforeWait.elapsedMs, displayedAtExit, savedAtExit, recovered: recovered.elapsedMs,
     }, null, 2) })
-    await restored.btn('对话洞察').click()
+    await restored.btn('会话洞察列表').click()
     const row = restored.page.locator(`[data-insight-task="${task.id}"]`)
     await expect(row).toContainText('生成失败')
     await restored.shot('interrupted-after-restart')
@@ -1303,7 +1303,7 @@ for (const resizeDuringReading of [false, true]) test(resizeDuringReading
     await expect.poll(() => page.evaluate(id => window.whomi.ai.getAnalysis(id), task.id), { timeout: 20_000 })
       .toMatchObject({ state: 'completed' })
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(resizeDuringReading ? 1280 : 960)
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     const otherGroup = btn('合成折叠分组（1）')
     await otherGroup.click()
     await expect(otherGroup).toHaveAttribute('aria-expanded', 'false')
@@ -1372,7 +1372,7 @@ test('real Electron keeps same-name reports independent and rebuilds overview af
     const keptContribution = () => btn(`${renamed} #${kept}`)
     const removedContribution = () => btn(`${renamed} #${removed}`)
 
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await expect(originalKeptRow).toBeVisible()
     const conversationRow = () => btn(syntheticInsightConversation)
     async function requestDelete() {
@@ -1402,7 +1402,7 @@ test('real Electron keeps same-name reports independent and rebuilds overview af
     await expect(removedRow()).toBeVisible()
     await shot('simulated-management-refresh-failed-with-reports')
     await page.locator('.insights-list').getByRole('button', { name: '重试', exact: true }).click()
-    await expect(page.getByRole('heading', { name: '对话洞察', exact: true })).toBeFocused()
+    await expect(page.getByRole('heading', { name: '会话洞察', exact: true })).toBeFocused()
     await expect(refreshError).toHaveCount(0)
     await expect(originalKeptRow).toBeVisible()
     await expect(removedRow()).toBeVisible()
@@ -1420,7 +1420,7 @@ test('real Electron keeps same-name reports independent and rebuilds overview af
     await removedContribution().scrollIntoViewIfNeeded()
     await shot('overview-two-report-sources')
 
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await removedRow().click({ button: 'right' })
     await page.getByRole('menuitem', { name: '删除', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: '删除报告' })
@@ -1454,7 +1454,7 @@ test('real Electron keeps same-name reports independent and rebuilds overview af
     await expect(observations().getByText('????', { exact: true })).toBeVisible()
     await keptContribution().scrollIntoViewIfNeeded()
     await shot('overview-after-restart')
-    await btn('对话洞察').click()
+    await btn('会话洞察列表').click()
     await expect(removedRow()).toHaveCount(0)
     await keptRow().click()
     await expect(page.getByRole('heading', { name: renamed, exact: true })).toBeVisible()

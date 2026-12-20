@@ -1,3 +1,6 @@
+import Card from 'antd/es/card'
+import Drawer from 'antd/es/drawer'
+import { X } from 'lucide-react'
 import Button from '../ui/button'
 import Input from 'antd/es/input'
 import type { TextAreaRef } from 'antd/es/input/TextArea'
@@ -5,8 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { SettingHelp } from './setting-help'
 import type { SettingsApi } from '../../shared/settings-contract'
 import { defaultPrompts, maxPromptLength, promptCatalog, validatePrompt, type PromptId, type PromptValues } from '../../shared/system-prompts'
-import { errorText, LeaveDialog, Modal, type LeaveGuard } from './common'
-import { ExceptionNotice } from '../ui/exception-notices'
+import { errorText, LeaveDialog, type LeaveGuard } from './common'
+import { ExceptionNotice, useExceptionNoticeLayer } from '../ui/exception-notices'
 import './system-prompts.css'
 
 type Props = { api: Pick<SettingsApi, 'getPrompts' | 'savePrompt'>; registerGuard: (guard: LeaveGuard | null) => void; onBusy: (busy: boolean) => void }
@@ -22,8 +25,8 @@ export function SystemPrompts({ api, registerGuard, onBusy }: Props) {
     return () => { alive = false }
   }, [api, attempt])
   return <div className="prompt-settings">
-    <div className="prompt-content">
-      <h2 tabIndex={-1}>系统提示词</h2>
+    <h2 tabIndex={-1}>系统提示词</h2>
+    <Card className="prompt-content">
       {!values ? <div className="prompt-load">{loadError ? <><ExceptionNotice title="无法读取提示词" detail={loadError} /><Button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取</Button></> : <p role="status">正在读取提示词…</p>}</div> :
         <ul className="prompt-list">{promptCatalog.map(item => <li key={item.id} className={active === item.id ? 'is-editing' : undefined}>
           <div className="prompt-name"><span>{item.name}</span>
@@ -33,7 +36,7 @@ export function SystemPrompts({ api, registerGuard, onBusy }: Props) {
           </div>
           <Button type="link" aria-label={`编辑${item.name}`} onClick={() => setActive(item.id)}>编辑</Button>
         </li>)}</ul>}
-    </div>
+    </Card>
     {active && values && <PromptEditor key={active} id={active} value={values[active]} api={api} registerGuard={registerGuard} onBusy={onBusy}
       onSaved={setValues} onClose={() => setActive(null)} />}
   </div>
@@ -50,6 +53,12 @@ function PromptEditor({ id, value, api, onSaved, onClose, registerGuard, onBusy 
   const pending = useRef<(() => void) | null>(null)
   const saving = useRef(false)
   const field = useRef<TextAreaRef>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  useExceptionNoticeLayer(panel, !!error && !leaving)
+  useEffect(() => {
+    const opener = document.activeElement
+    return () => { if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }) }
+  }, [])
   const dirty = draft !== value
   const name = promptCatalog.find(item => item.id === id)!.name
   const requestLeave = useCallback((action: () => void) => {
@@ -66,20 +75,24 @@ function PromptEditor({ id, value, api, onSaved, onClose, registerGuard, onBusy 
     finally { saving.current = false; setBusy(false); onBusy(false) }
   }
   return <>
-    <Modal title={`编辑提示词 · ${name}`} className="prompt-drawer" busy={busy} onClose={() => requestLeave(onClose)}>
+    <Drawer open title={`编辑提示词 · ${name}`} rootClassName="prompt-drawer" panelRef={panel}
+      size="min(680px, 100vw)" autoFocus={false} focusable={{ trap: !leaving }} mask={{ closable: false }} keyboard={!busy && !leaving}
+      afterOpenChange={open => { if (open) field.current?.focus({ preventScroll: true }) }}
+      onClose={() => requestLeave(onClose)} closable={false}
+      extra={<Button type="text" aria-label={`关闭编辑提示词 · ${name}`} disabled={busy} onClick={() => requestLeave(onClose)}><X size={18} /></Button>}
+      footer={<footer className="prompt-editor-footer">
+        <Button type="text" className="prompt-restore" disabled={busy || draft === defaultPrompts[id]} onClick={() => { setDraft(defaultPrompts[id]); setError(''); field.current?.focus() }}>恢复默认</Button>
+        <Button className="ms-button" disabled={busy} onClick={() => requestLeave(onClose)}>取消</Button>
+        <Button type="primary" className="ms-button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</Button>
+      </footer>}>
       <div className="prompt-editor-body">
         <Input.TextArea ref={field} aria-label="提示词内容" status={error && invalid ? 'error' : undefined} aria-invalid={!!error && invalid} aria-describedby={error && !leaving && invalid ? 'prompt-save-error' : undefined}
-          data-initial-focus value={draft} maxLength={maxPromptLength} disabled={busy} spellCheck={false}
+          value={draft} maxLength={maxPromptLength} disabled={busy} spellCheck={false}
           onChange={event => { setDraft(event.target.value); setError('') }} />
         {error && !leaving && (invalid ? <p id="prompt-save-error" className="ms-error" role="alert">{error}</p>
           : <ExceptionNotice title="无法保存提示词" detail={error} className="ms-error" />)}
       </div>
-      <footer className="ms-modal-footer prompt-editor-footer">
-        <Button type="text" className="prompt-restore" disabled={busy || draft === defaultPrompts[id]} onClick={() => { setDraft(defaultPrompts[id]); setError(''); field.current?.focus() }}>恢复默认</Button>
-        <Button className="ms-button" disabled={busy} onClick={() => requestLeave(onClose)}>取消</Button>
-        <Button type="primary" className="ms-button" disabled={busy || !dirty} onClick={() => void save()}>{busy ? '保存中…' : '保存'}</Button>
-      </footer>
-    </Modal>
+    </Drawer>
     {leaving && <LeaveDialog busy={busy} error={error} onContinue={() => { setLeaving(false); pending.current = null }}
       onDiscard={() => { const action = pending.current; setLeaving(false); pending.current = null; action?.() }}
       onSave={() => void save(() => { const action = pending.current; setLeaving(false); pending.current = null; onClose(); action?.() })} />}

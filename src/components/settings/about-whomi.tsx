@@ -1,3 +1,4 @@
+import Card from 'antd/es/card'
 import Button from '../ui/button'
 import { useEffect, useState } from 'react'
 import { ArrowUpRight, Copy } from 'lucide-react'
@@ -35,12 +36,14 @@ export function AboutWhomi({ api, debug, onDebug, onBusy }: { api: SettingsApi; 
     catch { setError('复制失败，请选中诊断信息后手动复制。') }
   }
   return <div className="aw-page"><header className="aw-page-heading"><h1 tabIndex={-1}>关于 Whomi</h1></header>
+    <Card className="aw-about">
     <section className="aw-identity" aria-label="Whomi 项目信息"><img className="aw-symbol" src={symbol} alt="Whomi 图形标识" /><span className="aw-wordmark"><img src={wordmark} alt="Whomi" /></span><p className="aw-version">版本 {window.whomi ? window.whomi.appVersion : import.meta.env.VITE_WHOMI_PREVIEW_VERSION}</p><p className="aw-introduction">从对话中找出你不曾注意的细节</p></section>
     <section className="aw-information" aria-label="项目信息"><a className="aw-information-row" href="https://github.com/StarryJia/whomi" target="_blank" rel="noopener noreferrer"><span>项目仓库</span><span className="aw-link-value">StarryJia/whomi <ArrowUpRight size={16} /></span></a>
     </section>
-    {debug !== undefined && <section className="aw-debug" aria-labelledby="settings-debug-title"><h2 id="settings-debug-title">调试面板</h2><div className="aw-debug-control"><span>调试模式</span><Switch label="调试模式" checked={debug} disabled={busy} onChange={() => void changeDebug(!debug)} /></div>
+    </Card>
+    {debug !== undefined && <Card role="region" className="aw-debug" aria-labelledby="settings-debug-title"><h2 id="settings-debug-title">调试面板</h2><div className="aw-debug-control"><span>调试模式</span><Switch label="调试模式" checked={debug} disabled={busy} onChange={() => void changeDebug(!debug)} /></div>
       {debugError && <div><ExceptionNotice className="ms-error" title={debugError} noticeKey="debug-setting" />{failedDebug !== null && <Button className="ms-button" disabled={busy} onClick={() => void changeDebug(failedDebug)}>重试保存</Button>}</div>}
       {debug && <div className="aw-debug-content">{loading ? <p role="status">正在读取诊断信息…</p> : diagnostics && <><dl><div><dt>运行环境</dt><dd>{diagnostics.platform}</dd></div><div><dt>版本</dt><dd>{diagnostics.version}</dd></div></dl>{diagnostics.entries.length ? <ul className="settings-diagnostics">{diagnostics.entries.map((entry, index) => <li key={index}><strong>{entry.code}</strong><p>{entry.action}</p></li>)}</ul> : <p>暂无错误记录。</p>}<div className="settings-row"><Button className="ms-button" onClick={() => void copy()}><Copy size={16} />复制诊断信息</Button><span role="status">{copied ? '已复制。' : ''}</span></div></>}{error && <ExceptionNotice className="ms-error" title={error} noticeKey="debug-diagnostics" />}<Button type="link" className="ms-text-button" disabled={loading} onClick={() => { setCopied(false); setAttempt(value => value + 1) }}>重新读取诊断信息</Button></div>}
-    </section>}
+    </Card>}
   </div>
 }

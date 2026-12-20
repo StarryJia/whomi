@@ -1,3 +1,4 @@
+import Empty from 'antd/es/empty'
 import { MessageCircle } from 'lucide-react'
 import { createContext, type ReactNode, type Ref, use, useImperativeHandle, useMemo, useRef, useState } from 'react'
 
@@ -141,10 +142,10 @@ function ThreadMessages({ turns, scopeKey, running, onRetry, renderReferences, l
       role="log" aria-label="AI 对话记录" aria-live="polite">
       {messages.length === 0 ? (
         beforeList ?? (
-          <div className="conversation-chat-empty flex-1">
-            <MessageCircle aria-hidden="true" /><strong>你想从这段聊天里了解什么？</strong>
+          <Empty className="conversation-chat-empty flex-1" image={<MessageCircle aria-hidden="true" />} description={<>
+            <strong>你想从这段聊天里了解什么？</strong>
             <p>直接写下问题，或从原文选择想讨论的消息。</p>
-          </div>
+          </>} />
         )
       ) : (
         <PortalContainerProvider container={portalContainer}>

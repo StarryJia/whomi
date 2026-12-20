@@ -407,12 +407,12 @@ it('工具栏圆环按已保存原文计数，未保存完不能显示百分之�
   await user.click(screen.getByRole('button', { name: '开始洞察' }))
   act(() => update({ analyzedMessages: 8, totalMessages: 24 }))
   expect(trigger).toHaveAccessibleDescription(/8.*24/)
-  expect(Number(trigger.querySelector('circle[pathLength]')?.getAttribute('stroke-dasharray')?.split(' ')[0])).toBeCloseTo(100 / 3)
+  expect(Number(within(trigger).getByRole('progressbar', { hidden: true }).getAttribute('aria-valuenow'))).toBeCloseTo(100 / 3)
   act(() => update({ analyzedMessages: 14638, totalMessages: 14639 }))
   expect(screen.getByText('>99%')).toBeVisible()
 })
 
-it('对话洞察列表只订阅选中的任务，新建洞察独立启动', async () => {
+it('会话洞察列表只订阅选中的任务，新建洞察独立启动', async () => {
   const active: AnalysisTask = { id: '7', conversationId: 'c', modelId: 'm', state: 'running',
     analyzedMessages: 9, totalMessages: 16, skippedMessages: 0, usage: {}, valid: true, eventSequence: 3 }
   const adapter: ConversationAiAdapter = { models: [{ id: 'm', label: '本机模型' }], skills: [], respond: vi.fn(), analyze: vi.fn(),

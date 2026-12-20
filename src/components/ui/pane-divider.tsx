@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react'
 import './pane-divider.css'
 
 const panes = {
@@ -7,7 +7,7 @@ const panes = {
   assistant: { label: '调整原文与对话宽度', edge: 'left', min: 304, max: 1000, otherMin: 268 },
 } as const
 
-export function usePaneDivider(name: keyof typeof panes, active = true) {
+export function usePaneDivider(name: keyof typeof panes, active = true, panel?: RefObject<HTMLElement | null>) {
   const pane = panes[name]
   const key = 'whomi:pane:' + name
   const [width, setWidth] = useState<number | null>(() => {
@@ -29,18 +29,18 @@ export function usePaneDivider(name: keyof typeof panes, active = true) {
     } catch { /* 仍可在当前窗口调整宽度。 */ }
   }
   function clamp(value: number, element: HTMLElement) {
-    const available = element.parentElement!.parentElement!.clientWidth - pane.otherMin
+    const available = (panel?.current ?? element.parentElement!).parentElement!.clientWidth - pane.otherMin
     return Math.max(pane.min, Math.min(Math.round(value), pane.max, available))
   }
   useLayoutEffect(() => {
-    const element = ref.current?.parentElement
+    const element = panel?.current ?? ref.current?.parentElement
     if (!element || !active) return
     function measure() { setMeasured(Math.round(element!.getBoundingClientRect().width)) }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     return () => observer.disconnect()
-  }, [active])
+  }, [active, panel])
 
   const divider = <div ref={ref} role="separator" aria-orientation="vertical" aria-label={pane.label}
     aria-valuemin={pane.min} aria-valuemax={pane.max} aria-valuenow={measured} tabIndex={0}
@@ -48,7 +48,7 @@ export function usePaneDivider(name: keyof typeof panes, active = true) {
     onDoubleClick={() => save(null)}
     onPointerDown={event => {
       if (!event.isPrimary || event.button !== 0) return
-      const start = event.currentTarget.parentElement!.getBoundingClientRect().width
+      const start = (panel?.current ?? event.currentTarget.parentElement!).getBoundingClientRect().width
       drag.current = { x: event.clientX, start, latest: start }
       setDragging(true)
       event.currentTarget.setPointerCapture(event.pointerId)
@@ -67,7 +67,7 @@ export function usePaneDivider(name: keyof typeof panes, active = true) {
       if (event.key === 'Home') { event.preventDefault(); save(null); return }
       if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
       event.preventDefault()
-      const current = event.currentTarget.parentElement!.getBoundingClientRect().width
+      const current = (panel?.current ?? event.currentTarget.parentElement!).getBoundingClientRect().width
       save(clamp(current + (event.key === 'ArrowRight' ? 16 : -16) * direction, event.currentTarget))
     }} />
   return { divider, dragging, style: (width === null ? {} : { ['--pane-' + name]: width + 'px' }) as CSSProperties }

@@ -1,3 +1,4 @@
+import Alert from 'antd/es/alert'
 import Button from './button'
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
@@ -71,15 +72,18 @@ function ExceptionNoticeCard({ notice, dismiss }: { notice: Notice; dismiss: () 
   const detailId = useId()
   const [expanded, setExpanded] = useState(false)
   return <li className="exception-notice">
-    <div className="exception-notice-header">
-      <CircleAlert className="exception-notice-symbol" aria-hidden="true" size={18} />
-      <span className="exception-notice-title" role="alert">{notice.title}</span>
-      <Button type="text" className="exception-notice-control" aria-label="关闭提醒" onClick={dismiss}><X aria-hidden="true" size={16} /></Button>
-    </div>
-    {notice.body}
-    {notice.detail && <p id={detailId} className="exception-notice-detail" hidden={!expanded}>{notice.detail}</p>}
-    {notice.detail && <Button type="text" className="exception-notice-control exception-notice-disclosure" aria-label={expanded ? '收起详情' : '展开详情'}
-      aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}><ChevronDown aria-hidden="true" size={14} /></Button>}
+    <Alert role="presentation" type="error"
+      title={<div className="exception-notice-header">
+        <CircleAlert className="exception-notice-symbol" aria-hidden="true" size={18} />
+        <span className="exception-notice-title" role="alert">{notice.title}</span>
+        <Button type="text" className="exception-notice-control" aria-label="关闭提醒" onClick={dismiss}><X aria-hidden="true" size={16} /></Button>
+      </div>}
+      description={notice.body || notice.detail ? <>
+        {notice.body}
+        {notice.detail && <p id={detailId} className="exception-notice-detail" hidden={!expanded}>{notice.detail}</p>}
+        {notice.detail && <Button type="text" className="exception-notice-control exception-notice-disclosure" aria-label={expanded ? '收起详情' : '展开详情'}
+          aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}><ChevronDown aria-hidden="true" size={14} /></Button>}
+      </> : undefined} />
   </li>
 }
 

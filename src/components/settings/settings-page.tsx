@@ -1,6 +1,7 @@
+import Tabs from 'antd/es/tabs'
 import Button from '../ui/button'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
-import { ArrowLeft, ChevronDown } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Database, Info, MessageSquareText, Server, TextQuote } from 'lucide-react'
 import { ExceptionNotice } from '../ui/exception-notices'
 import type { SettingsApi, SettingsSnapshot } from '../../shared/settings-contract'
 import { ModelServices } from './model-services'
@@ -15,7 +16,13 @@ import './message-processing.css'
 import './about-whomi.css'
 import './cherry-settings.css'
 
-const categories = [{ id: 'models', label: '模型服务' }, { id: 'messages', label: '消息处理' }, { id: 'prompts', label: '系统提示词' }, { id: 'storage', label: '数据存储' }, { id: 'about', label: '关于 Whomi' }] as const
+const categories = [
+  { id: 'models', label: '模型服务', icon: Server },
+  { id: 'messages', label: '消息处理', icon: MessageSquareText },
+  { id: 'prompts', label: '系统提示词', icon: TextQuote },
+  { id: 'storage', label: '数据存储', icon: Database },
+  { id: 'about', label: '关于 Whomi', icon: Info },
+] as const
 type Category = typeof categories[number]['id']
 
 export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }: {
@@ -55,16 +62,7 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
   }
   const changed = () => onChanged?.()
   const categoryLabel = categories.find(item => item.id === category)!.label
-  return <div className="settings-page">
-    <header className="sp-header sp-sidebar">
-      <div className="sp-heading-row">
-        <h1 ref={heading} tabIndex={-1}>设置</h1>
-        <Button className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</Button>
-        <Button className="sp-category-toggle" aria-description={categoryLabel} aria-expanded={menuOpen} aria-controls="settings-navigation" onClick={() => setMenuOpen(value => !value)}>分类<ChevronDown size={16} aria-hidden="true" /></Button>
-      </div>
-      <nav id="settings-navigation" aria-label="设置分类" className={`sp-navigation ${menuOpen ? 'is-open' : ''}`}>{categories.map(({ id, label }) => <Button type="text" key={id} aria-current={category === id ? 'page' : undefined} disabled={locked} onClick={() => changeCategory(id)}>{label}</Button>)}</nav>
-    </header>
-    <div ref={main} role="region" aria-label={categoryLabel} tabIndex={-1} className="sp-main">
+  const panel = <div ref={main} role="region" aria-label={categoryLabel} tabIndex={-1} className="sp-main">
       {category === 'about' && <AboutWhomi api={api} debug={snapshot?.debug} onDebug={debug => setSnapshot(current => current && { ...current, debug })} onBusy={setBusy} />}
       {category === 'storage' && <StorageSettings api={api} canManageData={!!snapshot} onBusy={setBusy} onRestartRequired={setRestartRequired} />}
       {!snapshot ? <div className="settings-load">{error ? <><ExceptionNotice title="无法读取设置" detail={error} /><Button className="ms-button" onClick={() => void load()}>重新读取设置</Button></> : <p role="status">正在读取设置…</p>}</div> : <>
@@ -72,5 +70,18 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
       {category === 'messages' && <MessageProcessing api={api} value={snapshot.processing} onSaved={processing => { setSnapshot(current => current && { ...current, processing }); changed() }} onBusy={setBusy} />}
       {category === 'prompts' && <SystemPrompts api={api} registerGuard={registerGuard} onBusy={setBusy} />}
     </>}</div>
+  return <div className="settings-page">
+    <header className="sp-header sp-sidebar">
+      <div className="sp-heading-row">
+        <h1 ref={heading} tabIndex={-1}>设置</h1>
+        <Button className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</Button>
+        <Button className="sp-category-toggle" aria-description={categoryLabel} aria-expanded={menuOpen} aria-controls="settings-navigation" onClick={() => setMenuOpen(value => !value)}>分类<ChevronDown size={16} aria-hidden="true" /></Button>
+      </div>
+    </header>
+    <Tabs id="settings-navigation" className={menuOpen ? 'sp-navigation is-open' : 'sp-navigation'}
+      activeKey={category} onTabClick={key => changeCategory(key as Category)} animated={false} destroyOnHidden
+      tabBarGutter={24} items={categories.map(({ id, label, icon: Icon }) => ({
+        key: id, label, icon: <Icon aria-hidden="true" size={16} />, disabled: locked, children: category === id ? panel : null,
+      }))} />
   </div>
 }

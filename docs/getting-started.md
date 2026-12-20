@@ -14,7 +14,7 @@
 
 再次导入同一份文件时，已有的消息会被识别为重复，不会重复保存。
 
-要看贾宝玉在不同关系里的表现，再导入[薛宝钗](fixtures/hongloumeng/conversations/xuebaochai.json)（155 条）和[袭人](fixtures/hongloumeng/conversations/xiren.json)（210 条）的会话（三段合计 560 条），同样选「贾宝玉」为本人。在每段聊天的工具栏点「会话洞察」，选定范围和模型后点「开始洞察」。完成后到侧栏「对话洞察」打开报告，点击带引用的文字回看原文，最后在「个人总览」查看跨关系汇总。
+要看贾宝玉在不同关系里的表现，再导入[薛宝钗](fixtures/hongloumeng/conversations/xuebaochai.json)（155 条）和[袭人](fixtures/hongloumeng/conversations/xiren.json)（210 条）的会话（三段合计 560 条），同样选「贾宝玉」为本人。在每段聊天的工具栏点「会话洞察」，选定范围和模型后点「开始洞察」。完成后到侧栏「会话洞察」打开报告，点击带引用的文字回看原文，最后在「个人总览」查看跨关系汇总。
 
 ## 试一次引用提问
 

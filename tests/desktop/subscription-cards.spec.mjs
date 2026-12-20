@@ -184,7 +184,7 @@ for (const width of [1920, 360]) test(`订阅服务商在 ${width} 像素下可�
     await notices.getByRole('button', { name: '关闭提醒' }).click()
     await expect(notices.getByRole('alert')).toHaveCount(0)
     if (await button('分类').isVisible()) await button('分类').click()
-    await button('关于 Whomi').click()
+    await page.getByRole('tab', { name: '关于 Whomi', exact: true }).click()
     await expect(page.getByText('从对话中找出你不曾注意的细节')).toBeVisible()
     await shot('07-about')
   } catch (error) {

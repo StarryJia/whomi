@@ -1,3 +1,5 @@
+import Alert from 'antd/es/alert'
+import Card from 'antd/es/card'
 import Button from '../ui/button'
 import Input from 'antd/es/input'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
@@ -51,10 +53,8 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
   }
   function feedback(target: string) {
     if (failed?.target !== target) return null
-    return <div className="settings-save-error">
-      <span className="ms-error" role="alert">{failed.message}</span>
-      <Button className="ms-button" disabled={busy} onClick={() => void save(failed.value, target)}>重试保存</Button>
-    </div>
+    return <Alert className="settings-save-error" type="error" showIcon title={failed.message}
+      action={<Button className="ms-button" disabled={busy} onClick={() => void save(failed.value, target)}>重试保存</Button>} />
   }
   function switchProps(key: SwitchKey) {
     return { checked: current[key], busy, feedback: feedback(key), onChange: () => void save({ ...current, [key]: !current[key] }, key) }
@@ -63,7 +63,7 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
   function saveSeconds() { if (validSeconds && numericSeconds !== current.mergeSeconds) void save({ ...current, mergeSeconds: numericSeconds }, 'seconds') }
   return <div className="mp-page"><header className="mp-page-heading"><div className="setting-name"><h2 tabIndex={-1}>消息处理</h2><SettingHelp name="消息处理">在发送给模型前整理聊天内容、处理隐私信息，聊天原文不变。</SettingHelp></div></header>
     <span className="mp-visually-hidden" role="status">{busy ? '正在保存…' : ''}</span>
-    <section className="mp-group" aria-labelledby="processing-material"><h3 id="processing-material">整理材料</h3>
+    <Card className="mp-group" role="region" aria-labelledby="processing-material" title={<h3 id="processing-material">整理材料</h3>}>
       <Setting title="数据清洗" description="整理分享卡片中的链接、小程序等内容。" {...switchProps('clean')} />
       <Setting title="合并连续发言" description="将同一人连续发送的文字合并后交给模型，减少重复的昵称和时间。查看原始聊天时，每条消息仍单独显示。" {...switchProps('merge')}>
         <div className="setting-name mp-field-label"><label htmlFor="settings-merge-seconds">合并时间窗口</label><SettingHelp name="合并时间窗口">从每段第一条消息开始计时，可设为 1～600 秒。</SettingHelp></div>
@@ -78,7 +78,8 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
         {feedback('seconds')}
       </Setting>
       <Setting title="智能去噪" description="过滤空内容和没有正文的系统占位消息，保留语气、否定和表情。" {...switchProps('denoise')} />
-    </section><section className="mp-group" aria-labelledby="processing-privacy"><h3 id="processing-privacy">隐私处理</h3>
+    </Card>
+    <Card className="mp-group" role="region" aria-labelledby="processing-privacy" title={<h3 id="processing-privacy">隐私处理</h3>}>
       <Setting title="昵称匿名化" description="仅将发送者昵称替换为人物编号。正文中的姓名会原样发给模型。" {...switchProps('anonymize')} />
       <Setting title="数据脱敏" description="按所选规则遮盖敏感信息。规则可能漏掉部分内容，使用云模型前请确认发送范围。" {...switchProps('redact')}>
         <div className="mp-rules-toolbar"><span className="mp-selected-count" aria-live="polite">已选 {current.rules.length}/{redactionRules.length} 项</span><Button type="link" disabled={busy} onClick={() => setRestore(true)}>恢复默认规则</Button></div>
@@ -88,7 +89,7 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
           return <fieldset className="mp-rule-group" key={group.id} disabled={busy}><legend className="mp-visually-hidden">{group.label}</legend><div className="mp-rule-group-heading"><CheckBox checked={count === group.rules.length} mixed={count > 0 && count < group.rules.length} disabled={busy} onChange={() => { const ids = new Set<RedactionRule>(group.rules.map(rule => rule.id)); void save({ ...current, rules: count === group.rules.length ? current.rules.filter(rule => !ids.has(rule)) : [...new Set([...current.rules, ...ids])] }, group.id) }}>{group.label}</CheckBox><span className="mp-group-count">已选 {count}/{group.rules.length}</span><Button type="text" className="mp-icon-button" aria-label={`${expanded.has(group.id) ? '收起' : '展开'}${group.label}`} aria-expanded={expanded.has(group.id)} aria-controls={`settings-rules-${group.id}`} onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(group.id)) next.delete(group.id); else next.add(group.id); return next })}><ChevronDown size={18} className={expanded.has(group.id) ? 'mp-chevron-open' : undefined} /></Button></div>{feedback(group.id)}{expanded.has(group.id) && <div className="mp-rule-items" id={`settings-rules-${group.id}`}>{group.rules.map(rule => <div className="mp-rule-item" key={rule.id}><CheckBox checked={current.rules.includes(rule.id)} disabled={busy} onChange={() => toggleRule(rule.id)}>{rule.label}</CheckBox>{rule.id === 'password' && <SettingHelp name={rule.label}>可遮盖同一条消息里明确标出的密码。单独发送的密码可能原样发给模型。</SettingHelp>}{feedback(rule.id)}</div>)}</div>}</fieldset>
         })}</div>
       </Setting>
-    </section>
+    </Card>
     {restore && <Modal title="恢复默认规则" help="默认选中除网络地址和网址以外的规则。其他设置会保留。" onClose={() => setRestore(false)} busy={busy}><div className="ms-modal-body"><p>恢复默认的 {defaultProcessing.rules.length} 项规则？</p></div><footer className="ms-modal-footer"><Button className="ms-button" onClick={() => setRestore(false)}>取消</Button><Button type="primary" className="ms-button" onClick={() => { setRestore(false); void save({ ...current, rules: [...defaultProcessing.rules] }, 'restore') }}>确认恢复</Button></footer></Modal>}
   </div>
 }

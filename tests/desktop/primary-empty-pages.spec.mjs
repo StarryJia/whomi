@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口浏览个人总览、问一问和对话洞察`, async () => {
+for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口浏览个人总览、问一问和会话洞察`, async () => {
   test.setTimeout(90000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-primary-'))
   const evidence = test.info().outputPath('screenshots')
@@ -44,7 +44,7 @@ for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口�
     await expect(page.getByText('尚待了解',{exact:true})).toHaveCount(4)
     await expect(page.getByRole('heading',{name:/Spark/})).toBeVisible()
     await snap('overview-empty')
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await expect(page.getByText('暂无洞察报告',{exact:true})).toBeVisible()
     await snap('library-empty')
     await button('问一问').click()
@@ -53,7 +53,7 @@ for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口�
     await expect(page.locator('.clarification-card.blank-card')).toHaveCount(3)
     await expect(page.getByRole('textbox',{name:'我有自己的想法…'})).toBeDisabled()
     await snap('clarification')
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await expect(button('前往会话')).toBeVisible()
     await snapCaption('insights')
     await button('前往会话').click()

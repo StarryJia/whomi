@@ -1,3 +1,6 @@
+import Card from 'antd/es/card'
+import Empty from 'antd/es/empty'
+import TextArea, { type TextAreaRef } from 'antd/es/input/TextArea'
 import Button from '../ui/button'
 import { useLayoutEffect, useRef, type KeyboardEvent, type Ref } from 'react'
 import { ArrowUp, Check, ChevronRight, History, Undo2 } from 'lucide-react'
@@ -33,7 +36,7 @@ export function ClarificationPage({ question, models, controller, headingRef,
 function ClarificationQuestionView({ question, models, controller, onOpenSource, isSourceAvailable, preview }: Omit<ClarificationPageProps, 'headingRef'>) {
   const id = question?.id ?? ''
   const entry = controller.get(id)
-  const fieldRef = useRef<HTMLTextAreaElement>(null)
+  const fieldRef = useRef<TextAreaRef>(null)
   const firstCardRef = useRef<HTMLButtonElement>(null)
   const withdrawRef = useRef<HTMLButtonElement>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
@@ -52,13 +55,6 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
   useLayoutEffect(() => {
     if (!locked && entry.thinkingLevel && !selectedModel?.thinkingLevels?.includes(entry.thinkingLevel)) controller.setThinkingLevel(id, undefined)
   }, [controller.setThinkingLevel, id, locked, selectedModel, entry.thinkingLevel])
-
-  useLayoutEffect(() => {
-    const field = fieldRef.current
-    if (!field) return
-    field.style.height = '0px'
-    field.style.height = `${Math.min(180, Math.max(56, field.scrollHeight))}px`
-  }, [entry.draft])
 
   useLayoutEffect(() => {
     const was = previous.current
@@ -81,16 +77,19 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
 
   return <div className="clarification-content">
     {preview && <p className="clarification-preview-label">开发预览 · 全部内容为虚构示例 · 未写入真实存储</p>}
-    <div className="clarification-question">
-      <h2>{question?.title ?? '目前还没有问题哦'}</h2>
-      {question && <>
+    {question ? <Card classNames={{ body: 'clarification-question' }}>
+      <h2>{question.title}</h2>
       <p>{question.context}</p>
       <Button className="clarification-source" disabled={!sourceAvailable}
         onClick={() => { if (sourceAvailable && question.source) onOpenSource(question.source) }}>
         <History aria-hidden="true" />回顾那段情景<ChevronRight aria-hidden="true" />
       </Button>
-      {!sourceAvailable && <span className="clarification-source-unavailable">原文暂不可用。</span>}</>}
-    </div>
+      {!sourceAvailable && <span className="clarification-source-unavailable">原文暂不可用。</span>}
+    </Card> : <Empty className="clarification-empty"
+      image={<div className="blank-cards" aria-hidden="true">
+        {[0, 1, 2].map(i => <span key={i} className="clarification-card blank-card" />)}
+      </div>}
+      description={<h2>目前还没有问题哦</h2>} />}
 
     <div className="clarification-answer-area" aria-busy={Boolean(entry.pending)}>
       {entry.receipt ? <div className="clarification-receipt">
@@ -102,21 +101,19 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
           disabled={Boolean(entry.pending) || !controller.canSubmit} onClick={() => void controller.withdraw(id)}>
           <Undo2 aria-hidden="true" />{entry.pending === 'withdraw' ? '正在撤回…' : entry.error === 'withdraw' ? '重试撤回' : '撤回回答'}
         </Button>
-      </div> : <>
-        {question && <p className="clarification-choice-hint" id="clarification-choice-hint">
+      </div> : question && <>
+        <p className="clarification-choice-hint" id="clarification-choice-hint">
           {entry.mode === 'own' ? '自己回答' : !controller.canSubmit ? '暂时无法提交回答。' : '点击卡牌即提交，可撤回。'}
-        </p>}
-        <div data-count={Math.min(question?.options.length ?? 3, 5)} className={clsx('clarification-cards', entry.mode === 'own' && 'is-inactive')}
-          role="group" aria-label="预置回答" aria-describedby={question ? "clarification-choice-hint" : undefined}>
-          {!question && [0, 1, 2].map(i => <div key={i} className="clarification-card blank-card" aria-hidden="true" />)}
-          {question?.options.slice(0, 5).map((option, index) => <button key={option.id} ref={index === 0 ? firstCardRef : undefined}
+        </p>
+        <div className="clarification-cards" role="group" aria-label="预置回答" aria-describedby="clarification-choice-hint">
+          {question.options.slice(0, 5).map((option, index) => <Button key={option.id} ref={index === 0 ? firstCardRef : undefined}
             className={clsx('clarification-card', entry.pending === 'submit' && entry.answer?.kind === 'option' && entry.answer.optionId === option.id && 'is-submitting')}
-            type="button" aria-label={option.title} aria-describedby={option.description ? `clarification-option-${index}` : undefined}
+            block aria-label={option.title} aria-describedby={option.description ? `clarification-option-${index}` : undefined}
             disabled={entry.mode === 'own' || locked || !controller.canSubmit}
             onClick={() => void controller.choose(question, option.id)}>
             <strong>{option.title}</strong>
             {option.description && <span id={`clarification-option-${index}`}>{option.description}</span>}
-          </button>)}
+          </Button>)}
         </div>
       </>}
       <div className="clarification-status">
@@ -139,8 +136,8 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
             <Undo2 aria-hidden="true" />改用卡牌回答
           </Button>
         </div>}
-        <textarea ref={fieldRef} aria-label={ownPrompt} placeholder={ownPrompt} value={entry.draft} readOnly={locked} disabled={!question}
-          rows={2} onFocus={() => controller.startOwn(id)}
+        <TextArea ref={fieldRef} variant="borderless" autoSize={{ minRows: 2, maxRows: 7 }} aria-label={ownPrompt} placeholder={ownPrompt} value={entry.draft} readOnly={locked} disabled={!question}
+          onFocus={() => controller.startOwn(id)}
           onChange={event => controller.setDraft(id, event.target.value)}
           onCompositionStart={() => { composing.current = true }} onCompositionEnd={() => { composing.current = false }}
           onKeyDown={handleKeyDown} />

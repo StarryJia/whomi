@@ -21,7 +21,7 @@ function Prediction({ dimensions }: Pick<InsightDocumentOptions, 'dimensions'>) 
   })
   const known = rows.filter(row => row.direction !== null)
   return <section className="insight-prediction" aria-label="MBTI 人格倾向">
-    <p className="insight-prediction-label">在这段关系里的 <abbr title="迈尔斯–布里格斯性格类型指标">MBTI</abbr> 倾向</p>
+    <p className="insight-prediction-label">在这段关系里的 <abbr title="迈尔斯–布里格斯性格类型指标">MBTI</abbr> 倾向{known.length === 0 && ' · 线索不足'}</p>
     <div className="insight-prediction-letters" role="group"
       aria-label={'在这段关系里的 MBTI 倾向，' + rows.map(row => row.label).join('，')}>
       {rows.map(({ axis, direction, confidence }) => <span key={axis} aria-hidden="true"

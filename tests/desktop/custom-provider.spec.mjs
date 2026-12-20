@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 test('自定义服务商在宽窄窗口配置头像和两个端点，重启后按默认协议读取模型', async () => {
   test.setTimeout(120000)
   const data = await mkdtemp(join(tmpdir(), 'whomi-runtime-custom-provider-'))
-  const evidence = resolve('release/provider-account-validation/custom-provider')
+  const evidence = process.env.UX_RESULTS ? test.info().outputPath('screenshots') : resolve('release/provider-account-validation/custom-provider')
   const paths = []
   const server = createServer((request, response) => {
     const path = new URL(request.url, 'http://127.0.0.1').pathname

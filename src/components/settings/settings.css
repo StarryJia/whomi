@@ -17,29 +17,25 @@
 }
 .sp-header {
   padding: var(--space-4) var(--settings-edge) 0;
-  border-bottom: 1px solid var(--line);
+  background: var(--surface);
 }
 .sp-heading-row { display: flex; align-items: center; gap: var(--space-3); }
-.sp-heading-row h1 { margin: 0; font-size: 26px; line-height: 1.4; font-weight: 650; }
+.sp-heading-row h1 { margin: 0; font-size: 24px; line-height: 1.4; font-weight: 650; }
 .sp-heading-row h1:focus, .sp-main:focus { outline: none; }
 .sp-return { margin-inline-start: auto; }
 .sp-header .sp-category-toggle { display: none; }
-.sp-navigation { --tab-inset: var(--space-4); display: flex; gap: var(--space-2); margin-top: var(--space-2); }
-.sp-navigation button {
-  height: 44px;
-  padding-inline: var(--tab-inset);
-  border-radius: var(--radius-control) var(--radius-control) 0 0;
+.sp-navigation.ant-tabs { flex: 1; min-height: 0; }
+.sp-navigation.ant-tabs > .ant-tabs-nav {
+  margin: 0;
+  padding: var(--space-2) var(--settings-edge) 0;
+  background: var(--surface);
 }
-.sp-navigation button:first-child { margin-inline-start: calc(-1 * var(--tab-inset)); }
-.sp-navigation button[aria-current] { font-weight: 600; color: var(--focus); }
-.sp-navigation button[aria-current]::after {
-  content: '';
-  position: absolute;
-  inset: auto var(--tab-inset) 0;
-  height: 2px;
-  background: currentColor;
-}
-.sp-main { flex: 1; min-height: 0; background: var(--surface); }
+.sp-navigation .ant-tabs-tab-btn { display: inline-flex; align-items: center; }
+.sp-navigation .ant-tabs-tab-icon { display: flex; }
+.sp-navigation > .ant-tabs-body-holder { overflow: hidden; }
+.sp-navigation > .ant-tabs-body-holder > .ant-tabs-body,
+.sp-navigation > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content,
+.sp-main { height: 100%; min-height: 0; }
 .sp-main > div:not([hidden]) { height: 100%; min-height: 0; overflow-y: auto; }
 .sp-main :is(.mp-page, .aw-page, .prompt-settings) {
   width: 100%;
@@ -53,12 +49,17 @@
   .sp-heading-row { flex-wrap: wrap; gap: var(--space-1); }
   .sp-heading-row h1 { font-size: 22px; }
   .sp-header .sp-category-toggle { display: inline-flex; }
-  .sp-navigation { display: none; }
-  .sp-navigation.is-open { display: flex; flex-wrap: wrap; gap: var(--space-1); }
-  .sp-navigation button:first-child { margin-inline-start: 0; }
+  .sp-navigation.ant-tabs:not(.is-open) > .ant-tabs-nav { display: none; }
+  .sp-navigation.ant-tabs > .ant-tabs-nav { padding-top: 0; }
+  .sp-navigation .ant-tabs-nav-list { transform: none !important; flex-wrap: wrap; gap: 0 20px; }
+  .sp-navigation.ant-tabs .ant-tabs-tab { padding-block: 10px; margin: 0 !important; }
+  .sp-navigation .ant-tabs-nav-operations, .sp-navigation .ant-tabs-ink-bar { display: none; }
+  .sp-navigation .ant-tabs-nav-wrap::before, .sp-navigation .ant-tabs-nav-wrap::after { content: none; }
+}
+@container settings (max-width: 680px) {
+  .sp-navigation .ant-tabs-tab-icon { display: none; }
 }
 @container settings (max-width: 600px) {
-  .sp-navigation { --tab-inset: var(--space-2); }
   .pane-divider-providers { display: none; }
 }
 .setting-name { display:inline-flex; align-items:center; gap:4px; min-width:0; }
@@ -91,14 +92,14 @@
 .settings-save-error { margin:20px 0; display:flex; flex-wrap:wrap; align-items:center; gap:12px; }
 .settings-save-state { margin:12px 0 0; color:var(--text-muted); font-size:12px; }
 .settings-page .mp-rule-group-heading>.ms-check { flex:1; }
-.settings-page .mp-content-section { margin-top:28px; }
+.settings-page .mp-content-section { margin-top:20px; }
 .settings-path { overflow-wrap:anywhere; line-height:1.75; }
 .settings-directory-link {
   max-width: 100%; padding: 0; border: 0; background: transparent; color: var(--focus);
   text-align: left; overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 3px; cursor: pointer;
 }
 .settings-directory-link:hover { text-decoration-thickness: 2px; }
-.settings-storage .mp-content-section>.ms-button { margin-top:20px; }
+.settings-storage .mp-content-section .ms-button { margin-top:12px; }
 .settings-log-action { margin-top:16px; }
 .settings-log-links { display:flex; flex-wrap:wrap; align-items:center; gap:8px 20px; }
 .settings-log-links a { text-decoration:none; }

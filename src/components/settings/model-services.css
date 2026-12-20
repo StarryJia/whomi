@@ -9,7 +9,7 @@
 .ms-search .ms-icon.ant-btn { width: 22px; height: 22px; margin-right: -6px; }
 .ms-provider-list { display: flex; flex-direction: column; min-height: 0; padding: 22px 14px 18px; border-right: 1px solid var(--line,#e0e5eb); background: #fbfcfd; }
 .ms-list-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; padding-left: 8px; }
-.ms-list-heading h2 { margin: 0; font-size: 14px; font-weight: 650; }
+.ms-list-heading h2 { margin: 0; font-size: 16px; font-weight: 650; }
 .ms-provider-results { min-height: 0; flex: 1; overflow-y: auto; margin-top: 14px; }
 .ms-provider { cursor: pointer; display: flex; align-items: center; gap: 9px; width: 100%; min-height: 68px; padding: 11px 10px; margin: 0 0 5px; border: 0; border-radius: 9px; text-align: left; background: transparent; }
 .ms-provider:hover { background: var(--hover,#f0f3f6); }
@@ -50,7 +50,7 @@
 .ms-detection-status { font-size: 12px; color: var(--text-muted,#5c6674); }
 .ms-detection-status.ms-success { color: #236442; }
 .ms-detection-status.ms-failure { color: #a12b18; }
-.ms-models { max-width: 740px; margin-top: 29px; padding-top: 24px; border-top: 1px solid var(--line,#e0e5eb); }
+.ms-models { max-width: 740px; }
 .ms-models>header { display: flex; justify-content: space-between; align-items: center; gap: 14px; margin-bottom: 13px; }
 .ms-models h3 span { display: inline-block; margin-left: 9px; font-size: 12px; color: var(--text-muted,#5c6674); font-weight: 400; }
 .ms-models header p { margin: 7px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-muted,#5c6674); }

@@ -1,4 +1,7 @@
 import Button from '../ui/button'
+import Alert from 'antd/es/alert'
+import Card from 'antd/es/card'
+import Flex from 'antd/es/flex'
 import Progress from 'antd/es/progress'
 import { BoundaryError } from '../../shared/boundary-error'
 import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
@@ -847,12 +850,11 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
   const analysisControl = <>
     <Button ref={analysisAnchor} className="conversation-analysis-trigger" aria-expanded={analysisOpen} aria-description={coverageDescription} title={coverageDescription}
       onClick={() => analysisOpen ? closeAnalysis() : openAnalysis()}>
-      {analysisState === 'done' ? <Check aria-hidden="true" className="insight-complete-icon" /> : <InsightRing percentage={percentage} />}会话洞察
+      {analysisState === 'done' ? <Check aria-hidden="true" className="insight-complete-icon" /> : <InsightRing size={18} percentage={percentage} />}会话洞察
     </Button>
     {analysisOpen && <Popover anchor={analysisAnchor} focusOnOpen label="会话洞察状态" onClose={closeAnalysis}>
-      <section className="analysis-sheet">
-        <header className="analysis-sheet-title"><h3>会话洞察</h3><Button type="text" className="insight-close"
-          aria-label="关闭会话洞察" onClick={closeAnalysis}><X aria-hidden="true" /></Button></header>
+      <Card className="analysis-sheet" title={<h3>会话洞察</h3>} size="small"
+        extra={<Button type="text" className="insight-close" aria-label="关闭会话洞察" onClick={closeAnalysis}><X aria-hidden="true" /></Button>}>
         {analysisConfirming ? <>
           <p className="analysis-conversation">当前会话：{preparation?.title ?? title}</p>
           <InsightScopeFields value={analysisScope} onChange={scope => {
@@ -865,15 +867,15 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
           </p>}
           <div className="analysis-model-row">
             <span>分析模型</span>
-            {adapter?.models.length ? <div className="analysis-model-options"><ModelSelector label="分析模型" models={adapter.models} value={selectedAnalysisModel?.id ?? ''}
+            {adapter?.models.length ? <Flex wrap align="center" gap={6} className="analysis-model-options"><ModelSelector label="分析模型" models={adapter.models} value={selectedAnalysisModel?.id ?? ''}
               disabled={modelSaving.analysis}
               onSelect={id => { void chooseModel('analysis', id) }} />
-            {insightLevels?.length ? <ThinkingSelector levels={insightLevels} value={analysisThinkingLevel} onSelect={setAnalysisThinkingLevel} disabled={modelSaving.analysis} /> : null}</div>
+            {insightLevels?.length ? <ThinkingSelector levels={insightLevels} value={analysisThinkingLevel} onSelect={setAnalysisThinkingLevel} disabled={modelSaving.analysis} /> : null}</Flex>
               : <div className="analysis-model-unavailable"><span>暂无可用模型</span>
                 {onConfigureModels && <Button type="link" size="small" onClick={() => configureModels(true)}>去配置</Button>}
               </div>}
           </div>
-          <p className="analysis-notice">所选内容将发送至所选模型服务。</p>
+          <Alert className="analysis-notice" role="note" showIcon type="info" title="所选内容将发送至所选模型服务。" />
           {modelErrors.analysis && <ExceptionNotice title="无法切换分析模型" detail={modelErrors.analysis} className="conversation-error" />}
           {analysisError && <ExceptionNotice title="无法开始会话洞察" detail={analysisError} className="conversation-error" />}
           <footer>
@@ -927,7 +929,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
               <Button type="primary" onClick={openReport}>查看报告<ArrowRight aria-hidden="true" /></Button>}
           </footer>}
         </>}
-      </section>
+      </Card>
     </Popover>}
   </>
   function clearDraftReferences() {
@@ -974,9 +976,18 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
       }}>
       {panelOpen && !narrow && chatPane.divider}
       {panelOpen && <div className="conversation-ai-drag-strip" aria-hidden="true" />}
-      <header className="conversation-ai-header"><Button ref={historyAnchor} type="text" className="conversation-icon-button" aria-label={threadListOpen ? '收起对话列表' : '显示对话列表'} aria-expanded={threadListOpen} onClick={() => setThreadListOpen(value => !value)}><PanelLeft aria-hidden="true" /></Button>
-        <h2>AI 对话</h2><Button type="text" className="conversation-icon-button" aria-label="新建 AI 对话" title="新建 AI 对话" disabled={!adapter?.createThread || threadCreating || threadListLoading || restoring || submissionLocked} onClick={() => { void newThread() }}><SquarePen aria-hidden="true" /></Button>
-        <Button type="text" className="conversation-icon-button" aria-label="关闭 AI 对话" onClick={closePanel}><X aria-hidden="true" /></Button></header>
+      <Flex component="header" className="conversation-ai-header" align="center" gap={6}>
+        <Button ref={historyAnchor} type="text" className="conversation-icon-button" aria-label={threadListOpen ? '收起对话列表' : '显示对话列表'}
+          title={threadListOpen ? '收起对话列表' : '显示对话列表'} aria-expanded={threadListOpen} onClick={() => setThreadListOpen(value => !value)}>
+          <PanelLeft aria-hidden="true" />
+        </Button>
+        <h2>AI 对话</h2>
+        <Button color="primary" variant="filled" aria-label="新建 AI 对话" title="新建 AI 对话"
+          disabled={!adapter?.createThread || threadCreating || threadListLoading || restoring || submissionLocked} onClick={() => { void newThread() }}>
+          <SquarePen aria-hidden="true" />新建
+        </Button>
+        <Button type="text" className="conversation-icon-button" aria-label="关闭 AI 对话" onClick={closePanel}><X aria-hidden="true" /></Button>
+      </Flex>
       <div className="conversation-ai-body">
       {threadListOpen && <button type="button" className="conversation-thread-scrim" aria-label="关闭对话列表" tabIndex={-1} onClick={() => { setThreadListOpen(false); historyAnchor.current?.focus() }} />}
       {threadListOpen && <nav className="conversation-thread-list" aria-label="AI 对话列表">

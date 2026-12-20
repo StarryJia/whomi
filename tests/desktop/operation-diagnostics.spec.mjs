@@ -127,7 +127,7 @@ test('files selected from a failed import and from storage are standalone issue 
     expect(JSON.stringify(failed).replaceAll('\\\\', '\\')).not.toContain(directory)
     await page.screenshot({ path: info.outputPath('failure-operation.png') })
     await button('设置').click()
-    await button('数据存储').click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     await button('打开错误日志目录').click()
     await expect.poll(opens).toEqual([failurePath, logs])
     await button('打开本次运行日志').click()

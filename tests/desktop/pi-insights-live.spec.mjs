@@ -148,7 +148,7 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
       if (inspectPaused) {
         expect(recovered).toMatchObject({ id: taskId, state: 'stopped', createdAtMs: handoff.createdAt,
           analyzedMessages: handoff.before, totalMessages: count, usage: handoff.usage })
-        await button('对话洞察').click()
+        await button('会话洞察列表').click()
         const row = page.locator('[data-insight-task="' + taskId + '"]')
         await expect(row.getByRole('button', { name: '继续洞察' })).toBeEnabled()
         await expect(row.getByRole('status')).toHaveText('已暂停')
@@ -161,7 +161,7 @@ test('真实模型经桌面入口阅读所选的合成聊天', async ({}, info) 
       expect(recovered).toMatchObject({ id: handoff.id, state: priorState, createdAtMs: handoff.createdAt,
         analyzedMessages: handoff.before, totalMessages: count })
       await save('resume', { priorRun: prior, priorState, id: handoff.id, createdAt: handoff.createdAt, before: handoff.before })
-      await button('对话洞察').click()
+      await button('会话洞察列表').click()
       startedAt = Date.now()
       const row = page.locator('[data-insight-task="' + handoff.id + '"]')
       if (priorState === 'stopped') {

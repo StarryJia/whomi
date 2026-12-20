@@ -2,8 +2,8 @@ import Button from '../ui/button'
 import Input from 'antd/es/input'
 import { useEffect, useId, useRef, useState } from 'react'
 import { ExceptionNotice } from '../ui/exception-notices'
-import { Check, ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
-import * as Select from '@radix-ui/react-select'
+import { ChevronDown, Eye, EyeOff, ImagePlus, RotateCcw } from 'lucide-react'
+import Select from 'antd/es/select'
 import type { Provider, ProviderEndpoints, ProviderInput } from '../../shared/settings-contract'
 import { defaultModelProtocol, isModelProtocol, isValidModelBaseUrl, modelProtocolLabels, modelProtocols, modelRequestPreview, type ModelProtocol } from '../../shared/model-protocol'
 import { cherryProviderPresets, type CherryProviderPreset } from '../../vendor/cherry-providers'
@@ -13,12 +13,10 @@ import { changePresetProtocol } from './provider-presets'
 import './provider-form.css'
 
 export function ProtocolSelect({ value, onChange, disabled = false, id, choices = modelProtocols }: { value?: ModelProtocol; onChange: (value: ModelProtocol) => void; disabled?: boolean; id?: string; choices?: readonly ModelProtocol[] }) {
-  return <Select.Root value={value ?? defaultModelProtocol} onValueChange={value => { if (isModelProtocol(value)) onChange(value) }} disabled={disabled}>
-    <Select.Trigger id={id} className="ms-protocol-trigger" aria-label="连接协议"><Select.Value /><Select.Icon><ChevronDown size={14} /></Select.Icon></Select.Trigger>
-    <Select.Portal><Select.Content className="ms-protocol-menu cherry-context-menu" position="popper" sideOffset={4} onEscapeKeyDown={event => event.stopPropagation()}><Select.Viewport>
-      {choices.map(protocol => <Select.Item key={protocol} value={protocol} className="cherry-menu-item ms-protocol-option"><Select.ItemText>{modelProtocolLabels[protocol]}</Select.ItemText><Select.ItemIndicator><Check size={14} /></Select.ItemIndicator></Select.Item>)}
-    </Select.Viewport></Select.Content></Select.Portal>
-  </Select.Root>
+  return <Select<ModelProtocol> id={id} aria-label="连接协议" className="ms-protocol" disabled={disabled}
+    value={value ?? defaultModelProtocol} onChange={onChange} virtual={false}
+    getPopupContainer={trigger => trigger.parentElement!}
+    options={choices.map(protocol => ({ value: protocol, label: modelProtocolLabels[protocol] }))} />
 }
 
 export function providerErrors(input: ProviderInput) {

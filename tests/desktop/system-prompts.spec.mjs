@@ -35,7 +35,7 @@ test('系统提示词保存、取消、失败重试、重启及实际请求', as
     await page.getByRole('button', { name: '设置', exact: true }).click()
     const category = page.getByRole('button', { name: '分类', exact: true })
     if (await category.isVisible()) await category.click()
-    await page.getByRole('button', { name: '系统提示词', exact: true }).click()
+    await page.getByRole('tab', { name: '系统提示词', exact: true }).click()
     await expect(page.getByRole('button', { name: /^编辑/ })).toHaveCount(2)
   }
   try {

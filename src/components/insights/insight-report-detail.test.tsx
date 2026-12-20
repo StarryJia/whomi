@@ -43,7 +43,7 @@ it('零引用报告按需读取，失败可原位重试，每次打开重新取�
     .mockImplementationOnce(() => new Promise(resolve => { finish = resolve })).mockResolvedValue(report)
   const api = { ai: { listAnalyses: async () => [task], getReport, onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const entry = await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ })
   expect(getReport).not.toHaveBeenCalled()
   await user.click(entry)
@@ -83,7 +83,7 @@ it('在报告顶栏导出，等待保存时屏蔽连点，取消与成功保留�
     .mockRejectedValueOnce(new Error('write failed')).mockResolvedValue({ status: 'saved' })
   const api = { ai: { listAnalyses: async () => [task], getReport, exportReport, onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const entry = await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ })
   expect(screen.queryByRole('button', { name: '导出 Markdown' })).toBeNull()
   await user.click(entry)

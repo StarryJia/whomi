@@ -1,3 +1,6 @@
+import Flex from 'antd/es/flex'
+import Form from 'antd/es/form'
+import Tag from 'antd/es/tag'
 import Input, { type InputRef } from 'antd/es/input'
 import Button from '../ui/button'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
@@ -48,30 +51,30 @@ export function InsightRenameForm({ title, onCancel, onSave, onBusy }: {
       onBusy(false)
     }
   }
-  return <form className="insight-rename" aria-busy={saving}
-    onSubmit={event => { event.preventDefault(); void save() }}
+  return <Form layout="vertical" className="insight-rename" aria-busy={saving} onFinish={save}
     onKeyDown={event => {
       if (event.key !== 'Escape') return
       event.stopPropagation()
       if (!inFlight.current) onCancel()
     }}>
-    <label htmlFor={id}>报告名称</label>
-    <div className="insight-rename-controls">
-      <Input ref={field} status={error?.invalid ? 'error' : undefined} id={id} value={draft} readOnly={saving} aria-invalid={error?.invalid || undefined}
-        aria-describedby={error?.invalid ? id + '-error' : undefined} onChange={event => { setDraft(event.currentTarget.value); setError(undefined) }} />
-      <Button onClick={onCancel} disabled={saving}>取消</Button>
-      <Button type="primary" htmlType="submit" disabled={saving}>{saving ? '正在保存…' : '保存'}</Button>
-    </div>
+    <Form.Item label="报告名称" htmlFor={id} style={{ marginBottom: 0 }}>
+      <Flex className="insight-rename-controls" wrap align="center" gap={6}>
+        <Input ref={field} status={error?.invalid ? 'error' : undefined} id={id} value={draft} readOnly={saving} aria-invalid={error?.invalid || undefined}
+          aria-describedby={error?.invalid ? id + '-error' : undefined} onChange={event => { setDraft(event.currentTarget.value); setError(undefined) }} />
+        <Button onClick={onCancel} disabled={saving}>取消</Button>
+        <Button type="primary" htmlType="submit" disabled={saving}>{saving ? '正在保存…' : '保存'}</Button>
+      </Flex>
+    </Form.Item>
     {error?.invalid ? <p id={id + '-error'} className="insight-error" role="alert">{error.text}</p>
       : error && <ExceptionNotice title="无法保存报告名称" detail={error.text} className="insight-error" />}
-  </form>
+  </Form>
 }
 
 function ReportRowMetadata({ task }: { task: AnalysisTask }) {
   return <>
     <span className="insight-row-range">{!task.reportSummary && <span>报告无法读取</span>}
       <span>对话范围 {insightReportRange(task)}</span><span>生成于 {insightCompletedAt(task.completedAtMs)}</span></span>
-    <span className="insight-row-number">{insightTaskNumber(task)}</span>
+    <Tag className="insight-row-number" variant="filled">{insightTaskNumber(task)}</Tag>
   </>
 }
 

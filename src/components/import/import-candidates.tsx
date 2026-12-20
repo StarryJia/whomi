@@ -1,4 +1,5 @@
 import Checkbox from 'antd/es/checkbox'
+import Flex from 'antd/es/flex'
 import Button from '../ui/button'
 import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Candidate, DiscoveryEntry } from '../../shared/import-contract'
@@ -67,7 +68,10 @@ export function ConversationChoices({ candidates, entries, busy, onImport, onCan
   }
 
   return <section className="import-step" aria-labelledby={titleId}>
-    <h2 id={titleId} ref={heading} tabIndex={-1}>选择要导入的会话</h2>
+    <Flex justify="space-between" align="center" wrap gap={8}>
+      <h2 id={titleId} ref={heading} tabIndex={-1}>选择要导入的会话</h2>
+      <span className="import-muted" aria-live="polite">已选 {selected.size} / {choices.length}</span>
+    </Flex>
     <ul className="import-entries">
       {choices.map(({ id, title, detail }) => <li key={id}>
         <Checkbox checked={selected.has(id)} disabled={busy} onChange={event => choose(id, event.target.checked)}>
@@ -75,11 +79,11 @@ export function ConversationChoices({ candidates, entries, busy, onImport, onCan
         </Checkbox>
       </li>)}
     </ul>
-    <div className="import-step-actions">
+    <Flex className="import-step-actions" wrap gap={12}>
       <Button type="primary" disabled={busy || !selected.size} onClick={() => onImport([...selected])}>
         导入所选会话
       </Button>
       <Button onClick={onCancel}>取消导入</Button>
-    </div>
+    </Flex>
   </section>
 }
