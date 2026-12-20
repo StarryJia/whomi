@@ -3,6 +3,7 @@ import Avatar from 'antd/es/avatar'
 import Card from 'antd/es/card'
 import Empty from 'antd/es/empty'
 import Flex from 'antd/es/flex'
+import { Toolbar } from '../../packages/whomi-ui'
 import Spin from 'antd/es/spin'
 import Tag from 'antd/es/tag'
 import Radio from 'antd/es/radio'
@@ -426,7 +427,7 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
         <ArrowLeft aria-hidden="true" />{returnLabel}
       </Button>}
       <Flex className="reader-heading-row" align="center" justify="space-between"><h1 id="conversation-title" ref={heading} tabIndex={-1}>{conversation.title}</h1>
-        <Flex className="reader-actions" align="center">
+        <Toolbar className="reader-actions">
           <Button ref={selectionButton} className="reader-selection-toggle" aria-label="选择消息" disabled={referencesLocked}
             title={selectionMode ? '退出选择' : '选择消息'} aria-pressed={selectionMode} onClick={toggleSelectionMode}>
             <MousePointer2 aria-hidden="true" />
@@ -445,7 +446,7 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
             </Button>
             {showSelfHint && <span role="status" className="reader-identity-hint">可在这里选择本人</span>}
           </div>
-        </Flex>
+        </Toolbar>
       </Flex>
       {quoteReturnId && <Button className="reader-return reader-quote-return" type="text" disabled={quoteBusy}
         onClick={() => { void navigateQuote({ targetId: quoteReturnId }) }}><ArrowLeft aria-hidden="true" />返回引用位置</Button>}

@@ -1,5 +1,5 @@
 import Alert from 'antd/es/alert'
-import Card from 'antd/es/card'
+import { ReadingCard } from '../../../packages/whomi-ui'
 import Descriptions from 'antd/es/descriptions'
 import Empty from 'antd/es/empty'
 import Flex from 'antd/es/flex'
@@ -163,7 +163,7 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
       <Button type="text" className="overview-return" aria-label="返回封面" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</Button>
       <h1 ref={headingRef} tabIndex={-1}>个人总览</h1>
     </Flex>
-    <Card className="overview-personality" role="region" aria-labelledby="overview-personality-title"
+    <ReadingCard className="overview-personality" role="region" aria-labelledby="overview-personality-title"
       title={<Flex wrap align="center" justify="space-between" gap={8}>
         <h2 id="overview-personality-title">你的人格倾向</h2>
         {!concealed && status === 'ready' && hasKnownPreferences && <Flex align="center" gap={10}>
@@ -191,13 +191,13 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
         {!noRecords && onOpenReport && !hasRelationshipObservations && <Button className="overview-return" type="link" onClick={onOpenReport}>查看会话洞察<ChevronRight aria-hidden="true" /></Button>}
         {children}
       </>}
-    </Card>
-    <Card className="overview-sparks" role="region" aria-labelledby="overview-sparks-title"
+    </ReadingCard>
+    <ReadingCard className="overview-sparks" role="region" aria-labelledby="overview-sparks-title"
       title={<h2 id="overview-sparks-title"><span>Spark</span> · 不一样的自己</h2>}>
       {!concealed && status === 'ready' && (visibleDiscoveries.length
         ? visibleDiscoveries.map(({ discovery, scenes }) => <SparkArticle key={discovery.id}
           discovery={discovery} scenes={scenes} feedback={feedback} onOpenSource={onOpenSource} isSourceAvailable={isSourceAvailable} />)
         : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有可查看的发现。" />)}
-    </Card>
+    </ReadingCard>
   </div>
 }

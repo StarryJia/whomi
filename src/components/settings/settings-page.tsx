@@ -1,4 +1,4 @@
-import Tabs from 'antd/es/tabs'
+import { Tabs } from '../../../packages/whomi-ui'
 import Button from '../ui/button'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { ArrowLeft, ChevronDown, Database, Info, MessageSquareText, Server, TextQuote } from 'lucide-react'

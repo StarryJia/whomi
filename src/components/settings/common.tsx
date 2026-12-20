@@ -27,7 +27,7 @@ export function Modal({ title, help, children, onClose, busy = false, className 
     initial?.focus()
     return () => { element?.close(); if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true }) }
   }, [])
-  return <dialog ref={dialog} aria-labelledby={titleId} className={`ms-dialog ${className}`} onCancel={event => { event.preventDefault(); if (!busy) onClose() }} onKeyDown={event => {
+  return <dialog ref={dialog} aria-labelledby={titleId} className={`ms-dialog w-sheet ${className}`} onCancel={event => { event.preventDefault(); if (!busy) onClose() }} onKeyDown={event => {
     if (event.key !== 'Tab') return
     const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),a[href],summary,[tabindex="0"]')).filter(element => {
       if (element.closest('[hidden]')) return false

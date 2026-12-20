@@ -1,8 +1,7 @@
 import Layout from 'antd/es/layout'
 import Menu from 'antd/es/menu'
 import Divider from 'antd/es/divider'
-import ConfigProvider from 'antd/es/config-provider'
-import zhCN from 'antd/es/locale/zh_CN'
+import { WhomiProvider } from '../packages/whomi-ui'
 import Button from './components/ui/button'
 import { presentDiagnosticFailure } from './shared/failure-presentation'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react'
@@ -50,35 +49,6 @@ import symbol from '../assets/branding/whomi-symbol.png'
 import wordmark from '../assets/branding/whomi-wordmark.png'
 import './styles.css'
 import './components/conversations.css'
-
-const desktopTheme = {
-  token: {
-    colorPrimary: '#c44620',
-    colorInfo: '#c44620',
-    colorBorderSecondary: '#e0e5eb',
-    colorTextPlaceholder: '#6a7480',
-    colorLink: '#b83b12',
-    colorText: '#26303d',
-    colorTextSecondary: '#5c6674',
-    colorBorder: '#d3d9e2',
-    colorBgLayout: '#f5f7f9',
-    colorBgTextHover: '#f0f3f6',
-    colorBgTextActive: '#e5eaf0',
-    fontFamily: "-apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif",
-    fontSize: 14,
-    controlHeight: 32,
-    borderRadius: 8,
-    borderRadiusLG: 12,
-    motion: false,
-  },
-  components: {
-    Menu: {
-      itemHeight: 44, itemMarginInline: 0, itemMarginBlock: 2, itemBorderRadius: 8,
-      itemHoverBg: '#f0f3f6', itemSelectedBg: '#fff0e8', itemSelectedColor: '#b83b12',
-    },
-    Button: { fontWeight: 500, primaryShadow: 'none', defaultShadow: 'none', dangerShadow: 'none' },
-  },
-}
 
 function UnavailableDestination({ label, icon }: { label: string; icon: ReactElement }) {
   return (
@@ -499,7 +469,7 @@ function HomeShell({ conversations, overview, saveFeedback,
   </>
 
   return (
-    <Layout hasSider style={navPane.style} className={clsx('app-shell', navPane.dragging && 'pane-resizing', open && 'sidebar-open', introActive && 'startup-running', window.whomi && !preview && 'desktop-shell')}>
+    <Layout hasSider style={navPane.style} className={clsx('app-shell w-canvas', navPane.dragging && 'pane-resizing', open && 'sidebar-open', introActive && 'startup-running', window.whomi && !preview && 'desktop-shell')}>
       {window.whomi && !preview && (settingsOpen || view !== 'conversation') && <div className="desktop-drag-strip" aria-hidden="true" />}
       <a className="skip-link" href="#main-content" inert={mobileDialog || introActive}>跳到主要内容</a>
       {mobileDialog && (
@@ -672,10 +642,10 @@ function HomeShell({ conversations, overview, saveFeedback,
 
 export default function App(props: AppProps) {
   return (
-    <ConfigProvider locale={zhCN} theme={desktopTheme} wave={{ disabled: true }}>
+    <WhomiProvider>
       <TooltipProvider delayDuration={350} skipDelayDuration={120}>
         <ExceptionNoticeProvider><SidebarProvider><HomeShell {...props} /></SidebarProvider></ExceptionNoticeProvider>
       </TooltipProvider>
-    </ConfigProvider>
+    </WhomiProvider>
   )
 }

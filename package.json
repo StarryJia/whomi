@@ -6,6 +6,9 @@
   "scripts": {
     "postinstall": "node scripts/patch-virtua-resize.mjs",
     "dev": "vite --host 127.0.0.1",
+    "ui:build": "node src/dev/whomi-ui/build.mjs",
+    "ui:check": "node src/dev/whomi-ui/run.mjs",
+    "ui:pack": "node src/dev/whomi-ui/pack.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "vitest run",

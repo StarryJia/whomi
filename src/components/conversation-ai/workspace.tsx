@@ -2,6 +2,7 @@ import Button from '../ui/button'
 import Alert from 'antd/es/alert'
 import Card from 'antd/es/card'
 import Flex from 'antd/es/flex'
+import { Toolbar } from '../../../packages/whomi-ui'
 import Progress from 'antd/es/progress'
 import { BoundaryError } from '../../shared/boundary-error'
 import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
@@ -88,7 +89,7 @@ function Popover({ anchor, label, children, onClose, above = false, alignStart =
       document.removeEventListener('keydown', escape, true)
     }
   }, [anchor, above, alignStart, ownerId])
-  return createPortal(<ConversationPopoverOwner.Provider value={ownerId}><div id={id} ref={body} tabIndex={focusOnOpen ? -1 : undefined} className="conversation-popover" role="region" aria-label={label}
+  return createPortal(<ConversationPopoverOwner.Provider value={ownerId}><div id={id} ref={body} tabIndex={focusOnOpen ? -1 : undefined} className="conversation-popover w-sheet" role="region" aria-label={label}
     style={position} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>{children}</div></ConversationPopoverOwner.Provider>, document.body)
 }
 
@@ -976,7 +977,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
       }}>
       {panelOpen && !narrow && chatPane.divider}
       {panelOpen && <div className="conversation-ai-drag-strip" aria-hidden="true" />}
-      <Flex component="header" className="conversation-ai-header" align="center" gap={6}>
+      <Toolbar component="header" className="conversation-ai-header" gap={6}>
         <Button ref={historyAnchor} type="text" className="conversation-icon-button" aria-label={threadListOpen ? '收起对话列表' : '显示对话列表'}
           title={threadListOpen ? '收起对话列表' : '显示对话列表'} aria-expanded={threadListOpen} onClick={() => setThreadListOpen(value => !value)}>
           <PanelLeft aria-hidden="true" />
@@ -987,7 +988,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
           <SquarePen aria-hidden="true" />新建
         </Button>
         <Button type="text" className="conversation-icon-button" aria-label="关闭 AI 对话" onClick={closePanel}><X aria-hidden="true" /></Button>
-      </Flex>
+      </Toolbar>
       <div className="conversation-ai-body">
       {threadListOpen && <button type="button" className="conversation-thread-scrim" aria-label="关闭对话列表" tabIndex={-1} onClick={() => { setThreadListOpen(false); historyAnchor.current?.focus() }} />}
       {threadListOpen && <nav className="conversation-thread-list" aria-label="AI 对话列表">

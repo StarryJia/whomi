@@ -1,0 +1,387 @@
+/* Put .whomi-ui on the document element or on an isolated host, including its portal host. */
+.whomi-ui {
+  --whomi-font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI Variable', 'Microsoft YaHei UI', sans-serif;
+  --whomi-font-size-sm: 13px;
+  --whomi-font-size-base: 14px;
+  --whomi-font-size-lg: 17px;
+  --whomi-font-size-heading: 20px;
+  --whomi-font-size-reader: 24px;
+  --whomi-font-size-title: 28px;
+  --whomi-line-height: 1.5;
+  --whomi-line-height-reading: 1.75;
+  --whomi-space-1: 4px;
+  --whomi-space-2: 8px;
+  --whomi-space-3: 12px;
+  --whomi-space-4: 16px;
+  --whomi-space-5: 20px;
+  --whomi-space-6: 24px;
+  --whomi-space-8: 32px;
+  --whomi-radius-input: 13px;
+  --whomi-radius-item: 16px;
+  --whomi-radius-bubble: 19px;
+  --whomi-radius-sheet: 20px;
+  --whomi-radius-button: 22px;
+  --whomi-radius-card: 24px;
+  --whomi-radius-sidebar: 26px;
+  --whomi-radius-toolbar: 28px;
+  --whomi-control-height: 32px;
+  --whomi-duration-fast: 150ms;
+  --whomi-duration-panel: 320ms;
+  --whomi-ease: cubic-bezier(.22, 1, .36, 1);
+
+  --whomi-text: #202023;
+  --whomi-text-muted: #5f5967;
+  --whomi-bubble-self: #ffddcb;
+  --whomi-bubble-text: #482010;
+  --whomi-canvas: #f5f7f9;
+  --whomi-surface: #fff;
+  --whomi-line: var(--whomi-solid-line, #3c354e1a);
+  --whomi-field-border: var(--whomi-solid-line, #17172133);
+  --whomi-hover: #4e37520f;
+  --whomi-pressed: #3c3c4324;
+  --whomi-selected: #ffede5;
+  --whomi-accent: #c64316;
+  --whomi-on-accent: #fff;
+  --whomi-focus: #b7390c;
+  --whomi-error: #ad2020;
+  --whomi-outline: 3px solid var(--whomi-solid-focus, #f9703eaa);
+  --whomi-ring: 0 0 0 3px var(--whomi-solid-focus, #fa5a2d52);
+  --whomi-key: linear-gradient(165deg, #e95823, #be3e13 76%);
+  --whomi-key-shadow: inset 0 1px 2px #ffefe785, 0 4px 12px #bd401e35;
+  --whomi-selected-shadow: inset 0 1px 2px #ffefe785, inset 0 -2px 3px #9220031c, 0 3px 9px #a93b1426;
+  --whomi-switch-off: #cdccd1;
+  --whomi-switch-hover: #e8501b;
+  --whomi-switch-shadow: inset 0 1px 3px #21203426;
+  --whomi-handle-shadow: inset 0 -1px 2px #d8c9d480, 0 2px 4px #0003;
+  --whomi-scrim: #21172835;
+
+  /* Material recipes share the same opaque fallback, including derived shadows. */
+  --whomi-canvas-bg: var(--whomi-solid-canvas,
+    radial-gradient(ellipse 46% 85% at -10% 10%, #fff6e4 15%, #ffbb99 53%, #ffcdb5aa 65%, transparent 66%),
+    radial-gradient(ellipse 64% 118% at -13% 3%, #ffdfd3 48%, #f7c6c3 54%, #f3d2d6 60%, transparent 61%),
+    radial-gradient(ellipse 96% 92% at 99% 97%, #fff7f2 50%, #faf8ff 70%, transparent 71%),
+    linear-gradient(145deg, #f7f0f0 25%, #c9d3f3 58%, #e1e9ff 76%, #fffbf6));
+  --whomi-glass: var(--whomi-solid-bg, linear-gradient(160deg, #ffffffc9, #ffffff73 52%, #f8f8ffad));
+  --whomi-blur: var(--whomi-solid-filter, blur(20px) saturate(155%));
+  --whomi-reflection: var(--whomi-solid-edge, inset 0 1px 1px #fffffff5, inset 1px 0 1px #fffd,
+    inset -1px -1px 1px #ffffffc4, inset 0 -2px 4px #69618410, 0 0 0 .5px #87789424,
+    0 2px 5px #3424410c, 0 8px 20px #30275112);
+  --whomi-sidebar-bg: var(--whomi-solid-bg, linear-gradient(white 70px, transparent 160px),
+    linear-gradient(160deg, #ffffffa8, #fff9f566 42%, #f7faff94));
+  --whomi-sidebar-blur: var(--whomi-solid-filter, blur(26px) saturate(145%));
+  --whomi-sidebar-shadow: var(--whomi-reflection), 0 16px 48px #4333580a;
+  --whomi-reading-bg: var(--whomi-solid-bg, #ffffffea);
+  --whomi-sheet-bg: var(--whomi-solid-bg, linear-gradient(135deg, #fffffffa, #fafaffed));
+  --whomi-preview-bg: var(--whomi-solid-bg, linear-gradient(145deg, #fff, #f7f7ff));
+  --whomi-sheet-shadow: var(--whomi-reflection), 0 18px 56px #39374530;
+  --whomi-tabs-shadow: var(--whomi-solid-edge, inset 0 1px 1px white, inset 0 -1px 2px #47355417);
+  font-family: var(--whomi-font);
+  color: var(--whomi-text);
+  color-scheme: light;
+}
+
+.whomi-ui[data-whomi-material="solid"] {
+  --whomi-key: var(--whomi-focus);
+  --whomi-solid-canvas: var(--whomi-canvas);
+  --whomi-solid-bg: var(--whomi-surface);
+  --whomi-solid-filter: none;
+  --whomi-solid-edge: inset 0 0 0 1px var(--whomi-solid-line);
+  --whomi-solid-line: #76737c;
+  --whomi-solid-focus: var(--whomi-focus);
+}
+@media (prefers-reduced-transparency: reduce), (prefers-contrast: more), (forced-colors: active) {
+  .whomi-ui {
+    --whomi-key: var(--whomi-focus);
+    --whomi-solid-canvas: var(--whomi-canvas);
+    --whomi-solid-bg: var(--whomi-surface);
+    --whomi-solid-filter: none;
+    --whomi-solid-edge: inset 0 0 0 1px var(--whomi-solid-line);
+    --whomi-solid-line: #76737c;
+    --whomi-solid-focus: var(--whomi-focus);
+  }
+}
+@supports not (backdrop-filter: blur(1px)) {
+  .whomi-ui {
+    --whomi-solid-canvas: var(--whomi-canvas);
+    --whomi-solid-bg: var(--whomi-surface);
+    --whomi-solid-filter: none;
+    --whomi-solid-edge: inset 0 0 0 1px var(--whomi-solid-line);
+    --whomi-solid-line: #76737c;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .whomi-ui {
+    --whomi-duration-fast: 0ms;
+    --whomi-duration-panel: 0ms;
+  }
+}
+@media (prefers-contrast: more) {
+  .whomi-ui {
+    --whomi-switch-hover: var(--whomi-focus);
+    --whomi-text-muted: var(--whomi-text);
+  }
+}
+
+/* Surfaces leave placement, sizing and content padding to their host. */
+.whomi-ui.w-canvas, .whomi-ui .w-canvas { background: var(--whomi-canvas-bg); }
+.whomi-ui .w-sidebar {
+  border-radius: var(--whomi-radius-sidebar);
+  background: var(--whomi-sidebar-bg);
+  box-shadow: var(--whomi-sidebar-shadow);
+  backdrop-filter: var(--whomi-sidebar-blur);
+}
+.whomi-ui :is(.w-glass, .w-toolbar, .w-tabs:not(.ant-tabs), .w-tabs .ant-tabs-nav-list) {
+  background: var(--whomi-glass);
+  box-shadow: var(--whomi-reflection);
+  backdrop-filter: var(--whomi-blur);
+}
+.whomi-ui .w-toolbar { border-radius: var(--whomi-radius-toolbar); }
+.whomi-ui .w-glass { border-radius: var(--whomi-radius-card); }
+.whomi-ui .w-reading {
+  border: 0;
+  border-radius: var(--whomi-radius-card);
+  background: var(--whomi-reading-bg);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui :is(.w-sheet, .ant-select-dropdown, .ant-drawer-section, .ant-popover-container, .ant-modal-container, .ant-dropdown-menu) {
+  border: 0;
+  border-radius: var(--whomi-radius-sheet);
+  background: var(--whomi-sheet-bg);
+  box-shadow: var(--whomi-sheet-shadow);
+  backdrop-filter: var(--whomi-blur);
+}
+.whomi-ui .ant-drawer-right .ant-drawer-section {
+  border-radius: var(--whomi-radius-card) 0 0 var(--whomi-radius-card);
+}
+.whomi-ui .ant-popover .ant-popover-container {
+  background: var(--whomi-preview-bg);
+}
+.whomi-ui .ant-drawer-content-wrapper { box-shadow: var(--whomi-sheet-shadow); }
+.whomi-ui :is(.ant-drawer-mask, .ant-modal-mask), .whomi-ui .w-sheet::backdrop { background: var(--whomi-scrim); }
+.whomi-ui :is(.ant-select-item, .ant-dropdown-menu-item) {
+  min-height: 34px;
+  padding-inline: var(--whomi-space-3);
+  border-radius: var(--whomi-radius-item);
+}
+
+.whomi-ui :is(.ant-layout, .ant-menu, .ant-btn, .ant-tabs, .ant-drawer, .ant-form, .ant-input, .ant-card) {
+  font-family: var(--whomi-font);
+  font-optical-sizing: auto;
+}
+.whomi-ui :is(.ant-card, .ant-menu, .ant-tabs) { color: var(--whomi-text); }
+.whomi-ui :is(h1, h2, h3) { letter-spacing: -.025em; }
+.whomi-ui :is(.w-button, .w-button-primary, .w-icon-button, .w-switch, .w-tabs [role=tab], .ant-btn, .ant-switch):focus-visible {
+  outline: var(--whomi-outline);
+  outline-offset: 1px;
+}
+
+/* Standalone controls have their own metrics. Ant controls keep their size props. */
+.whomi-ui :is(.w-button, .w-button-primary, .w-icon-button, .w-input, .w-switch):not(.ant-btn, .ant-input, .ant-switch, .ant-input-affix-wrapper) {
+  box-sizing: border-box;
+  font: 500 var(--whomi-font-size-base)/var(--whomi-line-height) var(--whomi-font);
+  color: var(--whomi-text);
+  transition: box-shadow var(--whomi-duration-fast) var(--whomi-ease),
+    background-color var(--whomi-duration-fast) var(--whomi-ease);
+}
+.whomi-ui :is(.w-button, .w-button-primary, .w-icon-button):not(.ant-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  gap: var(--whomi-space-2);
+  min-height: var(--whomi-control-height);
+  padding: var(--whomi-space-1) 15px;
+  border: 1px solid transparent;
+  cursor: pointer;
+}
+.whomi-ui :is(.w-button, .w-button-primary, .ant-btn) { border-radius: var(--whomi-radius-button); }
+.whomi-ui .w-icon-button:not(.ant-btn) {
+  width: var(--whomi-control-height);
+  padding: 0;
+  border-radius: 50%;
+  background: transparent;
+}
+.whomi-ui :is(.w-button:not(.ant-btn, .w-button-primary), .ant-btn.ant-btn-default):not(:disabled, [aria-disabled=true]) {
+  border-color: transparent;
+  color: var(--whomi-text);
+  background: var(--whomi-glass);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui :is(.w-button:not(.ant-btn, .w-button-primary), .ant-btn.ant-btn-default):hover:not(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-surface);
+  color: var(--whomi-focus);
+}
+.whomi-ui :is(.w-button-primary, .ant-btn.ant-btn-primary):not(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-key);
+  color: var(--whomi-on-accent);
+  border-color: transparent;
+  box-shadow: var(--whomi-key-shadow);
+}
+.whomi-ui :is(.w-button-primary, .ant-btn.ant-btn-primary):hover:not(:disabled, [aria-disabled=true], :active) {
+  filter: brightness(.95);
+}
+.whomi-ui .ant-btn.ant-btn-link:not(:disabled) { color: var(--whomi-focus); }
+.whomi-ui .ant-btn.ant-btn-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.whomi-ui :is(.w-icon-button, .ant-btn.ant-btn-text):hover:not(:disabled, [aria-disabled=true], [aria-current=page]) {
+  background: var(--whomi-hover);
+}
+.whomi-ui .w-toolbar .w-button:not(.w-button-primary, .ant-btn, :disabled, [aria-disabled=true]) {
+  background: transparent;
+  box-shadow: none;
+}
+.whomi-ui .w-toolbar .w-button:hover:not(.w-button-primary, .ant-btn, :disabled, [aria-disabled=true]) {
+  color: var(--whomi-text);
+  background: var(--whomi-hover);
+}
+.whomi-ui .w-toolbar :is(.w-button, .w-icon-button)[aria-pressed=true]:not(:disabled, [aria-disabled=true]),
+.whomi-ui .w-toolbar :is(.w-button, .w-icon-button)[aria-pressed=true]:hover:not(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-key);
+  color: var(--whomi-on-accent);
+}
+.whomi-ui :is(.w-button, .w-button-primary, .w-icon-button, .ant-btn):active:not(:disabled, [aria-disabled=true]) {
+  filter: brightness(.88);
+}
+.whomi-ui :is(.w-button, .w-button-primary, .w-icon-button, .w-input):not(.ant-btn, .ant-input):is(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-hover);
+  color: var(--whomi-text-muted);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.whomi-ui .w-input:not(.ant-input, .ant-input-affix-wrapper) {
+  min-width: 0;
+  min-height: var(--whomi-control-height);
+  padding: var(--whomi-space-1) 11px;
+  border: 1px solid var(--whomi-field-border);
+  background: var(--whomi-surface);
+  font-weight: 400;
+  caret-color: var(--whomi-focus);
+}
+.whomi-ui .w-input::placeholder { color: var(--whomi-text-muted); }
+.whomi-ui :is(.w-input, .ant-input-outlined, .ant-input-affix-wrapper, .ant-select) {
+  border-radius: var(--whomi-radius-input);
+}
+.whomi-ui :is(.ant-input-outlined, .ant-input-affix-wrapper, .ant-select):not(.ant-input-status-error, .ant-select-status-error) {
+  border-color: var(--whomi-field-border);
+}
+.whomi-ui .w-input:hover:not(:disabled, [aria-invalid=true]) { border-color: var(--whomi-accent); }
+.whomi-ui :is(.w-input:focus, .ant-input-outlined:focus, .ant-input-affix-wrapper-focused, .ant-select-focused):not(.ant-input-status-error, .ant-select-status-error) {
+  border-color: var(--whomi-accent);
+  box-shadow: var(--whomi-ring);
+}
+@media (forced-colors: none) {
+  .whomi-ui .w-input:focus { outline: none; }
+}
+.whomi-ui .w-input[aria-invalid=true]:not(.ant-input) { border-color: var(--whomi-error); }
+
+/* Both checkbox and button markup work. Native buttons need role=switch and aria-checked. */
+.whomi-ui .w-switch:not(.ant-switch) {
+  appearance: none;
+  position: relative;
+  display: inline-block;
+  vertical-align: middle;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  height: 22px;
+  border-radius: var(--whomi-radius-button);
+  cursor: pointer;
+}
+.whomi-ui :is(.w-switch, .ant-switch) {
+  min-width: 38px;
+  background: var(--whomi-switch-off);
+  box-shadow: var(--whomi-switch-shadow);
+}
+.whomi-ui :is(.w-switch:checked, .w-switch[aria-checked=true], .ant-switch.ant-switch-checked) {
+  background: var(--whomi-accent);
+}
+.whomi-ui :is(.w-switch:checked, .w-switch[aria-checked=true], .ant-switch.ant-switch-checked):hover:not(:disabled, [aria-disabled=true]) {
+  background: var(--whomi-switch-hover);
+}
+.whomi-ui .w-switch:not(.ant-switch)::before {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  border-radius: 50%;
+  background: var(--whomi-surface);
+  transition: inset-inline-start var(--whomi-duration-fast) var(--whomi-ease);
+}
+.whomi-ui .w-switch:not(.ant-switch):is(:checked, [aria-checked=true])::before {
+  inset-inline-start: calc(100% - 20px);
+}
+.whomi-ui .w-switch::before, .whomi-ui .ant-switch .ant-switch-handle::before {
+  box-shadow: var(--whomi-handle-shadow);
+}
+.whomi-ui .w-switch:not(.ant-switch):is(:disabled, [aria-disabled=true]) { opacity: .55; cursor: not-allowed; }
+
+.whomi-ui .ant-segmented {
+  padding: var(--whomi-space-1);
+  border-radius: var(--whomi-radius-button);
+  background: var(--whomi-glass);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui .ant-segmented .ant-segmented-item { border-radius: var(--whomi-radius-button); padding-inline: 6px; }
+.whomi-ui .ant-segmented .ant-segmented-item-selected { background: var(--whomi-key); color: var(--whomi-on-accent); }
+
+.whomi-ui .w-tabs:not(.ant-tabs) { display: inline-flex; flex-wrap: wrap; }
+.whomi-ui :is(.w-tabs:not(.ant-tabs), .w-tabs .ant-tabs-nav-list) {
+  border-radius: var(--whomi-radius-toolbar);
+  padding: 5px;
+  box-shadow: var(--whomi-tabs-shadow);
+}
+.whomi-ui .w-tabs .ant-tabs-nav::before { border: 0; }
+.whomi-ui .w-tabs .ant-tabs-ink-bar { display: none; }
+.whomi-ui .w-tabs:not(.ant-tabs) [role=tab] {
+  margin: 0;
+  border: 0;
+  background: transparent;
+  font: 500 var(--whomi-font-size-base)/var(--whomi-line-height) var(--whomi-font);
+  color: inherit;
+  cursor: pointer;
+}
+.whomi-ui .w-tabs.ant-tabs .ant-tabs-tab { margin: 0 !important; }
+.whomi-ui .w-tabs.ant-tabs .ant-tabs-tab,
+.whomi-ui .w-tabs:not(.ant-tabs) [role=tab] {
+  padding: 7px var(--whomi-space-3);
+  border-radius: var(--whomi-radius-button);
+}
+.whomi-ui .w-tabs .ant-tabs-tab:hover:not(.ant-tabs-tab-active, .ant-tabs-tab-disabled),
+.whomi-ui .w-tabs:not(.ant-tabs) [role=tab]:hover:not(:disabled, [aria-disabled=true], [aria-selected=true]) {
+  background: var(--whomi-hover);
+  color: var(--whomi-text);
+}
+.whomi-ui .w-tabs .ant-tabs-tab-active,
+.whomi-ui .w-tabs:not(.ant-tabs) [role=tab][aria-selected=true] { background: var(--whomi-key); }
+.whomi-ui .w-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn,
+.whomi-ui .w-tabs:not(.ant-tabs) [role=tab][aria-selected=true] { font-weight: 600; color: var(--whomi-on-accent); }
+.whomi-ui .w-tabs:not(.ant-tabs) [role=tab]:is(:disabled, [aria-disabled=true]) {
+  color: var(--whomi-text-muted);
+  cursor: not-allowed;
+  opacity: .7;
+}
+
+/* Windows High Contrast removes shadows and gradients. Retain visible boundaries and selection. */
+@media (forced-colors: active) {
+  .whomi-ui {
+    --whomi-key: Highlight;
+    --whomi-on-accent: HighlightText;
+    --whomi-outline: 3px solid Highlight;
+  }
+  .whomi-ui :is(.w-sidebar, .w-glass, .w-reading, .w-toolbar, .w-sheet, .w-switch, .ant-switch,
+    .ant-select-dropdown, .ant-drawer-section, .ant-modal-container, .ant-popover-container, .ant-dropdown-menu) {
+    outline: 1px solid CanvasText;
+    outline-offset: -1px;
+  }
+  .whomi-ui :is(.w-input:focus, .ant-input-outlined:focus, .ant-input-affix-wrapper-focused, .ant-select-focused, .w-switch:focus-visible, .ant-switch:focus-visible) {
+    outline: var(--whomi-outline);
+    outline-offset: 1px;
+  }
+  .whomi-ui :is(.w-button-primary, .ant-btn-primary, .w-tabs [aria-selected=true], .w-toolbar [aria-pressed=true]) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .whomi-ui .w-switch::before, .whomi-ui .ant-switch .ant-switch-handle::before { border: 1px solid ButtonText; }
+}
