@@ -1,0 +1,386 @@
+/* Apple prototypes · shared typography, controls and desktop hit areas. */
+html:is([data-variant=B], [data-variant=C]) {
+  --apple-font: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Segoe UI Variable', 'Microsoft YaHei UI', sans-serif;
+  --text: #202023;
+  --text-muted: #626266;
+  --line: #3c3c431f;
+  --hover: #3c3c430f;
+  --pressed: #3c3c4324;
+  --selected: #ffede5;
+  --apple-orange: #c64316;
+  --focus: #b7390c;
+  --apple-ring: 0 0 0 3px #fa5a2d52;
+  --apple-key: linear-gradient(#de531f,#c23e0d);
+  --apple-edge: 0 0 0 1px #1919251a;
+  --apple-sheet: var(--apple-edge), 0 2px 6px #16192a19, 0 12px 40px #1f233334;
+  font-family: var(--apple-font);
+
+  & :is(.app-shell, .ant-layout, .ant-menu, .ant-btn, .ant-tabs, .ant-drawer, .ant-form, .ant-input, .ant-card) {
+    font-family: var(--apple-font);
+    font-optical-sizing: auto;
+  }
+  & :is(.app-shell, .ant-card, .ant-menu, .ant-tabs) { color: var(--text); }
+  & :is(h1,h2,h3) { letter-spacing: -.025em; }
+  & :is(.ant-btn, .ant-switch, .ms-provider, .conversation-item, .cherry-model-name):focus-visible {
+    outline: 3px solid #f9703eaa;
+    outline-offset: 1px;
+  }
+  & .ant-btn.ant-btn-link:not(:disabled) { color: var(--focus); }
+  & .ant-btn.ant-btn-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+  & .ant-btn.ant-btn-text:hover:not(:disabled,[aria-disabled=true]) { background: var(--hover); }
+  & .ant-btn.ant-btn-primary:not(:disabled) { background: var(--apple-key); color: white; border-color: transparent; }
+  & .ant-btn.ant-btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+  & .ant-btn:active:not(:disabled,[aria-disabled=true]) { filter: brightness(.88); }
+  & :is(.settings-page,.cherry-panel,.ms-dialog,.overview-feedback) :is(.settings-key,.ant-input-affix-wrapper,.ant-select,.ant-input-outlined) {
+    border-color: #17172133;
+  }
+  & :is(.ant-input-outlined:focus, .ant-input-affix-wrapper-focused, .ant-select-focused, .settings-key:focus-within, [data-composer-inputbar]:focus-within) {
+    border-color: var(--apple-orange);
+    box-shadow: var(--apple-ring);
+  }
+  & .ant-switch { min-width: 38px; background: #cdccd1; }
+  & .ant-switch.ant-switch-checked { background: var(--apple-orange); }
+  & .ant-switch.ant-switch-checked:hover { background: #e8501b; }
+  & .ant-switch .ant-switch-handle::before { box-shadow: 0 1px 3px #18162254, 0 0 0 .5px #1f1b251f; }
+  & .sidebar .primary-menu.ant-menu, & .sidebar .primary-menu .ant-menu-item { background: transparent; }
+  & .sidebar .brand-link { mix-blend-mode: multiply; }
+  & .sidebar :is(.brand-symbol,.brand-wordmark) { mix-blend-mode: normal; filter: contrast(1.03); }
+  & .sidebar .nav-control.ant-btn { gap: 0; }
+  & .sidebar .control-label { font-weight: 500; }
+  & .sidebar .nav-control:is([aria-current=page], [aria-current=page]:hover) {
+    --sidebar-icon-selected: white;
+    --sidebar-icon-inverse: var(--apple-orange);
+    background: var(--apple-key);
+    color: white;
+  }
+  & .conversation-item[aria-current=true] { background: var(--apple-key); color: white; font-weight: 600; }
+  & .conversation-avatar, & .conversation-item .ant-avatar.conversation-avatar {
+    background: linear-gradient(160deg,#aaa9b3,#747582);
+    color: #fff;
+    font-weight: 600;
+  }
+  & :is(.message-self,.conversation-item[aria-current=true]) .conversation-avatar { background: #ffdfd1; color: #9b3008; }
+  & .conversation-workspace {
+    --conversation-selection: #ffebe1;
+    --selection-surface: #ffede4;
+    --conversation-soft-accent: #ffede4;
+  }
+  & .reader-selecting .message:not(.message-selected):hover::before { background: var(--hover); }
+  & .reader-header h1 { font-weight: 700; }
+  & .reader-actions .ant-btn { gap: 6px; font-weight: 500; }
+  & .reader-actions .ant-btn:is([aria-pressed=true], [aria-expanded=true]) {
+    background: var(--apple-key);
+    color: white;
+    box-shadow: inset 0 1px 0 #fffcf63d;
+  }
+  & .message-meta { gap: 8px; margin-bottom: 4px; }
+  & .message-text { line-height: 1.5; padding: 8px 14px; }
+  & .conversation-reference-chip.ant-btn { padding-inline: 9px; border: 0; background: #fb682619; color: var(--focus); }
+  & .conversation-reference-chip.ant-btn:is(:hover,[aria-expanded=true]) { color: #fff; background: var(--apple-orange); }
+  & .conversation-ai-header [aria-label="新建 AI 对话"] { color: var(--focus); background: var(--selected); }
+  & .conversation-answer-text.markdown { line-height: 1.75; color: var(--text); }
+  & .cherry-model-trigger:not(:disabled) { color: #55545a; font-weight: 500; }
+  & .cherry-model-trigger:is(:hover,[data-state=open]) { color: var(--focus); background: var(--selected); }
+  & [data-ui="chat.composer.action.send"] { --primary: var(--apple-orange); }
+  & [data-ui="chat.composer.action.send"]:hover[aria-disabled=false] { transform: scale(1.08); }
+  & .sp-navigation .ant-tabs-ink-bar { display: none; }
+  & .sp-navigation.ant-tabs .ant-tabs-tab { padding: 7px 12px; margin: 0 !important; }
+  & .sp-navigation .ant-tabs-tab:not(.ant-tabs-tab-active):hover { background: var(--hover); color: var(--text); }
+  & .sp-navigation .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { font-weight: 600; color: var(--text); }
+  & .cherry-settings .ms-provider.is-selected .ms-provider-copy strong { font-weight: 600; }
+  & .cherry-settings .ms-model-row:hover { background: var(--hover); }
+  & .cherry-settings .cherry-model-name strong { font-weight: 500; }
+  & .cherry-settings .cherry-model-group { padding-inline: 0; }
+  & .cherry-settings .ms-provider.is-selected:focus-visible { outline-offset: -3px; }
+  & .cherry-panel .ant-drawer-content-wrapper { box-shadow: var(--apple-sheet); }
+  & .overview-insight-sources { padding-left: 10px; }
+  & .overview-insight-sources .ant-btn { min-height: 26px; font-size: 13px; }
+  & .overview-memory-link.ant-btn { padding-bottom: 3px; }
+  & .overview-memory-type b { font-weight: 650; }
+  & .overview-feedback .overview-feedback-actions .ant-btn.ant-btn-default[aria-pressed=true] {
+    color: white;
+    background: var(--apple-key);
+  }
+  & .conversation-popover:has(.conversation-reference-list) {
+    animation: none;
+    --text-muted: #4f4e56;
+  }
+  & .conversation-reference-jump .conversation-reference-summary { color: var(--text-muted); }
+  & .overview-type { font-weight: 700; letter-spacing: .03em; }
+  & .overview-return.ant-btn { color: var(--focus); }
+  & .personal-overview h1 { padding-left: 0; border: 0; font-weight: 700; }
+  & .relationship-observations div:has(> .overview-memory-link):hover { background: var(--hover); }
+  & .overview-memory-link.ant-btn:hover { background: transparent; }
+}
+
+/* macOS Classic · connected chrome, inset groups and solid iMessage bubbles. */
+html[data-variant=B] {
+  --canvas: #f5f5f7;
+  --radius-control: 7px;
+  --apple-button: inset 0 1px #fff9, 0 1px 2px #0002, 0 0 0 .5px #0002;
+  --apple-bar: linear-gradient(#fafafb,#efeff1);
+  --apple-popover: #f8f8fa;
+  --apple-key: linear-gradient(#d95019,#c54211);
+
+  & .app-shell .sidebar { background: linear-gradient(150deg,#f1f1f4,#e8e8ed); border-color: #c9c9cc; }
+  & .sidebar .ant-menu .ant-menu-item { height: 36px; line-height: 36px; border-radius: 7px; }
+  & .sidebar .nav-control.ant-btn { min-height: 36px; height: 36px; border-radius: 7px; }
+  & .sidebar .control-icon svg { width: 19px; height: 19px; }
+  & .sidebar .nav-control:not([aria-current=page],[aria-disabled=true]) .control-icon { color: var(--apple-orange); }
+  & .sidebar .control-label { font-size: 14px; }
+  & .sidebar .conversation-menu-wide .control-label { font-size: 12px; color: var(--text-muted); font-weight: 600; }
+  & .sidebar .conversation-tool.ant-btn { color: #55545a; background: transparent; }
+  & .sidebar .conversation-tool.ant-btn:hover { background: var(--pressed); }
+  & .conversation-list { gap: 2px; padding-block: 4px; }
+  & .conversation-item { min-height: 40px; padding: 5px 9px; }
+  & .message .conversation-avatar { width: 30px; height: 30px; flex-basis: 30px; font-size: 13px; }
+  & .ant-btn.ant-btn-default:not(:disabled,.conversation-reference-chip) {
+    border-radius: 6px;
+    border: 1px solid #1d1d220f;
+    background: linear-gradient(#fff,#fcfcfd);
+    box-shadow: var(--apple-button);
+    color: var(--text);
+    font-size: 13px;
+  }
+  & .ant-btn.ant-btn-default:not(:disabled,.conversation-reference-chip):hover { background: #f1f1f3; }
+  & .ant-btn.ant-btn-primary { border-radius: 6px; box-shadow: var(--apple-button); }
+  & .reader-header, & .conversation-ai-header { background: var(--apple-bar); border-color: #d7d7d9; }
+  & .reader-header { padding-inline: 16px; padding-bottom: 10px; }
+  & .reader-heading-row { gap: 9px; }
+  & .reader-header h1 { font-size: 18px; }
+  & .reader-scroll { background: white; padding-block: 18px; }
+  & .reader-actions { gap: 6px; }
+  & .reader-actions .ant-btn.ant-btn-default:not(:disabled) { border: 0; min-height: 32px; height: 32px; padding-inline: 9px; }
+  & .reader-actions .ant-btn.ant-btn-default:is([aria-pressed=true],[aria-expanded=true]):not(:disabled) { background: var(--apple-key); color: white; }
+  & .reader-actions :is(.reader-selection-toggle,.reader-identity-toggle) { width: 34px; }
+  & .reader-actions svg { width: 16px; height: 16px; }
+  & .conversation-ai-panel { background: linear-gradient(#fafafb 36px,white 36px); }
+  & .conversation-ai-header { padding-block: 9px; }
+  & .conversation-ai-header .conversation-icon-button { min-height: 34px; width: 34px; }
+  & .conversation-ai-header [aria-label="新建 AI 对话"] { color: var(--focus); background: transparent; }
+  & .message-list { --message-gap: 11px; }
+  & .message { gap: 8px; }
+  & .message-text { background: #e9e9eb; border-radius: 17px 17px 17px 5px; font-size: 14px; }
+  & .message-self .message-text { background: var(--apple-key); color: #fff; border-radius: 17px 17px 5px 17px; }
+  & .message-selected .message-text { outline: 1px solid var(--apple-orange); outline-offset: 2px; }
+  & .message-user .message-content-container { background: #f3f3f5; border-radius: 18px 18px 5px 18px; }
+  & .conversation-reference-chip.ant-btn { border-radius: 6px; }
+  & .conversation-thread-list { background: #f4f4f6; }
+  & [data-composer-inputbar] { border-radius: 16px; border-color: #c6c6c9; box-shadow: inset 0 1px 2px #0000000a; }
+  & .settings-page, & .sp-header, & .sp-navigation.ant-tabs > .ant-tabs-nav { background: #f5f5f7; }
+  & .sp-navigation.ant-tabs > .ant-tabs-nav { padding-block: 12px; }
+  & .sp-navigation .ant-tabs-nav-list { padding: 2px; border-radius: 8px; background: #e3e3e6; }
+  & .sp-navigation.ant-tabs .ant-tabs-tab { font-size: 13px; border-radius: 6px; }
+  & .sp-navigation .ant-tabs-tab-active { background: white; box-shadow: var(--apple-button); }
+  & .sp-navigation .ant-tabs-tab-active svg { color: var(--focus); }
+  & .cherry-settings .ms-provider-list { background: #fafafa; }
+  & .cherry-settings .ms-provider { height: 38px; min-height: 38px; border-radius: 6px; }
+  & .cherry-settings .ms-provider.is-selected { background: #dedee2; color: var(--text); }
+  & .cherry-settings .ms-provider .cherry-provider-more { top: 6px; }
+  & .cherry-settings .ms-provider-image { width: 23px; height: 23px; }
+  & .cherry-settings .ms-provider-copy strong { font-size: 13px; }
+  & .cherry-settings .ms-detail .ant-card { border-radius: 10px; border-color: #d8d8dc; }
+  & .cherry-settings .ms-detail .ant-card-body { padding: 14px 16px; }
+  & .cherry-settings .ant-form-item-label > label { font-size: 13px; }
+  & .cherry-settings .ms-connection .ant-form-item { margin-bottom: 10px; }
+  & .cherry-settings .ms-connection .ant-form-item:last-child { margin: 0; }
+  & :is(.ant-input-outlined,.ant-input-affix-wrapper,.settings-key,.ms-protocol) { border-radius: 6px; font-size: 13px; }
+  & .ant-input-affix-wrapper.ms-search:not(:focus-within) { background: #1f1f270c; border-color: #0000000d; }
+  & :is(.ms-dialog, .cherry-panel .ant-drawer-section, .ms-modal-footer) { background: var(--canvas); }
+  & :is(.ms-dialog,.conversation-popover,.cherry-context-menu,.cherry-model-selector,.cherry-skill-menu,.ant-select-dropdown) {
+    border-radius: 10px; background: var(--apple-popover); box-shadow: var(--apple-sheet); border: 1px solid #fff9;
+  }
+  & :is(.cherry-menu-item[data-highlighted],.cherry-model-row.is-active,.cherry-skill-option[data-highlighted],.ant-select-item-option-active:not(.ant-select-item-option-selected)) {
+    color: #fff; background: var(--apple-orange); border-radius: 5px;
+  }
+  & .personal-overview .ant-card { background: transparent; border: none; }
+  & .personal-overview .ant-card-head { padding: 0; border: none; min-height: 48px; }
+  & .personal-overview h2 { font-size: 17px; font-weight: 650; }
+  & .personal-overview .ant-card-body { padding: 0; }
+  & :is(.overview-preferences,.overview-spark-article,.relationship-observations > div) {
+    background: white; border: 1px solid #d8d8dc; border-radius: 11px;
+  }
+  & .overview-preferences { padding-inline: 18px; }
+  & .overview-preference-row { padding-block: 12px; }
+  & .overview-preference-name h3, & .overview-preference-result { font-size: 15px; }
+  & .overview-preference-name p { font-size: 13px; }
+  & .overview-preference-evidence, & .overview-preference-evidence p { font-size: 14px; }
+  & .overview-preference-result:not(.is-unknown) { font-weight: 600; }
+  & .relationship-observations > div { padding: 0 8px; margin-bottom: 8px; }
+  & .relationship-observations > div:has(.overview-memory-link):hover { background: #fff9f6; }
+  & .relationship-observations .overview-memory-link { border: 0; padding-top: 11px; }
+  & .overview-spark-article { padding: 20px; }
+}
+
+/* Liquid Glass · window material below navigation, solid surfaces for long text. */
+html[data-variant=C] {
+  --radius-control: 24px;
+  --apple-key: linear-gradient(165deg, #e95823, #be3e13 76%);
+  --apple-glass: linear-gradient(160deg, #ffffffc9, #ffffff73 52%, #f8f8ffad);
+  --apple-reflection: inset 0 1px 1px #fffffff5, inset 1px 0 1px #fffd, inset -1px -1px 1px #ffffffc4,
+    inset 0 -2px 4px #69618410, 0 0 0 .5px #87789424, 0 2px 5px #3424410c, 0 8px 20px #30275112;
+  --apple-blur: blur(20px) saturate(155%);
+  --apple-sheet: var(--apple-reflection), 0 18px 56px #39374530;
+  --line: #3c354e1a;
+  --text-muted: #5f5967;
+  --hover: #4e37520f;
+  --selection-surface: #ffd6c4;
+
+  & .app-shell.ant-layout {
+    background:
+      radial-gradient(ellipse 46% 85% at -10% 10%, #fff6e4 15%, #ffbb99 53%, #ffcdb5aa 65%, transparent 66%),
+      radial-gradient(ellipse 64% 118% at -13% 3%, #ffdfd3 48%, #f7c6c3 54%, #f3d2d6 60%, transparent 61%),
+      radial-gradient(ellipse 96% 92% at 99% 97%, #fff7f2 50%, #faf8ff 70%, transparent 71%),
+      linear-gradient(145deg,#f7f0f0 25%,#c9d3f3 58%,#e1e9ff 76%,#fffbf6);
+    background-size: 100vw 100vh;
+    background-attachment: fixed;
+  }
+  & .app-shell .sidebar {
+    border: 10px solid transparent;
+    border-radius: 36px;
+    background: none;
+  }
+  & .sidebar .ant-layout-sider-children {
+    border-radius: 26px;
+    background: linear-gradient(white 70px,transparent 160px), linear-gradient(160deg, #ffffffa8, #fff9f566 42%, #f7faff94);
+    backdrop-filter: blur(26px) saturate(145%);
+    box-shadow: var(--apple-reflection), 0 16px 48px #4333580a;
+  }
+  & .sidebar :is(.sidebar-navigation,.sidebar-header,.sidebar-footer) { padding-inline: 8px; }
+  & .sidebar .brand-link:hover { background: white; box-shadow: 0 1px 8px #39263e24; }
+  & .sidebar .sidebar-footer { border: 0; }
+  & .sidebar .pane-divider-navigation { right: -10px; }
+  & .sidebar .ant-menu .ant-menu-item, & .sidebar .nav-control.ant-btn { border-radius: 26px; }
+  & .sidebar :is(.nav-control.ant-btn[aria-current=page],.conversation-item[aria-current=true]) {
+    box-shadow: inset 0 1px 2px #ffefe785, inset 0 -2px 3px #9220031c, 0 3px 9px #a93b1426;
+  }
+  & .sidebar .conversation-menu-wide .conversation-tool { background: #fff9; box-shadow: var(--apple-reflection); border-radius: 50%; }
+  & .conversation-item { padding-inline: 7px 12px; }
+  & .conversation-item:hover:not([aria-current]) { background: #ffffff80; }
+  & .sidebar :is(.header-toggle,.brand-expand) { border-radius: 50%; }
+  & .ant-btn { border-radius: 22px; }
+  & .ant-btn.ant-btn-default:not(:disabled) {
+    border-color: transparent;
+    color: var(--text);
+    background: var(--apple-glass);
+    box-shadow: var(--apple-reflection);
+  }
+  & .ant-btn.ant-btn-default:hover:not(:disabled) { background: white; color: var(--focus); }
+  & .ant-btn.ant-btn-primary:not(:disabled) { box-shadow: inset 0 1px 2px #ffefe785, 0 4px 12px #bd401e35; }
+  & .ant-switch { box-shadow: inset 0 1px 3px #21203426; }
+  & .ant-switch .ant-switch-handle::before { box-shadow: inset 0 -1px 2px #d8c9d480, 0 2px 4px #0003; }
+  & .conversation-reader { background: linear-gradient(90deg,transparent,#fffaf764 60px); }
+  & .reader-header { padding-inline: 14px; border: 0; background: transparent; }
+  & .reader-heading-row { gap: 12px; }
+  & .reader-header h1 { padding-inline-start: 8px; font-size: 24px; }
+  & .reader-actions, & .conversation-ai-header, & .sp-navigation .ant-tabs-nav-list {
+    border-radius: 28px;
+    background: var(--apple-glass);
+    box-shadow: var(--apple-reflection);
+    backdrop-filter: var(--apple-blur);
+  }
+  & .reader-actions { padding: 4px; gap: 2px; }
+  & .reader-actions .ant-btn.ant-btn-default:not(:disabled) {
+    padding-inline: 10px;
+    min-height: 38px;
+    font-size: 13px;
+    background: none;
+    box-shadow: none;
+  }
+  & .reader-actions .ant-btn.ant-btn-default:is([aria-pressed=true],[aria-expanded=true]):not(:disabled) {
+    background: var(--apple-key); color: white;
+  }
+  & .reader-actions .ant-btn.ant-btn-default:not(:disabled,[aria-pressed=true],[aria-expanded=true]):hover { background: var(--hover); color: var(--text); }
+  & .reader-actions :is(.reader-selection-toggle,.reader-identity-toggle) { width: 38px; height: 38px; }
+  & .reader-scroll { padding-block-start: 12px; }
+  & .message-text { background: #ffffffeb; border-radius: 19px; box-shadow: 0 1px 4px #54414e10, 0 4px 10px #54414e07; }
+  & .message-self .message-text { background: #ffddcb; color: #482010; }
+  & .message-selected .message-text { box-shadow: 0 0 0 1.5px var(--apple-orange); }
+  & .conversation-ai-panel { border: 0; background: linear-gradient(#ffffffa1, white 26%, white 74%, #f4f4fcdb); }
+  & .conversation-ai-header { border: none; padding: 4px 7px; margin: 7px 16px 12px; }
+  & .conversation-ai-header h2 { font-size: 17px; font-weight: 650; }
+  & .conversation-thread-list { background: #f8f8fbcf; border-radius: 0 22px 22px 0; backdrop-filter: var(--apple-blur); box-shadow: var(--apple-sheet); }
+  & .message-user .message-content-container { background: #ffede3; border-radius: 21px; }
+  & .message-header > div:first-child { background: #fff0e7; color: var(--focus); border-radius: 50%; }
+  & [data-composer-inputbar] { border-radius: 25px; background: var(--apple-glass); box-shadow: var(--apple-reflection); border-color: transparent; }
+  & [data-composer-inputbar]:focus-within { box-shadow: var(--apple-ring), var(--apple-reflection); }
+  & .cherry-model-trigger:not(:disabled) { background: #4340560d; border-radius: 16px; }
+  & .conversation-reference-chip.ant-btn.ant-btn-default:not(:disabled) { background: #ffdfce; color: var(--focus); box-shadow: none; }
+  & .conversation-reference-chip.ant-btn.ant-btn-default:is(:hover,[aria-expanded=true]):not(:disabled) { background: var(--apple-orange); color: white; }
+  & :is(.settings-page,.sp-header,.ms-workspace,.cherry-settings .ms-detail), & .sp-navigation.ant-tabs > .ant-tabs-nav { background: transparent; }
+  & .sp-heading-row h1, & .personal-overview h1 { font-size: 28px; }
+  & .sp-navigation.ant-tabs > .ant-tabs-nav { padding-block: 12px 16px; }
+  & .sp-navigation .ant-tabs-nav::before { border: 0; }
+  & .sp-navigation .ant-tabs-nav-list { padding: 5px; box-shadow: inset 0 1px 1px white, inset 0 -1px 2px #47355417; }
+  & .sp-navigation .ant-tabs-tab { border-radius: 22px; }
+  & .sp-navigation .ant-tabs-tab-active { background: var(--apple-key); }
+  & .sp-navigation .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { color: white; }
+  & .cherry-settings .ms-provider-list {
+    margin: 6px 0 12px;
+    border: none;
+    border-radius: 24px;
+    background: #ffffff97;
+    backdrop-filter: var(--apple-blur);
+    box-shadow: var(--apple-reflection);
+  }
+  & .cherry-settings .ms-provider { border-radius: 22px; padding-inline: 10px 13px; }
+  & .cherry-settings .ms-provider.is-selected { background: #fff; color: var(--focus); box-shadow: var(--apple-reflection); }
+  & .cherry-settings .ms-detail { padding-top: 12px; }
+  & .cherry-settings .ms-detail .ant-card, & .personal-overview > .ant-card {
+    border: 0; background: #ffffffea; border-radius: 24px; box-shadow: var(--apple-reflection);
+  }
+  & .cherry-settings .ms-detail .ant-card-body { padding: 18px 20px; }
+  & :is(.ant-input-outlined,.ant-input-affix-wrapper,.settings-key,.ms-protocol) { border-radius: 13px; }
+  & .ms-search.ant-input-affix-wrapper { border-radius: 22px; background: #ffffffab; }
+  & .ms-model-row { border-radius: 12px; }
+  & .overview-return.ant-btn { margin-left: 0; background: var(--apple-glass); box-shadow: var(--apple-reflection); padding-inline: 16px; }
+  & .personal-overview .ant-card-head { border: 0; padding-top: 8px; }
+  & .personal-overview .ant-card-body { padding-block-start: 4px; }
+  & .overview-preference-result:not(.is-unknown), & .overview-type {
+    background: #ffede3;
+    border-radius: 20px;
+    padding: 5px 13px;
+    font-size: 14px;
+    justify-self: start;
+  }
+  & .overview-type { font-size: 20px; }
+  & .relationship-observations > div { border-radius: 16px; background: #52506409; margin-block: 8px; padding-inline: 6px; border: 0; }
+  & .relationship-observations .overview-memory-link { border: 0; }
+  & :is(.ms-dialog, .cherry-panel .ant-drawer-section, .conversation-popover, .cherry-context-menu, .cherry-model-selector, .cherry-skill-menu, .ant-select-dropdown) {
+    background: linear-gradient(135deg,#fffffffa,#fafaffed);
+    box-shadow: var(--apple-sheet);
+    border: 0;
+    border-radius: 20px;
+    backdrop-filter: var(--apple-blur);
+  }
+  & .conversation-popover:has(.conversation-reference-list) {
+    background: linear-gradient(145deg,#fff,#f7f7fffa);
+    box-shadow: var(--apple-sheet), inset 0 0 0 1px #ffffffe6;
+  }
+  & .cherry-panel .ant-drawer-section { border-radius: 24px 0 0 24px; }
+  & .cherry-panel .ant-drawer-mask, & .ms-dialog::backdrop { background: #21172835; }
+  & .ms-modal-footer { background: transparent; }
+  & :is(.cherry-menu-item,.cherry-model-row.ant-btn,.cherry-skill-option,.ant-select-item) { border-radius: 16px; padding-inline: 12px; min-height: 34px; }
+  & :is(.cherry-menu-item[data-highlighted],.cherry-model-row.is-active,.cherry-skill-option[data-highlighted]) { color: var(--focus); background: var(--selected); }
+  @container (max-width: 330px) {
+    & .reader-actions { border-radius: 19px; justify-content: center; }
+    & .reader-actions .ant-btn.ant-btn-default:not(:disabled) { padding-inline: 6px; }
+  }
+  @media (max-width: 1000px) {
+    & .conversation-ai-panel { background: linear-gradient(165deg, #ffe7dc, #fff 20%, #fff 80%, #e9eaf8); }
+  }
+  @media (max-width: 640px) {
+    & .conversation-ai-header { margin-inline: 8px; }
+    & .conversation-ai-header h2 { font-size: 14px; }
+    & .conversation-ai-header .conversation-icon-button { width: 35px; }
+    & .personal-overview h1 { font-size: 22px; }
+    & .overview-return.ant-btn { padding-inline: 9px; }
+    & .cherry-settings .ms-detail .ant-card-body { padding: 12px; }
+    & .app-shell.sidebar-open .ant-layout-sider-children { background: linear-gradient(white 70px,#faf9f8f2 140px); }
+  }
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+    --apple-blur: none;
+    --apple-glass: white;
+    & .app-shell.ant-layout, & .sidebar .ant-layout-sider-children { background: var(--canvas); backdrop-filter: none; }
+  }
+}

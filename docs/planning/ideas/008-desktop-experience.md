@@ -1,5 +1,37 @@
 # 008 · 桌面组件库改造
 
+## 第 4 版后续试验 · 五种桌面风格
+
+2026-12-20，维护者授权在独立工作树以 `codex/main-antd` 的 `f1e0ecf` 做本地交互对照，现待体验。固定聊天与 AI 对话、设置的模型服务、个人总览三页，对比现有 Ant Design、Apple Classic、Apple Liquid Glass、Fluent UI React v9 和 React Spectrum。保留品牌、橙色、结构、入口、名称和操作逻辑。仅使用合成资料和内存服务。试验入口独立于产品，未授权发布或选定迁移方案。
+
+在同一阅读区选择原文、管理引用、提问和重试，保留下一条草稿。模型页按原有列表与详情进入抽屉或弹窗，核对保存、取消和失败恢复。总览核对关系来源、报告与原文、返回和 Spark 示例反馈。在相同宽窄窗口逐项操作 15 种组合，保存本机截图及分轮日志，交维护者体验。
+
+### 本地体验与验证
+
+本地分支 `codex/008-desktop-style-lab` 的[独立入口](../../../src/dev/style-lab/main.tsx)复用 App、侧栏、阅读器、Cherry 输入器、模型编辑及个人总览。A 保留原控件，B/C 在现有控件上模拟 macOS 外观，D/E 分别接入微软和 Adobe 官方按钮、开关与表单输入。保留部分原控件和浮层，包括引用锚点、组合输入、菜单、抽屉及业务专用交互。原版页面、原有预览和产品打包入口均未修改。
+
+双击 `artifacts/style-lab/compare/Whomi.html` 离线试用，或在实验工作树运行 `src\dev\style-lab\Whomi.cmd` 打开 Electron。底部独立对比条用于切页、切风格及触发下一次模拟操作失败。弹窗内可切风格，切页前先退出当前弹窗。刷新恢复初始资料。画廊 `artifacts/style-lab/compare/gallery.html` 可切换 21 个截图状态，每个状态 5 张。按原版布局，宽度不超过 1000 像素时 AI 窗覆盖原文。
+
+全部材料来自[三段虚构聊天和预写报告](../../../src/dev/style-lab/fixtures.ts)。[模拟服务](../../../src/dev/style-lab/mock.ts)在内存中回应、检测、同步、保存和重放报告，Spark 为示例反馈。请勿输入真实凭据。未接入账号授权、真实模型、文件导入、图片上传、报告落盘或系统管理操作。Edge 首次交互前可能拒绝自动聚焦，点击后使用键盘。没有验证 macOS 或制作安装包。
+
+实验依赖按版本单独安装，不写入产品清单。在本地已安装依赖的工作树直接运行最后两条构建及启动命令即可。全新实验工作树可在仓库根目录执行以下命令。
+
+```powershell
+npm.cmd install --no-save --ignore-scripts --registry=https://registry.npmjs.org @fluentui/react-components@9.75.3 @adobe/react-spectrum@3.47.8
+node scripts/patch-virtua-resize.mjs
+node node_modules/electron/install.js
+node src/dev/style-lab/build.mjs
+.\src\dev\style-lab\Whomi.cmd
+```
+
+2026-12-20 的 Windows 验收使用[逐轮留档脚本](../../../src/dev/style-lab/run.mjs)。证据只存放在被忽略的 `artifacts/style-lab/runs/`，每次有独立时间戳、代码快照、构建文件摘要、启动诊断、标准输出、错误与报告。
+
+- 两次启动检查分别覆盖 9、12 个组合。首轮[交互检查](../../../src/dev/style-lab/check.mjs) 6/9 通过。A、D、E 点击停止前模拟回答已完成，按钮卸载导致三项超时。保留了各自的失败图、页面上下文与日志。缩小嵌入页面的初始化内容并调整 Playwright 子帧定位后，复测 9/9 通过，未单独验证两项改变各自的影响。
+- 检查截图另发现 D/E 弹层缺少组件库样式变量。将变量覆盖到外置浮层，补测开关几何与点击。两轮全量均 15/15 通过。最终一轮 `2026-12-20T04-10-40-845Z-check-8Ebh9E` 使用 1280×800、960×640、400×800 内容区，另留底部对比条。400 为低于原最小窗口的压力测试。105 张截图、45 次横向溢出检查，未发现被检区域溢出。
+- [Edge 离线文件检查](../../../src/dev/style-lab/edge.mjs)验证了跨风格保留展开引用与表单、切回旧对话、设置返回、暂停和继续模拟洞察、键盘移动及关闭后焦点、刷新重置。最终一轮 `2026-12-20T04-13-49-861Z-edge-fsk1fs` 还核对画廊图片解码和原型跳转，未记录页面 HTTP 请求。实验文件 SHA-256 为 `cd2ddc3da93426bb5acd4894960d740b1024465522e0b8c4902c1bd829af1e3a`。
+
+下一步由维护者在相同操作状态下试用，确认哪些控件和版式值得保留。尚未决定迁移方向。
+
 ## 第 4 版 · 桌面页面重构
 
 2026-12-19，维护者在试用第 3 版后明确授权完整重构界面，尽量采用 Ant Design 高层组件，允许调整布局和视觉风格，现有功能和操作逻辑保持不变。已核对分支 `codex/main-antd`，以 `500d8ee` 为基线。第 4 版已实现并完成本地回归，待维护者验收。

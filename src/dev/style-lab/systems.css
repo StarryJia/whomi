@@ -1,0 +1,354 @@
+/* 008 · The lab host swaps the controls. These rules integrate the existing Whomi work areas. */
+html:is([data-variant="D"], [data-variant="E"]) {
+  color: var(--text);
+  font-family: var(--ui);
+  --focus: #b83b12;
+  --tooltip-text: #fff;
+
+  .app-shell, .app-shell :is(.ant-menu, .ant-card, .ant-btn, .ant-tabs, .ant-form, .ant-input),
+  .ant-drawer, .ms-dialog, .cherry-model-selector, .lab-btn, .lab-field { font-family: var(--ui); }
+  .app-shell, .app-shell :is(.ant-card, .ant-menu, .ant-tabs, .ant-form-item-label > label) { color: var(--text); }
+  .sidebar .brand-link { isolation: auto; }
+  .sp-heading-row .sp-return { margin-inline-start: auto; }
+  /* The desktop avatar supplies its size inline. Keep the initials round in the denser rows. */
+  .sidebar .conversation-avatar.ant-avatar {
+    flex: none; width: var(--avatar-size) !important; height: var(--avatar-size) !important;
+    line-height: var(--avatar-size) !important; font-size: 13px !important;
+  }
+  .sidebar .primary-menu, .sidebar .primary-menu .ant-menu-item { background: transparent; }
+  .sidebar .nav-control.ant-btn { color: var(--text); font-weight: 400; }
+  .sidebar .nav-control.ant-btn[aria-disabled="true"] { color: var(--text-muted); }
+  .sidebar .nav-control:not([aria-disabled="true"]):hover,
+  .cherry-settings .ms-model-row:hover, .relationship-observations .overview-memory-link:hover { background: var(--hover); }
+  .sidebar .nav-control:not([aria-disabled="true"]):active, .conversation-item:active,
+  .cherry-settings .ms-provider:active { background: var(--pressed); }
+  .sidebar .conversation-toggle.ant-btn[aria-expanded="true"] { color: var(--text); background: transparent; }
+  .sidebar .control-label, .conversation-item { font-size: 14px; }
+  .sidebar .navigation-divider, .sidebar-footer { border-color: var(--line); }
+  .conversation-workspace { --conversation-soft-accent: var(--selected); }
+  .reader-actions .ant-btn { min-width: 0; gap: 6px; }
+  .reader-actions .ant-btn:is([aria-pressed="true"], [aria-expanded="true"]),
+  .conversation-reference-chip.ant-btn[aria-expanded="true"], .overview-feedback-actions .ant-btn[aria-pressed="true"] {
+    color: var(--focus); border-color: var(--focus); background: var(--selected);
+  }
+  .cherry-chat-surface [data-composer-expand-corner-line] { border-top-right-radius: 3px; }
+  .message-meta { font-variant-numeric: tabular-nums; }
+  .message-meta span:first-child { color: var(--text); font-weight: 600; }
+  .message-selected .message-meta span:first-child { color: var(--focus); }
+  .reader-selecting .message:not(.message-selected):hover::before { background: var(--hover); }
+  .cherry-settings .ms-model-row:focus-within { background: var(--hover); }
+  .cherry-settings .ms-models .cherry-model-group, .cherry-panel .cherry-model-group { padding-inline: 0; }
+  .ms-provider.is-selected .cherry-provider-more { background: transparent; }
+  .cherry-model-row.ant-btn[aria-selected="true"] { color: var(--focus); background: var(--selected); }
+  .ms-detail-title h2, .overview-type, .personal-overview h1, .sp-heading-row h1 { text-wrap: balance; }
+  .ant-btn:is(.overview-source-row, .overview-memory-link) { display: grid; height: auto; white-space: normal; text-align: left; }
+  .ant-btn.conversation-reference-jump, .overview-insight-sources .ant-btn { height: auto; white-space: normal; text-align: left; }
+  .sp-navigation .ant-tabs-tab-active .ant-tabs-tab-btn { color: var(--text); font-weight: 600; }
+  .sp-navigation .ant-tabs-tab:hover .ant-tabs-tab-btn { color: var(--focus); }
+  .tooltip { padding: 5px 10px; font-size: 12px; border-radius: 4px; }
+}
+
+/* Fluent 2: layered neutral surfaces, rounded selection bars and a strong input baseline. */
+html[data-variant="D"] {
+  --ui: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --canvas: #f5f6f8;
+  --line: #e0e0e0;
+  --text: #242424;
+  --text-muted: #616161;
+  --hover: rgb(25 38 54 / 6%);
+  --pressed: rgb(25 38 54 / 11%);
+  --selected: #fff0e9;
+  --selection-surface: #f9e2d8;
+  --radius-control: 6px;
+  --tooltip-bg: #fff;
+  --tooltip-text: #242424;
+  --small-shadow: 0 1px 2px #00000024, 0 0 2px #0000001f;
+  --menu-shadow: 0 8px 16px #00000024, 0 0 2px #0000001f;
+  --dialog-shadow: 0 16px 32px #00000024, 0 0 2px #0000001f;
+
+  .app-shell .sidebar { background: linear-gradient(155deg, #edf1f8, #f3f4f7 55%, #eceff4); border-color: #0000000f; }
+  .sidebar .nav-control.ant-btn, .sidebar .ant-menu-item { border-radius: 6px; }
+  .control-icon svg { width: 20px; height: 20px; }
+  .conversation-item { padding-inline-start: 10px; }
+  .sidebar { --avatar-size: 32px; }
+  .conversation-avatar { background: #d6e7fb; color: #274a72; font-weight: 600; }
+  .conversation-list li:nth-child(2) .conversation-avatar { background: #e1dfef; color: #4a4076; }
+  .conversation-list li:nth-child(3) .conversation-avatar { background: #d7eeea; color: #205c53; }
+  .message-self .conversation-avatar { background: #ffe1ce; color: #813611; }
+  .conversation-menu-wide .conversation-tool.ant-btn { color: var(--text); background: transparent; border-radius: 4px; }
+  .conversation-menu-wide .conversation-tool.ant-btn:hover { background: var(--hover); }
+  .sidebar .nav-control.ant-btn[aria-current="page"], .sidebar .conversation-item[aria-current="true"],
+  .cherry-settings .ms-provider.is-selected, .conversation-thread-list > button[aria-current="true"] {
+    position: relative; background: #0000000e; color: var(--text); font-weight: 600; border-radius: 6px;
+    &::before {
+      content: ""; position: absolute; inset-inline-start: 0; top: 50%; transform: translateY(-50%);
+      width: 3px; height: 20px; border-radius: 3px; background: #c44620; pointer-events: none;
+    }
+    &:hover { background: #00000016; }
+    &:active::before { height: 14px; }
+  }
+  .sidebar .nav-control[aria-current="page"] .control-label,
+  .cherry-settings .ms-provider.is-selected .ms-provider-copy strong { font-weight: 600; }
+  .sidebar .nav-control[aria-current="page"] .control-icon { color: var(--focus); }
+  .sidebar :is(.nav-control, .conversation-item):focus-visible, .ms-provider-list .ms-provider:focus-visible,
+  .relationship-observations .overview-memory-link:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+
+  .reader-header { padding-inline: 16px; padding-bottom: 12px; }
+  .reader-heading-row { gap: 8px; }
+  .reader-header h1, .conversation-ai-header h2 { font-size: 18px; font-weight: 600; }
+  .reader-actions { gap: 4px; }
+  .reader-actions .ant-btn { border-radius: 4px; min-height: 36px; height: 36px; padding-inline: 8px; font-size: 14px; }
+  .reader-actions .ant-btn:is(.reader-selection-toggle, .reader-identity-toggle) { width: 36px; padding: 0; }
+  .reader-actions .ant-btn:not([aria-pressed="true"], [aria-expanded="true"]) { border-color: transparent; background: transparent; }
+  .reader-actions .ant-btn:not(:disabled):hover { background: var(--hover); }
+  .reader-actions .ant-btn:not(:disabled):active { background: var(--pressed); }
+  .reader-actions .ant-btn:is([aria-pressed="true"], [aria-expanded="true"]) { border-color: transparent; }
+  .conversation-reader .reader-scroll { padding: 22px 20px; background: var(--canvas); }
+  .conversation-reader .message { border-radius: 6px; gap: 10px; }
+  .message-selected::before { box-shadow: inset 3px 0 #c44620; }
+  .message-meta { gap: 8px; margin-bottom: 4px; }
+  .conversation-reader .message-text, .cherry-messages .message-user .message-content-container {
+    border-radius: 8px; font-size: 14px; line-height: 1.55; padding: 9px 12px;
+    background: #fff; box-shadow: 0 1px 2px #00000012;
+  }
+  .conversation-reader .message-self .message-text,
+  .cherry-messages .message-user .message-content-container { background: #ffe7db; }
+  .cherry-messages .message-avatar { background: #fbe3d8; color: var(--focus); }
+  .cherry-messages .conversation-answer-text.markdown { font-size: 14px; line-height: 1.6; }
+  .conversation-ai-header { box-shadow: 0 2px 3px #00000008; }
+  .conversation-workspace .conversation-reference-chip, .conversation-workspace .cherry-model-trigger { border-radius: 4px; }
+  .cherry-chat-surface [data-composer-inputbar], .settings-key, .ant-input-affix-wrapper.ms-search,
+  .overview-feedback textarea.ant-input, .ant-select.ms-protocol {
+    border: 1px solid #d1d1d1; border-bottom-color: #616161; border-radius: 4px; box-shadow: none; background: white;
+    &:hover { border-color: #b3b3b3; border-bottom-color: #424242; }
+    &:focus-within { border-color: #b3b3b3; border-bottom-color: #c44620; box-shadow: inset 0 -1px #c44620; }
+  }
+  .cherry-chat-surface [data-composer-inputbar] { border-radius: 8px; }
+  .cherry-chat-surface [data-ui="chat.composer.action.send"] { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 4px; }
+  .cherry-chat-surface [data-ui="chat.composer.action.send"][aria-disabled="false"] {
+    --primary: white; background: #c44620;
+    &:hover { background: #a73716; }
+    &:active { background: #872b0f; }
+  }
+
+  .settings-page { background: #fff; }
+  .sp-heading-row h1, .personal-overview h1 { font-size: 24px; font-weight: 600; }
+  .sp-navigation .ant-tabs-ink-bar { height: 3px; border-radius: 3px; background: #c44620; }
+  .ms-workspace .ms-provider { border-radius: 6px; padding-inline-start: 12px; }
+  .ms-provider.is-selected .cherry-enabled-dot { background-color: #107c10; }
+  .ms-detail .ant-card, .personal-overview > .ant-card {
+    border: 1px solid transparent; border-radius: 8px; box-shadow: var(--small-shadow);
+  }
+  .ms-detail .ant-card-body { padding: 16px; }
+  .ms-detail .ant-form-item-label > label { font-weight: 600; }
+  .ms-connection .ant-form-item-label { padding-bottom: 4px; }
+  .cherry-settings .ms-model-row { border-radius: 4px; }
+  .cherry-settings .cherry-model-group h4, .cherry-panel .cherry-model-group h4 { font-weight: 600; color: var(--text); }
+  .settings-page .ms-field > label, .cherry-panel .ms-field > label { font-size: 14px; font-weight: 600; }
+  .personal-overview .ant-card-head { border: 0; padding: 8px 20px 0; }
+  .personal-overview .ant-card-body { padding: 4px 20px 16px; }
+  .personal-overview h2 { font-size: 18px; }
+  .overview-preference-row { padding-block: 12px; }
+  .overview-preference-name h3 { font-size: 14px; }
+  .overview-preference-name p { font-size: 12px; }
+  .overview-preference-evidence { font-size: 14px; line-height: 1.55; }
+  .overview-preference-result {
+    justify-self: start; padding: 3px 9px; border-radius: 4px; background: var(--selected);
+    font-size: 13px; color: var(--focus); font-weight: 600;
+  }
+  .overview-preference-result.is-unknown { background: var(--canvas); color: var(--text-muted); }
+  .overview-type { font-size: 22px; line-height: 28px; letter-spacing: .04em; }
+  .relationship-observations h2 { margin: 0 0 8px; }
+  .relationship-observations > div { border: 1px solid var(--line); border-radius: 6px; margin-top: 8px; }
+  .ant-btn.overview-memory-link { border: 0; border-radius: 6px; padding: 12px 16px 8px; }
+  .overview-insight-sources { padding: 0 16px 8px; }
+  .overview-insight-sources button { min-height: 24px; color: var(--focus); }
+  .overview-spark-article > h3 { margin-top: 12px; }
+  .overview-spark-observation { border-inline-start: 3px solid var(--focus); padding: 8px 12px; background: var(--selected); }
+
+  :is(.cherry-context-menu, .cherry-model-selector, .cherry-skill-menu, .conversation-popover, .exception-notice, .ant-select-dropdown) {
+    border: 1px solid #00000008; border-radius: 8px; box-shadow: var(--menu-shadow);
+  }
+  .cherry-menu-item, .cherry-model-row.ant-btn, .cherry-skill-option { font-size: 14px; min-height: 34px; border-radius: 4px; }
+  .tooltip { box-shadow: 0 2px 4px #00000024, 0 0 2px #0000001f; }
+  .ms-dialog, .reader-modal-card.ant-card { border-radius: 8px; box-shadow: var(--dialog-shadow); }
+  .ms-dialog::backdrop, .reader-modal-overlay, .cherry-panel .ant-drawer-mask { background: rgb(0 0 0 / 32%); }
+  .ms-modal-header, .ms-modal-footer { border: 0; }
+  .ms-modal-header h2, .cherry-panel .ant-drawer-title { font-weight: 600; font-size: 20px; }
+}
+
+/* Spectrum: a compact tool rail, flat document canvas and stronger hierarchy through rules. */
+html[data-variant="E"] {
+  --ui: "Adobe Clean", "Source Sans 3", "Source Sans Pro", "Segoe UI", "Microsoft YaHei UI", sans-serif;
+  --canvas: #f5f5f5;
+  --text: #222;
+  --text-muted: #626262;
+  --line: #dedede;
+  --hover: rgb(0 0 0 / 6%);
+  --pressed: rgb(0 0 0 / 12%);
+  --selected: #ffebe2;
+  --selection-surface: #ffded0;
+  --radius-control: 4px;
+  --tooltip-bg: #323232;
+
+  .lab-btn, .lab-field, .lab-switch {
+    --spectrum-accent-color-900: #c44620;
+    --spectrum-accent-color-1000: #aa3718;
+    --spectrum-accent-color-1100: #8e2f11;
+    --spectrum-alias-focus-ring-color: #c44620;
+  }
+  .sp-heading-row :is(.sp-return, .sp-category-toggle) { padding-inline: 10px; }
+  .app-shell .sidebar { --avatar-size: 26px; background: #ebebeb; border-color: #d3d3d3; }
+  .sidebar-header { height: 76px; }
+  .sidebar .sidebar-navigation, .sidebar-footer { padding-inline: 12px; gap: 4px; }
+  .sidebar .nav-control.ant-btn, .sidebar .primary-menu .ant-menu-item {
+    height: 38px; min-height: 38px; gap: 3px; border-radius: 4px;
+  }
+  .sidebar .control-icon { width: 42px; height: 38px; flex-basis: 42px; }
+  .control-icon svg { width: 18px; height: 18px; stroke-width: 1.9; }
+  .sidebar .control-label { font-weight: 500; }
+  .sidebar .navigation-divider, .sidebar-footer { border-color: #cdcdcd; }
+  .sidebar .conversation-list { gap: 2px; }
+  .sidebar .conversation-item { min-height: 38px; padding: 5px 9px; gap: 10px; }
+  .sidebar .conversation-menu-wide .conversation-tool.ant-btn {
+    width: 28px; height: 28px; flex-basis: 28px; border-radius: 4px; background: none; color: var(--text);
+  }
+  .sidebar .conversation-menu-wide .conversation-tool:hover { background: var(--hover); }
+  .sidebar .nav-control.ant-btn[aria-current="page"], .conversation-item[aria-current="true"],
+  .conversation-thread-list > button:not(.first-conversation)[aria-current="true"] {
+    color: #111; font-weight: 700; background-color: #d3d3d3; border-radius: 4px;
+    &:hover { background-color: #c9c9c9; }
+    &:active { background-color: silver; }
+  }
+  .sidebar .nav-control[aria-current="page"] .control-label { font-weight: 700; }
+  .sidebar .conversation-avatar, .conversation-reader .conversation-avatar {
+    width: 26px; height: 26px; flex-basis: 26px; font-size: 12px; font-weight: 600;
+    color: white; background: #575757; border-radius: 50%;
+  }
+  .conversation-item[aria-current] .conversation-avatar, .conversation-reader .message-self .conversation-avatar { background: #b83b12; }
+  .sidebar :is(.nav-control, .conversation-item):focus-visible, .ms-provider-list .ms-provider:focus-visible,
+  .relationship-observations .overview-memory-link:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+
+  .conversation-reader { background: var(--canvas); }
+  .reader-header, .conversation-ai-header { padding-bottom: 12px; border-color: #cdcdcd; }
+  .conversation-ai-header { padding-inline: 16px; }
+  .reader-header h1, .conversation-ai-header h2 { font-size: 19px; font-weight: 700; }
+  .reader-heading-row { gap: 12px; }
+  .reader-actions { gap: 4px; }
+  .reader-actions .ant-btn {
+    height: 32px; min-height: 32px; border-radius: 4px; font-weight: 500; font-size: 13px; padding-inline: 8px;
+  }
+  .reader-actions .ant-btn:is(.reader-selection-toggle, .reader-identity-toggle), .conversation-ai-header .conversation-icon-button {
+    width: 32px; height: 32px; min-height: 32px; padding: 0;
+  }
+  .reader-actions .ant-btn:is([aria-pressed="true"], [aria-expanded="true"]) { background: #4b4b4b; color: #fff; border-color: #4b4b4b; }
+  .reader-actions .ant-btn:is([aria-pressed="true"], [aria-expanded="true"]):hover { background: #303030; }
+  .conversation-workspace svg { stroke-width: 1.9; }
+  .conversation-reader .reader-scroll { padding: 20px; }
+  .conversation-reader .message { gap: 10px; border-radius: 0; }
+  .conversation-reader .message-list { --message-gap: 14px; }
+  .conversation-reader .message-selected::before { box-shadow: inset 3px 0 var(--focus); }
+  .message-meta { margin: 0 0 4px; gap: 8px; }
+  .conversation-reader .message-text, .cherry-messages .message-user .message-content-container {
+    border: 1px solid #dedede; background: white; border-radius: 4px; padding: 8px 10px; font-size: 14px; line-height: 1.5;
+  }
+  .conversation-reader .message-self .message-text, .cherry-messages .message-user .message-content-container {
+    border-color: transparent; background: #ffede5; box-shadow: inset -2px 0 #da552a;
+  }
+  .cherry-messages .message-avatar { color: var(--text); border-radius: 4px; background: #ebebeb; }
+  .cherry-messages .message-body-column > div:first-child { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .cherry-messages .message-body-column .conversation-answer-text.markdown { font-size: 15px; line-height: 1.7; }
+  .cherry-chat-surface [data-composer-inputbar], .settings-key, .overview-feedback textarea.ant-input,
+  .ant-select.ms-protocol, .ms-search.ant-input-affix-wrapper {
+    border-radius: 4px; border: 1px solid #b1b1b1; box-shadow: none;
+    &:hover { border-color: #808080; }
+    &:focus-within { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+  }
+  .cherry-chat-surface [data-ui="chat.composer.action.send"] { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; }
+  .cherry-chat-surface [data-ui="chat.composer.action.send"][aria-disabled="false"]:hover { background-color: var(--selected); }
+  .conversation-reference-chip.ant-btn, .cherry-chat-surface .cherry-model-trigger {
+    border-radius: 4px; color: var(--text); border: 1px solid #d5d5d5;
+  }
+  .cherry-chat-surface .cherry-model-trigger { height: 26px; }
+  .cherry-chat-surface .cherry-model-trigger:is(:hover, [data-state="open"]) { background: #eaeaea; border-color: #b1b1b1; }
+
+  .settings-page, .settings-page .sp-header, .settings-page .sp-navigation .ant-tabs-nav { background: var(--canvas); }
+  .sp-navigation .ant-tabs-ink-bar { height: 2px; background: var(--text); }
+  .sp-navigation .ant-tabs-tab-btn { color: var(--text-muted); }
+  .cherry-settings .ms-provider-list { background: var(--canvas); }
+  .cherry-settings .ms-provider { min-height: 36px; height: 36px; border-radius: 3px; }
+  .cherry-settings .ms-provider .cherry-provider-more { top: 5px; }
+  .cherry-settings .ms-provider.is-selected { background: #dedede; color: var(--text); }
+  .cherry-settings .ms-provider.is-selected strong { font-weight: 700; }
+  .cherry-settings .ms-provider.is-selected:hover { background: #d5d5d5; }
+  .cherry-settings .ms-provider .ms-provider-image { width: 22px; height: 22px; border-radius: 3px; }
+  .ms-list-heading h2, .ms-models h3 { font-size: 16px; font-weight: 700; }
+  .settings-page .ms-detail { background: white; }
+  .ms-detail-title h2 { font-weight: 700; }
+  .ms-detail .ms-detail-header, .personal-overview .ant-card-head, .relationship-observations h2 {
+    padding-bottom: 12px; border-bottom: 3px solid #323232; border-radius: 0;
+  }
+  .ms-detail .ant-card, .personal-overview > .ant-card { border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .ms-detail .ant-card-body { padding: 0; }
+  .cherry-settings .ms-connection .ant-form-item-label { padding-bottom: 3px; }
+  .cherry-settings .ms-connection .ant-form-item-label > label, .ms-field > label { color: #4b4b4b; font-size: 12px; font-weight: 500; }
+  .cherry-settings .ms-models { border-top: 1px solid var(--line); padding-top: 16px; }
+  .cherry-settings .cherry-model-group h4, .cherry-panel .cherry-model-group h4 { font-size: 12px; background: #f5f5f5; padding: 4px 8px; border-block: 1px solid var(--line); }
+  .cherry-settings .ms-model-row { padding: 4px 8px; border-bottom: 1px solid #eaeaea; }
+  .cherry-model-name strong { font-size: 14px; }
+
+  .home.overview-home { background: #fff; }
+  .sp-heading-row h1, .personal-overview h1 { font-size: 26px; font-weight: 700; letter-spacing: -.02em; }
+  .personal-overview h2 { font-size: 19px; font-weight: 700; }
+  .personal-overview .ant-card-head { min-height: 44px; padding-inline: 0; }
+  .personal-overview .ant-card-head-title { padding-block: 0; }
+  .personal-overview .ant-card-body { padding: 0; }
+  .overview-preference-row { padding-block: 13px; }
+  .overview-preference-name h3 { font-size: 15px; font-weight: 700; }
+  .overview-preference-name p { font-size: 12px; }
+  .overview-preference-result { color: var(--text); font-size: 15px; }
+  .overview-preference-result:not(.is-unknown)::before {
+    content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #d84d20; margin-inline-end: 8px; vertical-align: 2px;
+  }
+  .overview-preference-evidence { color: #424242; font-size: 14px; line-height: 1.6; }
+  .overview-type { font-size: 24px; letter-spacing: .04em; font-weight: 700; }
+  .relationship-observations h2 { margin-bottom: 0; }
+  .relationship-observations .overview-memory-link { padding: 12px 4px 6px; font-weight: 400; }
+  .relationship-observations > div:first-of-type .overview-memory-link { border-top: 0; }
+  .overview-memory-type b { font-size: 15px; color: var(--text); }
+  .overview-insight-sources { padding: 0 4px 8px; }
+  .overview-insight-sources .ant-btn { min-height: 24px; font-size: 13px; color: var(--focus); }
+  .overview-insight-sources .ant-btn:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .overview-sparks { margin-top: 32px; }
+  .overview-spark-article > h3 { margin-top: 24px; font-size: 22px; font-weight: 700; }
+  .overview-spark-scene h4 { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+
+  :is(.conversation-popover, .cherry-context-menu, .cherry-model-selector, .cherry-skill-menu, .exception-notice, .ant-select-dropdown) {
+    border-radius: 4px; border: 1px solid #cacaca; box-shadow: 0 1px 4px rgb(0 0 0 / 16%);
+  }
+  .cherry-context-menu, .cherry-skill-menu { padding: 4px 0; }
+  .cherry-menu-item, .cherry-skill-option, .cherry-model-row.ant-btn { min-height: 32px; padding-inline: 12px; font-size: 14px; border-radius: 0; }
+  .cherry-menu-item[data-highlighted], .cherry-skill-option[data-highlighted] { background: #eaeaea; }
+  .ms-dialog, .reader-modal-card.ant-card { border-radius: 4px; box-shadow: 0 4px 16px rgb(0 0 0 / 18%); }
+  .ms-dialog::backdrop, .reader-modal-overlay, .cherry-panel .ant-drawer-mask { background: rgb(0 0 0 / 45%); }
+  .ms-modal-header h2, .cherry-panel .ant-drawer-title { font-size: 20px; font-weight: 700; }
+  .cherry-panel .ant-drawer-header, .ms-dialog .ms-modal-header { border-bottom: 2px solid #dedede; }
+  .cherry-panel .ant-drawer-footer, .ms-dialog .ms-modal-footer { border-top: 1px solid #dedede; }
+}
+
+@media (max-width: 640px) {
+  html:is([data-variant="D"], [data-variant="E"]) {
+    .app-shell .home.overview-home { padding: 16px; }
+    .app-shell .reader-header { padding-inline: 12px; }
+    .reader-actions .ant-btn { padding-inline: 5px; font-size: 12px; gap: 3px; }
+    .reader-actions .ant-btn:is(.reader-selection-toggle, .reader-identity-toggle) { width: 32px; padding: 0; }
+    .reader-actions svg { width: 16px; height: 16px; }
+    .settings-page .cherry-settings .ms-detail { padding-inline: 14px; }
+    .conversation-ai-header { padding-inline: 8px; }
+    .conversation-ai-header h2 { font-size: 16px; }
+    .personal-overview h1 { font-size: 20px; padding-left: 12px; }
+    .personal-overview .ant-card-head { padding-inline: 0; }
+    .personal-overview h2 { font-size: 16px; }
+  }
+  html[data-variant="D"] .personal-overview :is(.ant-card-head, .ant-card-body) { padding-inline: 12px; }
+}

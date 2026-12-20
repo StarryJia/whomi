@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; frame-src 'self' about:; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Whomi · 五种风格对照</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #f5f7f9; font: 13px 'Segoe UI', 'Microsoft YaHei', sans-serif }
+iframe { display: block; border: 0; width: 100%; height: calc(100dvh - 56px) }
+footer { display: flex; align-items: center; justify-content: center; gap: clamp(8px,1.6vw,32px); background: #202125; color: #fff; height: 56px; padding: 0 12px }
+footer { app-region: drag }
+nav, button { app-region: no-drag }
+nav { display: flex; gap: 3px; align-items: center }
+button { appearance: none; background: none; border: 1px solid transparent; color: #dddfe4; border-radius: 7px; min-height: 32px; font: inherit; padding: 0 10px; cursor: pointer; white-space: nowrap }
+button:hover { background: #ffffff14; color: white }
+button:focus-visible { outline: 2px solid #fa9870; outline-offset: 1px }
+button[aria-pressed=true] { color: #202125; background: #fcfcfd; font-weight: 600 }
+#styles b { font: 600 13px 'Segoe UI', sans-serif; color: #ffaa85 }
+#styles [aria-pressed=true] b { color: #b83b12 }
+#pages { border-inline-start: 1px solid #ffffff29; padding-left: 12px }
+#pages button[aria-pressed=true] { background: #ffffff20; color: white }
+#fault { color: #ccd0d6; border-color: #ffffff30; font-size: 12px }
+#fault[aria-pressed=true] { color: #ffdfd0; background: #713723; border-color: #f49b75 }
+small { font-size: 12px; color: #c3c5cb; white-space: nowrap }
+@media(max-width:1160px) { button { padding: 0 7px } small { display:none } }
+@media(max-width:990px) { #styles button:not([aria-pressed=true]) span { display:none } }
+@media(max-width:760px) {
+  iframe { height:calc(100dvh - 84px) }
+  footer { height:84px; flex-wrap:wrap; gap:0 10px; align-content:space-evenly; padding:0 2px }
+  #styles { width:100%; justify-content:center }
+  #styles button { padding:0 10px }
+  #pages { border:0; padding:0 }
+  button { padding:0 5px; font-size:12px }
+}
+</style>
+<body>
+<iframe title="Whomi" sandbox="allow-scripts allow-forms"></iframe>
+<footer aria-label="原型对照">
+  <small>离线模拟 · 请勿填真密钥</small>
+  <nav id="styles" aria-label="界面风格"></nav>
+  <nav id="pages" aria-label="页面">
+    <button value="chat">聊天与 AI</button><button value="models">模型服务</button><button value="overview">个人总览</button>
+  </nav>
+  <button id="fault" aria-pressed="false" title="下一次模拟回复、保存、检测或同步会失败，重试可恢复">下次失败</button>
+</footer>
+<script>
+const frame = document.querySelector('iframe')
+const styles = document.querySelector('#styles')
+const pages = document.querySelector('#pages')
+const fault = document.querySelector('#fault')
+const variants = ['Ant Design','Apple Classic','Liquid Glass','Fluent 2','Spectrum']
+const keys = 'ABCDE'
+const query = new URLSearchParams(location.hash.slice(1) || location.search)
+let key = /^[A-E]$/.test(query.get('variant')) ? query.get('variant') : 'A'
+let page = ['chat','models','overview'].includes(query.get('page')) ? query.get('page') : 'chat'
+const send = data => frame.contentWindow.postMessage(data, '*')
+function show() {
+  for (const el of styles.children) el.setAttribute('aria-pressed', String(el.value === key))
+  for (const el of pages.children) el.setAttribute('aria-pressed', String(el.value === page))
+  const hash = 'variant=' + key + '&page=' + page
+  if (location.hash !== '#' + hash) history.replaceState(null, '', '#' + hash)
+}
+function change(next) {
+  key = next
+  show()
+  send({ key })
+}
+function cycle(direction) {
+  change(keys[(keys.indexOf(key) + direction + keys.length) % keys.length])
+}
+variants.forEach((name, i) => {
+  const button = document.createElement('button')
+  button.innerHTML = '<b>' + keys[i] + '</b><span>　' + name + '</span>'
+  button.value = keys[i]
+  button.title = keys[i] + ' · ' + name
+  button.setAttribute('aria-label', button.title)
+  button.onclick = () => change(button.value)
+  styles.append(button)
+})
+for (const el of pages.children) el.onclick = () => send({ page: el.value })
+fault.onclick = () => {
+  const value = fault.getAttribute('aria-pressed') !== 'true'
+  fault.setAttribute('aria-pressed', String(value))
+  send({ fault: value })
+}
+document.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault() })
+document.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') cycle(e.key === 'ArrowLeft' ? -1 : 1)
+})
+window.addEventListener('message', event => {
+  if (event.source !== frame.contentWindow || !event.data) return
+  const data = event.data
+  if (data.load) send({ html: application })
+  if (data.ready) send({ key, page })
+  if (data.current) { page = data.current; show() }
+  if (data.cycle) cycle(data.cycle)
+  if (data.fault === false) fault.setAttribute('aria-pressed','false')
+})
+show()
+const application = /*application*/
+frame.srcdoc = `<!doctype html><script>
+addEventListener('message', e => {
+  if (e.source !== parent || typeof e.data?.html !== 'string') return
+  document.open()
+  document.write(e.data.html)
+  document.close()
+})
+parent.postMessage({load:true}, '*')
+<\/script>`
+</script>
+</body></html>
