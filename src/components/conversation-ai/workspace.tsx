@@ -2,13 +2,13 @@ import Button from '../ui/button'
 import Alert from 'antd/es/alert'
 import Card from 'antd/es/card'
 import Flex from 'antd/es/flex'
-import { Toolbar } from '../../../packages/whomi-ui'
+import { IconButton, Toolbar, Tooltip } from '../../../packages/whomi-ui'
 import Progress from 'antd/es/progress'
 import { BoundaryError } from '../../shared/boundary-error'
 import { presentDiagnosticFailure as errorText, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
 import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react'
 import { createPortal, flushSync } from 'react-dom'
-import { ArrowRight, Pause, Play, Box, Check, ChevronDown, FileText, MessageCircle, PanelLeft, RotateCw, Square, SquarePen, X } from 'lucide-react'
+import { ArrowRight, Pause, Play, Box, Check, ChevronDown, FileText, ListX, MessageCircle, PanelLeft, RotateCw, Square, SquarePen, X } from 'lucide-react'
 import * as Select from '@radix-ui/react-select'
 import type { ReferenceRange } from './selection'
 import type { ConversationAiAdapter, ConversationRequest, RestoredConversationTurn } from './types'
@@ -37,10 +37,10 @@ function discardPreparation(adapter: ConversationAiAdapter | undefined, token: s
   void adapter?.discardAnalysisPreparation?.(token).catch(() => {})
 }
 
-function Popover({ anchor, label, children, onClose, above = false, alignStart = false, onMouseEnter, onMouseLeave, id, focusOnOpen }: {
+function Popover({ anchor, label, children, onClose, above = false, alignStart = false, onMouseEnter, onMouseLeave, id, focusOnOpen, hint }: {
   anchor: RefObject<HTMLElement | null>; label: string; children: ReactNode; onClose: () => void; above?: boolean; alignStart?: boolean
   onMouseEnter?: () => void; onMouseLeave?: () => void
-  id?: string; focusOnOpen?: boolean
+  id?: string; focusOnOpen?: boolean; hint?: string
 }) {
   const body = useRef<HTMLDivElement>(null)
   useEffect(() => { if (focusOnOpen) body.current?.focus({ preventScroll: true }) }, [focusOnOpen])
@@ -90,8 +90,12 @@ function Popover({ anchor, label, children, onClose, above = false, alignStart =
       document.removeEventListener('keydown', escape, true)
     }
   }, [anchor, above, alignStart, ownerId])
-  return createPortal(<ConversationPopoverOwner.Provider value={ownerId}><div id={id} ref={body} tabIndex={focusOnOpen ? -1 : undefined} className="conversation-popover w-sheet" role="region" aria-label={label}
-    style={position} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>{children}</div></ConversationPopoverOwner.Provider>, document.body)
+  const sheet = <div id={id} ref={body} tabIndex={focusOnOpen ? -1 : undefined} className="conversation-popover w-sheet" role="region" aria-label={label}
+    style={position} onMouseEnter={onMouseEnter} onMouseLeave={onMouseLeave}>{children}</div>
+  return createPortal(<ConversationPopoverOwner.Provider value={ownerId}>
+    {hint === undefined ? sheet : <Tooltip title={hint} placement="topRight" open={!!hint} trigger={[]} arrow={false}
+      styles={{ root: { pointerEvents: 'none' } }}>{sheet}</Tooltip>}
+  </ConversationPopoverOwner.Provider>, document.body)
 }
 
 function References({ references, savedIds, onJump, onClear, onRemove, locked = false }: {
@@ -100,6 +104,15 @@ function References({ references, savedIds, onJump, onClear, onRemove, locked = 
   locked?: boolean
 }) {
   const [open, setOpen] = useState<'hover' | 'pinned' | false>(false)
+  // 预览占满窄窗时，把提示放在整个浮层上方，避免反向定位后覆盖原文和相邻按钮。
+  const [hint, setHint] = useState<'clear' | ReferenceRange>()
+  const hintIndex = hint && hint !== 'clear' ? references.findIndex(item => item.id === hint.id) : -1
+  const removeLabel = (index: number) => `移除第 ${index + 1} 组引用`
+  const hintText = hint === 'clear' ? '清空全部引用' : hintIndex >= 0 ? removeLabel(hintIndex) : ''
+  const hintEvents = (target: 'clear' | ReferenceRange) => ({
+    onMouseEnter: () => setHint(target), onMouseLeave: () => setHint(undefined),
+    onFocus: () => setHint(target), onBlur: () => setHint(undefined),
+  })
   const anchor = useRef<HTMLButtonElement>(null)
   const clearButton = useRef<HTMLButtonElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -127,8 +140,14 @@ function References({ references, savedIds, onJump, onClear, onRemove, locked = 
       }}>
       <FileText aria-hidden="true" />{count} {onClear ? '组引用' : '条引用'}<ChevronDown aria-hidden="true" />
     </Button>
-    {onClear && <Button ref={clearButton} type="text" disabled={locked} className="conversation-icon-button" aria-label="清空全部引用" title="清空全部引用" onClick={onClear}><X aria-hidden="true" /></Button>}
-    {open && <Popover id={popoverId} anchor={anchor} above alignStart={!!onClear} label="引用预览" onClose={() => setOpen(false)} onMouseEnter={keep} onMouseLeave={leave}>
+    {onClear && <Tooltip title="清空全部引用" placement="top" open={!open && hint === 'clear'} trigger={[]} styles={{ root: { pointerEvents: 'none' } }}>
+      <Button ref={clearButton} type="text" size="small" disabled={locked} className="conversation-reference-clear"
+        aria-label="清空全部引用" {...hintEvents('clear')} icon={<ListX size={16} aria-hidden="true" />} onClick={onClear}>
+        <span className="conversation-reference-clear-label">清空全部</span>
+      </Button>
+    </Tooltip>}
+    {open && <Popover id={popoverId} anchor={anchor} above alignStart={!!onClear} label="引用预览" hint={onClear ? hintText : undefined}
+      onClose={() => { setHint(undefined); setOpen(false) }} onMouseEnter={keep} onMouseLeave={leave}>
       <div ref={list} className="conversation-reference-list" onKeyDown={event => {
         if (event.key !== 'Tab') return
         const buttons = event.currentTarget.querySelectorAll('button')
@@ -139,19 +158,20 @@ function References({ references, savedIds, onJump, onClear, onRemove, locked = 
         next?.focus()
       }}>{references.map((reference, index) => {
         const first = reference.messages[0]
-        const removeLabel = `移除第 ${index + 1} 组引用`
         return <div key={reference.id} className="conversation-reference-row">
           <Button type="text" className="conversation-reference-jump" onClick={() => { setOpen(false); onJump(ids, first?.id) }}>
             <FileText aria-hidden="true" /><span><strong>引用 {index + 1} · {first?.senderName ?? '消息'}</strong>
             <span className="conversation-reference-summary"><span>{first?.text || '查看原文'}</span><small>· 共 {reference.messages.length} 条消息</small></span></span>
           </Button>
-          {onRemove && <Button type="text" disabled={locked} className="conversation-icon-button conversation-reference-remove" aria-label={removeLabel} title={removeLabel} onClick={() => {
-            const buttons = list.current?.querySelectorAll<HTMLButtonElement>('.conversation-reference-remove')
-            const neighbor = buttons?.[index + 1] ?? buttons?.[index - 1]
-            neighbor?.focus({ preventScroll: true })
-            setOpen(neighbor ? 'pinned' : false)
-            onRemove(reference.id)
-          }}><X aria-hidden="true" /></Button>}
+          {onRemove && <IconButton disabled={locked} className="conversation-icon-button conversation-reference-remove"
+              aria-label={removeLabel(index)} {...hintEvents(reference)}
+              icon={<X size={16} aria-hidden="true" />} onClick={() => {
+                const buttons = list.current?.querySelectorAll<HTMLButtonElement>('.conversation-reference-remove')
+                const neighbor = buttons?.[index + 1] ?? buttons?.[index - 1]
+                neighbor?.focus({ preventScroll: true })
+                setOpen(neighbor ? 'pinned' : false)
+                onRemove(reference.id)
+              }} />}
         </div>
       })}</div>
     </Popover>}

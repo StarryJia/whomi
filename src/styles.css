@@ -156,11 +156,12 @@ body:has(.desktop-shell) .cherry-panel-header { padding-top: calc(var(--desktop-
   height: var(--sidebar-toggle-icon-size);
   stroke-width: 1.7;
 }
-.brand-symbol, .brand-wordmark { position: relative; display: block; flex: 0 0 auto; overflow: hidden; mix-blend-mode: multiply; }
+.brand-symbol, .brand-wordmark { position: relative; display: block; flex: 0 1 auto; min-width: 0; overflow: hidden; mix-blend-mode: multiply; }
+.brand-symbol img, .brand-wordmark img { position: absolute; height: auto; max-width: none; left: 50%; top: 50%; transform: translate(-50%, -50%); }
 .brand-symbol { width: var(--control-size); height: var(--control-size); }
-.brand-symbol img { position: absolute; width: 50px; height: 50px; max-width: none; left: -1px; top: -1px; }
+.brand-symbol img { width: calc(100% * 50 / 48); }
 .brand-wordmark { width: 90px; height: 26px; }
-.brand-wordmark img { position: absolute; width: 108px; height: 54px; max-width: none; left: -9px; top: -15px; }
+.brand-wordmark img { width: 120%; }
 
 .sidebar .primary-menu.ant-menu { flex: none; border-inline-end: 0; }
 .sidebar .primary-menu .ant-menu-item { padding-inline: 0; }
@@ -250,7 +251,7 @@ body:has(.desktop-shell) .cherry-panel-header { padding-top: calc(var(--desktop-
 
 .tooltip {
   z-index: 50;
-  max-width: min(250px, calc(100vw - 24px));
+  max-width: min(250px, var(--radix-tooltip-content-available-width, calc(100vw - 24px)));
   padding: var(--space-2) var(--space-3);
   color: var(--tooltip-text);
   background: var(--tooltip-bg);

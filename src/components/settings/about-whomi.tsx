@@ -1,6 +1,7 @@
-import { ActionRow, Button, IconButton, ReadingCard, Tooltip } from '../../../packages/whomi-ui'
+import { ActionRow, Button, ReadingCard } from '../../../packages/whomi-ui'
 import { useEffect, useState } from 'react'
-import { ArrowUpRight, Copy, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, Copy } from 'lucide-react'
+import { RefreshButton } from './refresh-button'
 import symbol from '../../../assets/branding/whomi-symbol.png'
 import wordmark from '../../../assets/branding/whomi-wordmark.png'
 import type { Diagnostics, SettingsApi } from '../../shared/settings-contract'
@@ -50,10 +51,7 @@ export function AboutWhomi({ api, debug, onDebug, onBusy }: { api: SettingsApi; 
         </>}
         <ActionRow role="group" aria-label="诊断操作">
           {diagnostics && <Button icon={<Copy size={16} aria-hidden="true" />} disabled={loading} onClick={() => void copy()}>复制诊断信息</Button>}
-          <Tooltip title="重新读取诊断信息" trigger={['hover', 'focus']}>
-            <IconButton type="default" aria-label="重新读取诊断信息" icon={<RefreshCw size={16} aria-hidden="true" />}
-              loading={loading} aria-busy={loading} aria-disabled={loading} onClick={() => setAttempt(value => value + 1)} />
-          </Tooltip>
+          <RefreshButton label="重新读取诊断信息" loading={loading} onClick={() => setAttempt(value => value + 1)} />
           <span role="status">{loading ? '正在读取诊断信息…' : copied ? '已复制。' : ''}</span>
         </ActionRow>
         {error && <ExceptionNotice className="ms-error" title={error} noticeKey="debug-diagnostics" />}

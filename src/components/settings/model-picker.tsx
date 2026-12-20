@@ -2,10 +2,11 @@
 import { ActionRow, Button } from '../../../packages/whomi-ui'
 import Input, { type InputRef } from 'antd/es/input'
 import { useEffect, useEffectEvent, useRef, useState } from 'react'
-import { Minus, RefreshCw, Search, X } from 'lucide-react'
+import { Minus, Search, X } from 'lucide-react'
 import type { CatalogModel, Provider, SettingsApi, SettingsModel } from '../../shared/settings-contract'
 import { errorText, isModelBusy } from './common'
 import { ProviderSettingsDrawer } from './cherry-primitives'
+import { RefreshButton } from './refresh-button'
 import { ExceptionNotice } from '../ui/exception-notices'
 import { getDefaultGroupName } from './cherry-model-naming'
 
@@ -64,7 +65,11 @@ export function ModelPicker({ api, provider, models, onSynced, onClose, onAdded,
     } finally { setBusy(false) }
   }
   return <ProviderSettingsDrawer title={`${provider.name} 模型`} onClose={onClose} busy={busy} wide footer={<><Button className="ms-button" disabled={busy} onClick={onClose}>取消</Button><Button type="primary" className="ms-button" disabled={busy || loading || !selected.length} onClick={() => void apply(selected, false)}>{busy ? '处理中…' : selected.length ? `添加 ${selected.length} 项` : '添加'}</Button></>}>
-    <section className="cherry-model-sync" aria-label="同步模型列表"><div className="cherry-sync-toolbar"><Input className="ms-search" prefix={<Search size={14} />} ref={search} aria-label="搜索模型" placeholder="搜索模型" disabled={busy || loading} value={query} onChange={event => setQuery(event.target.value)} suffix={query && <Button type="text" className="ms-icon" aria-label="清空模型搜索" disabled={busy || loading} onClick={() => { setQuery(''); search.current?.focus() }}><X size={14} /></Button>} /><Button type="text" className="ms-icon" aria-label="刷新模型列表" disabled={busy || loading} onClick={() => { setRetry(null); setAttempt(value => value + 1) }}><RefreshCw size={14} /></Button></div>
+    <section className="cherry-model-sync" aria-label="同步模型列表">
+      <div className="cherry-sync-toolbar">
+        <Input className="ms-search" prefix={<Search size={14} />} ref={search} aria-label="搜索模型" placeholder="搜索模型" disabled={busy || loading} value={query} onChange={event => setQuery(event.target.value)} suffix={query && <Button type="text" className="ms-icon" aria-label="清空模型搜索" disabled={busy || loading} onClick={() => { setQuery(''); search.current?.focus() }}><X size={14} /></Button>} />
+        <RefreshButton label="刷新模型列表" loading={loading} disabled={busy || loading} onClick={() => { setRetry(null); setAttempt(value => value + 1) }} />
+      </div>
       <ActionRow role="group" className="cherry-sync-filters" aria-label="模型筛选">{([{ id: 'all', label: '全部', count: all.length }, { id: 'added', label: '已添加', count: local.length }, { id: 'stale', label: '已失效', count: stale.length }] as const).filter(item => item.id !== 'stale' || item.count > 0).map(item => <Button type="text" key={item.id} className="ms-text-button w-nav-item" disabled={busy} aria-pressed={filter === item.id} onClick={() => setFilter(item.id)}>{item.label + ' ' + item.count}</Button>)}<Button type="link" className="ms-text-button" disabled={busy || loading || !selectable.length} onClick={() => select(selectable, !allSelected)}>{allSelected ? '取消全选' : '全选'}</Button></ActionRow>
       {loading && <p role="status" className="ms-hint">正在读取模型…</p>}
       {error && <div><ExceptionNotice title={retry?.remove ? '无法移除模型' : '同步模型失败'} detail={error} className="ms-error" /><Button className="ms-button" disabled={busy || loading || !!retry && !retry.remove && !selected.length} onClick={() => { if (retry) void apply(retry.remove ? retry.entries : selected, retry.remove, retry.stop); else setAttempt(value => value + 1) }}>{retry?.stop ? '停止任务并重试' : retry ? '重试剩余模型' : '重试同步'}</Button></div>}

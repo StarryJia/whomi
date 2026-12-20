@@ -13,7 +13,7 @@
 .cherry-enabled-dot { width:6px; height:6px; border-radius:50%; flex:0 0 6px; background:#38834d; }
 .cherry-settings .cherry-provider-more { width:26px; height:26px; position:absolute; right:4px; top:9px; opacity:0; }
 .cherry-settings .ms-provider:hover .cherry-provider-more,.cherry-settings .ms-provider:focus-within .cherry-provider-more { opacity:1; }
-.cherry-settings .ms-provider:hover .cherry-enabled-dot,.cherry-settings .ms-provider:focus-within .cherry-enabled-dot { opacity:0; }
+.cherry-settings .ms-provider:has(.cherry-provider-more):is(:hover, :focus-within) .cherry-enabled-dot { opacity:0; }
 .cherry-settings .ms-detail { padding:24px; background:var(--canvas); }
 .settings-page .cherry-settings .ms-detail-header { margin-bottom:12px; }
 .cherry-settings .ms-detail-title h2 { font-size:20px; font-weight:600; line-height:1.4; }

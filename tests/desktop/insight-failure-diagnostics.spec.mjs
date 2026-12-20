@@ -86,8 +86,10 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制错误�
       const notice = page.getByRole('region', { name: '异常提醒' })
       const expected = failure.detail ?? failure.expected
       const detail = notice.locator('.insight-notice-message')
-      await expect(detail).toBeVisible({ timeout: 40_000 })
-      await expect.poll(() => detail.textContent()).toBe(expected)
+      // A 503 may take two automatic retries before this attempt's final message appears.
+      await expect(detail).toHaveText(expected, { timeout: 40_000 })
+      await expect(detail).toBeVisible()
+      expect(await detail.textContent()).toBe(expected)
       const task = await page.evaluate(async () => (await window.whomi.ai.listAnalyses())[0])
       expect(task).toMatchObject({ state: 'failed', error: expected, failureAtMs: expect.any(Number), failureOperationId: expect.any(String) })
       await expect(notice.getByRole('alert')).toHaveText('洞察 #' + task.id + ' 生成失败')
@@ -106,8 +108,16 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制错误�
         await notice.getByRole('button', { name: '收起', exact: true }).click()
       }
       assertPrivate(await notice.innerText())
+      if (index === 1) {
+        await open.focus()
+        await page.keyboard.press('Tab')
+        await expect(copy).toBeFocused()
+      } else await copy.hover()
+      await expect(notice.getByRole('tooltip').filter({ hasText: '复制错误' })).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: info.outputPath('copy-hint-' + (index + 1) + '.png'), animations: 'disabled' })
       await copy.click()
       await expect(notice.getByRole('button', { name: '已复制' })).toBeVisible()
+      await expect(notice.getByRole('status')).toHaveText('已复制')
       // Windows 剪贴板会把多行纯文本的换行符规范为 \r\n。
       expect((await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n')).toBe(expected)
       await expect.poll(async () => (await activeJournal(logs)).some(r => r.opId === task.failureOperationId && r.event === 'op.end')).toBe(true)
@@ -127,6 +137,7 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制错误�
       await page.screenshot({ path: info.outputPath('failure-' + (index + 1) + '.png'), animations: 'disabled' })
       attempts.push({ id: task.id, operationId: task.failureOperationId, path })
       await notice.getByRole('button', { name: '关闭提醒' }).click()
+      await expect(detail).toHaveCount(0)
     }
     expect(new Set(attempts.map(item => item.id)).size).toBe(1)
     expect(new Set(attempts.map(item => item.operationId)).size).toBe(cases.length)

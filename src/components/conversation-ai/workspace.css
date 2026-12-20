@@ -97,9 +97,15 @@
 .conversation-composer-handoff > button, .conversation-reopen { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface); color: var(--text-muted); font-size: 13px; cursor: pointer; }
 .conversation-reopen { margin: 0 auto 8px; display: flex; }
 .conversation-composer-handoff > button:hover, .conversation-reopen:hover { background: var(--hover); color: var(--text); }
-.conversation-references { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
-[data-composer-inputbar] > .conversation-references { margin-inline: 15px; max-width: calc(100% - 30px); align-self: flex-start; }
+.conversation-references { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
+[data-composer-inputbar]:has(> .conversation-references) { container: composer / inline-size; }
+[data-composer-inputbar] > .conversation-references { margin-inline: 15px 38px; max-width: calc(100% - 53px); align-self: flex-start; }
 .conversation-reference-chip.ant-btn { gap: 6px; min-height: 28px; font-size: 12px; }
+.conversation-reference-clear.ant-btn { min-height: 32px; gap: 5px; color: var(--text-muted); font-size: 13px; }
+@container composer (max-width: 282px) {
+  .conversation-reference-clear.ant-btn { flex: 0 0 32px; padding: 0; }
+  .conversation-reference-clear-label { display: none; }
+}
 .conversation-reference-chip[aria-expanded='true'] { background: var(--conversation-soft-accent); border-color: var(--conversation-accent); }
 .conversation-reference-chip svg:last-child { width: 14px; }
 .conversation-popover { position: fixed; z-index: 65; width: min(360px, calc(100vw - 16px)); max-height: min(440px, calc(100svh - 16px)); padding: 16px; overflow: auto; border-radius: 12px; background: var(--surface); color: var(--text); box-shadow: 0 8px 28px rgb(38 48 61 / 15%); font-size: 14px; line-height: 1.6; animation: conversation-popover-in 150ms var(--ease-sidebar); }

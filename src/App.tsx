@@ -514,7 +514,7 @@ function HomeShell({ conversations, overview, saveFeedback,
         {open && !isMobile && navPane.divider}
         <header className="sidebar-header">
           {open ? <>
-            <Tooltip content="返回首页" side="bottom">
+            <Tooltip content="返回首页" trailingWidth={48 + 4}>
             <a className="brand-link" href="#main-content" aria-label="Whomi 首页" aria-disabled={settingsLocked || undefined} onClick={goHome}>
               <span className="brand-symbol" aria-hidden="true"><img ref={brandImageRef} src={symbol} alt="" width="1254" height="1254" /></span>
               <span className="brand-wordmark" aria-hidden="true"><img src={wordmark} alt="" width="1774" height="887" /></span>

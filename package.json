@@ -1,7 +1,7 @@
 {
   "name": "whomi",
   "private": true,
-  "version": "1.0.0-rc.1",
+  "version": "1.0.0-rc.2",
   "type": "module",
   "scripts": {
     "postinstall": "node scripts/patch-virtua-resize.mjs",

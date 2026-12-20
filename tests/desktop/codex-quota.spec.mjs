@@ -25,9 +25,11 @@ for (const width of [1280, 960, 360]) test(`方案 C 在 ${width} 像素完成�
         const fixture = globalThis.quotaFixture
         if (method === 'get') value = snapshot
         else if (method === 'getAccountStatus') value = { state: 'connected', accountId: 'fixture', email: 'whomi@example.invalid' }
+        else if (method === 'getAccountUsage' && fixture.mode === 'local-error') return { ok: false, error: { code: 'OPERATION_FAILED', action: '读取失败，请重试。' } }
         else if (method === 'getAccountUsage') value = { requests: 10, inputTokens: 603141, outputTokens: 44980, partial: false }
         else if (method === 'getCodexQuota') {
           const action = args[1]
+          if (action === 'disconnect' && fixture.mode === 'disconnecting') await new Promise(done => { fixture.finishDisconnect = done })
           if (action === 'disconnect') { fixture.connected = false; fixture.pending?.({ state: 'disconnected' }); fixture.pending = null; value = { state: 'disconnected' } }
           else if (action === 'read' && !fixture.connected) value = { state: 'disconnected' }
           else if (fixture.mode === 'pending') value = await new Promise(done => { fixture.pending = done })
@@ -55,11 +57,22 @@ for (const width of [1280, 960, 360]) test(`方案 C 在 ${width} 像素完成�
     await page.getByLabel('搜索服务商', { exact: true }).fill('codex')
     await button('OpenAI Codex').click()
     await expect(button('连接本机 Codex 用量')).toBeVisible()
+    if (width === 1280) {
+      const provider = button('OpenAI Codex')
+      const dot = provider.locator('.cherry-enabled-dot')
+      await provider.hover()
+      await expect(dot).toHaveCSS('opacity', '1')
+      await page.mouse.move(1, 1)
+      await provider.focus()
+      await expect(dot).toHaveCSS('opacity', '1')
+      await shot('codex-dot')
+    }
     await shot('disconnected')
     await button('连接本机 Codex 用量').focus()
     await page.keyboard.press('Enter')
     await expect(page.getByRole('meter', { name: '每周额度' })).toHaveAttribute('aria-valuenow', '62')
     await expect(button('刷新额度')).toBeFocused()
+    await expect(page.getByRole('tooltip').filter({ hasText: '刷新额度' })).toBeVisible()
     await expect(page.getByRole('meter')).toHaveCount(1)
     await shot('pro')
     await page.getByText('本机使用记录', { exact: true }).click()
@@ -69,7 +82,21 @@ for (const width of [1280, 960, 360]) test(`方案 C 在 ${width} 像素完成�
       check()
     }))).toBe(false)
     await expect(page.getByText('603,141')).toBeVisible()
+    await button('刷新本机用量').hover()
+    await expect(page.getByRole('tooltip').filter({ hasText: '刷新本机用量' })).toBeVisible()
     await shot('local-records')
+    await mode('local-error')
+    await button('刷新本机用量').click()
+    await expect(button('重读本机用量')).toBeEnabled()
+    await expect(page.getByText('603,141')).toBeVisible()
+    await button('重读本机用量').scrollIntoViewIfNeeded()
+    const retryBox = await button('重读本机用量').boundingBox()
+    const valueBox = await page.getByText('603,141').boundingBox()
+    expect(retryBox.x >= valueBox.x + valueBox.width || retryBox.y + retryBox.height <= valueBox.y).toBe(true)
+    await shot('local-error')
+    await mode('weekly')
+    await button('重读本机用量').click()
+    await expect(button('刷新本机用量')).toBeEnabled()
     await page.getByText('本机使用记录', { exact: true }).click()
     await mode('failure')
     await button('刷新额度').click()
@@ -103,6 +130,14 @@ for (const width of [1280, 960, 360]) test(`方案 C 在 ${width} 像素完成�
     await mode('weekly')
     await button('连接本机 Codex 用量').click()
     await expect(page.getByRole('meter')).toHaveCount(1)
+    await mode('disconnecting')
+    await button('断开').click()
+    await expect(button('正在断开')).toBeDisabled()
+    await expect(button('刷新额度')).toBeDisabled()
+    await expect(button('正在刷新')).toHaveCount(0)
+    await shot('disconnecting')
+    await app.evaluate(() => globalThis.quotaFixture.finishDisconnect())
+    await expect(button('连接本机 Codex 用量')).toBeEnabled()
   } catch (error) {
     await app?.windows()[0]?.screenshot({ path: info.outputPath('failure.png') }).catch(() => {})
     throw error

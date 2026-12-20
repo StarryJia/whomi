@@ -1,6 +1,7 @@
 import Button from '../ui/button'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { ArrowUpRight, ChevronRight, RefreshCw } from 'lucide-react'
+import { ArrowUpRight, ChevronRight } from 'lucide-react'
+import { RefreshButton } from './refresh-button'
 import type { AccountUsage, SettingsApi } from '../../shared/settings-contract'
 import type { CodexQuotaAction, CodexQuotaState } from '../../shared/codex-quota'
 import { chatgptUsageUrl } from '../../shared/chatgpt-plan'
@@ -34,7 +35,9 @@ function LocalUsage({ api }: { api: UsageApi }) {
   return <details className="codex-local-usage" onToggle={event => setOpen(event.currentTarget.open)}>
     <summary><span className="setting-name"><span>本机使用记录</span><SettingHelp name="本机使用记录">当前账号在 Whomi 中的对话与会话洞察用量。</SettingHelp></span><ChevronRight size={16} aria-hidden="true" /></summary>
     {open && <div className="codex-local-content">
-      <div className="codex-local-heading"><Button type="link" className="ms-text-button" disabled={loading} onClick={() => setAttempt(value => value + 1)}>{error ? '重读本机用量' : '刷新本机用量'}</Button></div>
+      {error
+        ? <Button className="codex-local-refresh" onClick={() => setAttempt(value => value + 1)}>重读本机用量</Button>
+        : <div className="codex-local-refresh"><RefreshButton label="刷新本机用量" loading={loading} disabled={loading} onClick={() => setAttempt(value => value + 1)} /></div>}
       {usage && (usage.requests > 0 ? <><dl><div><dt>输入 token</dt><dd>{format(usage.inputTokens)}</dd></div><div><dt>输出 token</dt><dd>{format(usage.outputTokens)}</dd></div></dl><p>已记录 {usage.requests.toLocaleString('zh-CN')} 次请求{usage.partial ? '，部分请求未返回完整用量。' : '。'}</p></> : <p>暂无本机请求记录。</p>)}
       {loading && !usage && <p role="status">正在读取本机用量…</p>}
       {error && <ExceptionNotice title="无法读取本机用量" detail={error} className="ms-error" />}
@@ -83,11 +86,13 @@ export function CodexUsage({ api, accountId }: { api: UsageApi; accountId: strin
     <section ref={region} className="codex-quota" aria-label="剩余额度">
       <span className="codex-announcement" role="status">{announcement}</span>
       <header className="codex-quota-header"><div className="setting-name"><h3>剩余额度</h3><SettingHelp name="剩余额度">连接本机 Codex 登录文件，查看该账号的剩余额度。</SettingHelp></div><div className="codex-quota-actions">
-        {ready && <Button type="link" data-quota-primary className="ms-text-button codex-refresh" aria-label={busy ? '正在刷新' : error ? '重试读取额度' : '刷新额度'} disabled={busy !== null} onClick={() => void run('read')}><RefreshCw size={15} aria-hidden="true" />{busy ? '刷新中' : error ? '重试' : '刷新'}</Button>}
         {ready && <time dateTime={new Date(quota.updatedAt).toISOString()}>更新于 {date(quota.updatedAt)}</time>}
+        {ready && (error
+          ? <Button data-quota-primary aria-label="重试读取额度" disabled={busy !== null} onClick={() => void run('read')}>重试</Button>
+          : <RefreshButton data-quota-primary label={busy === 'read' ? '正在刷新' : '刷新额度'} loading={busy === 'read'} disabled={busy !== null} onClick={() => void run('read')} />)}
       </div></header>
       {ready ? <>
-        <div className="codex-quota-source"><div><span title={quota.source.authFile}>来源：本机 Codex 登录文件</span><span>{quota.source.email}</span><span>工作区：{quota.source.workspaceId}</span></div><Button type="link" className="ms-text-button" disabled={busy === 'disconnect'} onClick={() => void run('disconnect')}>断开</Button></div>
+        <div className="codex-quota-source"><div><span title={quota.source.authFile}>来源：本机 Codex 登录文件</span><span>{quota.source.email}</span><span>工作区：{quota.source.workspaceId}</span></div><Button type="link" className="ms-text-button" disabled={busy === 'disconnect'} aria-busy={busy === 'disconnect'} onClick={() => void run('disconnect')}>{busy === 'disconnect' ? '正在断开' : '断开'}</Button></div>
         <div className="codex-quota-windows">
           {quota.windows.map((window, index) => <div className="codex-quota-row" key={`${window.seconds}-${index}`}>
             <span className="codex-quota-label">{windowName(window.seconds)}</span>

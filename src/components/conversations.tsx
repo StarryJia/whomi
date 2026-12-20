@@ -3,7 +3,7 @@ import Avatar from 'antd/es/avatar'
 import Card from 'antd/es/card'
 import Empty from 'antd/es/empty'
 import Flex from 'antd/es/flex'
-import { Toolbar } from '../../packages/whomi-ui'
+import { IconButton, Toolbar } from '../../packages/whomi-ui'
 import Spin from 'antd/es/spin'
 import Tag from 'antd/es/tag'
 import Radio from 'antd/es/radio'
@@ -12,7 +12,7 @@ import { actionError, ManagedRow, ReaderDialog } from './ui/managed-row'
 import { ExceptionNotice } from './ui/exception-notices'
 import { ChatMessageContent, conversationInitial } from './chat-message-content'
 import { useMessageJump } from './use-message-jump'
-import { ArrowLeft, ChevronRight, MousePointer2, Plus, UserRound } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, MousePointer2, Plus, RotateCw, UserRound } from 'lucide-react'
 import clsx from 'clsx'
 import { Tooltip } from './ui/tooltip'
 import { useRevealSelection } from './ui/use-reveal-selection'
@@ -78,7 +78,7 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
   return (
     <section className="conversation-navigation" aria-label="会话">
       <div className={clsx('conversation-toolbar', wide && 'conversation-menu-wide')} role="group" aria-label="会话菜单">
-        <Tooltip content={toggleLabel}>
+        <Tooltip content={toggleLabel} trailingWidth={wide ? 8 + 36 + 4 : 0}>
           <Button ref={toggle} className="nav-control conversation-toggle" type="text" aria-label={toggleLabel}
             aria-expanded={expanded} aria-controls="conversation-list" onClick={() => setExpanded(!expanded)}>
             <span className="control-icon"><ChevronRight className={clsx('drawer-chevron', expanded && 'is-expanded')} aria-hidden="true" /></span>
@@ -103,9 +103,16 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
               </ManagedRow>
             </li>)}
           </ul>}
-          {hasMore && <Button className="conversation-load" size="small" disabled={loading} onClick={onLoadMore}>加载更多会话</Button>}
+          {hasMore && (wide
+            ? <Button className="conversation-load" size="small" disabled={loading} onClick={onLoadMore}>加载更多会话</Button>
+            : <Tooltip content="加载更多会话">
+              <IconButton aria-label="加载更多会话" icon={<ChevronDown size={18} />} disabled={loading} onClick={onLoadMore} />
+            </Tooltip>)}
           {error && <div className="conversation-list-error">
-            <Button type="link" size="small" onClick={onRefresh}>重试会话列表</Button>
+            {wide ? <Button type="link" size="small" onClick={onRefresh}>重试会话列表</Button>
+              : <Tooltip content="重试会话列表">
+                <IconButton aria-label="重试会话列表" icon={<RotateCw size={16} />} onClick={onRefresh} />
+              </Tooltip>}
           </div>}
         </div>
       </div>

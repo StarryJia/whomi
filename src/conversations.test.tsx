@@ -222,6 +222,35 @@ describe('文件选择与会话前端', () => {
     expect(screen.getByRole('status')).toHaveTextContent('保留.txt')
   })
 
+  it('折叠后仍能用键盘继续加载和重试，展开时恢复文字且保留列表状态', async () => {
+    const user = userEvent.setup()
+    const load = vi.fn(), retry = vi.fn()
+    const sidebar = (wide: boolean, loading = false) => <TooltipProvider>
+      <ConversationNavigation wide={wide} conversations={conversations} onSelect={vi.fn()} onImport={vi.fn()}
+        hasMore loading={loading} error="读取失败" onLoadMore={load} onRefresh={retry} />
+    </TooltipProvider>
+    const { rerender } = render(sidebar(false))
+    await user.click(screen.getByRole('button', { name: '展开会话列表' }))
+    const button = (name: string) => screen.getByRole('button', { name })
+    expect(button('加载更多会话')).toHaveTextContent('')
+    await user.tab()
+    await user.tab()
+    expect(button('加载更多会话')).toHaveFocus()
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('加载更多会话')
+    await user.keyboard('{Enter}')
+    expect(load).toHaveBeenCalledTimes(1)
+    await user.tab()
+    expect(button('重试会话列表')).toHaveFocus()
+    await user.keyboard(' ')
+    expect(retry).toHaveBeenCalledTimes(1)
+    rerender(sidebar(false, true))
+    expect(button('加载更多会话')).toBeDisabled()
+    rerender(sidebar(true))
+    expect(button('加载更多会话')).toHaveTextContent('加载更多会话')
+    expect(button('重试会话列表')).toHaveTextContent('重试会话列表')
+    expect(button('收起会话列表')).toHaveAttribute('aria-expanded', 'true')
+  })
+
   it('侧栏只在会话切换时露出当前行，列表刷新不打断手动滚动', async () => {
     const items = [{ id: '1', title: '第一段' }, { id: '2', title: '第二段' }]
     const sidebar = (activeId?: string) => <TooltipProvider>

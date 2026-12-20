@@ -2,7 +2,8 @@ import Progress from 'antd/es/progress'
 import Collapse from 'antd/es/collapse'
 import Descriptions from 'antd/es/descriptions'
 import Tag from 'antd/es/tag'
-import Button from '../ui/button'
+import { Check, Copy, FolderOpen } from 'lucide-react'
+import { ActionRow, Button, IconButton, Tooltip } from '../../../packages/whomi-ui'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AnalysisTask, AnalysisUsage } from '../../shared/ai-contract'
 import type { OperationFailure } from '../../shared/operation-diagnostics'
@@ -88,17 +89,23 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
     catch (cause) { setError(presentDiagnosticFailure(cause)) }
     finally { setOpening(false) }
   }
+  const copied = copyState === 'copied'
+  const copyLabel = copied ? '已复制' : '复制错误'
   return <div className="insight-notice-body">
     <p ref={body} id={bodyId} className="insight-notice-message" data-expanded={expanded}>{text}</p>
     {long && <Button type="link" size="small" className="insight-notice-link" aria-expanded={expanded} aria-controls={bodyId}
       onClick={() => setExpanded(value => !value)}>{expanded ? '收起' : '展开全文'}</Button>}
     {time && Number.isFinite(time.getTime()) && <time dateTime={time.toISOString()}>{time.toLocaleString('zh-CN', { hour12: false })}</time>}
-    <div className="insight-notice-actions">
-      <Button type="link" size="small" className="insight-notice-link" disabled={copyState === 'pending'} aria-live="polite" onClick={() => void copy()}>
-        {copyState === 'copied' ? '已复制' : '复制错误'}
-      </Button>
-      {operationId && <Button type="link" size="small" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>定位本次操作日志</Button>}
-    </div>
+    <ActionRow className="insight-notice-actions" role="group" aria-label="错误操作">
+      {operationId && <Button icon={<FolderOpen size={16} aria-hidden="true" />} disabled={!open || opening}
+        onClick={() => void openLog()}>定位本次操作日志</Button>}
+      <Tooltip title={copied ? null : copyLabel} placement="right" trigger={['hover', 'focus']} styles={{ root: { pointerEvents: 'none' } }}
+        getPopupContainer={node => node.closest<HTMLElement>('[data-exception-notices]') ?? document.body}>
+        <IconButton type="default" aria-label={copyLabel} disabled={copyState === 'pending'}
+          icon={copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />} onClick={() => void copy()} />
+      </Tooltip>
+      {copied && <span role="status">已复制</span>}
+    </ActionRow>
     {copyState === 'failed' && <span role="alert">复制失败，可选中正文手动复制。</span>}
     {error && <span role="alert">{error}</span>}
   </div>

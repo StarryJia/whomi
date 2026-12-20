@@ -192,7 +192,14 @@ for (const width of [1280, 360]) test(`在 ${width} 像素窗口双向切换选�
     await entry.click()
     const keep = narrow ? [0, 1] : [3]
     const remove = narrow ? 2 : 1
-    await button(`移除第 ${remove} 组引用`).click()
+    const removeLabel = `移除第 ${remove} 组引用`
+    await button(removeLabel).hover()
+    const removeHint = page.getByRole('tooltip').filter({ hasText: removeLabel })
+    await expect(removeHint).toBeInViewport({ ratio: 1 })
+    const removeBox = await removeHint.boundingBox()
+    expect(removeBox.y + removeBox.height).toBeLessThanOrEqual((await preview.boundingBox()).y)
+    await shot('remove-hint')
+    await button(removeLabel).click()
     await expect(preview.getByRole('button', { name: /引用 1 ·/ })).toContainText(messages[keep[0]])
     await expect(preview.getByRole('button', { name: /移除第/ })).toHaveCount(1)
     await expect(button('1 组引用')).toBeVisible()
@@ -219,7 +226,26 @@ for (const width of [1280, 360]) test(`在 ${width} 像素窗口双向切换选�
     for (const index of [0, 3]) await option(index).click()
     await openPanel()
     await expect(entry).toBeVisible()
-    await button('清空全部引用').click()
+    const clear = button('清空全部引用')
+    // Let the panel finish sliding in and verify that the control receives pointer events.
+    await clear.click({ trial: true })
+    await expect(clear).toBeInViewport({ ratio: 1 })
+    const label = clear.getByText('清空全部')
+    if (narrow) await expect(label).toBeHidden()
+    else await expect(label).toBeVisible()
+    const [clearBox, barBox, corner, entryBox] = await inputBar.evaluate(bar =>
+      [bar.querySelector('.conversation-reference-clear'), bar, bar.querySelector('[data-composer-expand-corner]'),
+        bar.querySelector('.conversation-reference-chip')].map(node => node.getBoundingClientRect().toJSON()))
+    expect(clearBox.left).toBeGreaterThan(entryBox.right)
+    expect(clearBox.right).toBeLessThanOrEqual(barBox.right)
+    expect(clearBox.right).toBeLessThan(corner.left)
+    await clear.focus()
+    const clearHint = page.getByRole('tooltip').filter({ hasText: '清空全部引用' })
+    await expect(clearHint).toBeInViewport({ ratio: 1 })
+    const hintBox = await clearHint.boundingBox()
+    expect(hintBox.y + hintBox.height).toBeLessThanOrEqual(entryBox.y)
+    await shot('clear-hint')
+    await clear.click()
     await expect(editor).toHaveText(question)
     await expect(entry).toHaveCount(0)
     await expect(button('清空全部引用')).toHaveCount(0)

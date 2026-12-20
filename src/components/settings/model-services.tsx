@@ -10,7 +10,7 @@ import { useRevealSelection } from '../ui/use-reveal-selection'
 import { ExceptionNotice } from '../ui/exception-notices'
 import * as ContextMenu from '@radix-ui/react-context-menu'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import { ArrowLeft, Eye, EyeOff, Filter, Inbox, MoreVertical, Pencil, Plus, RefreshCw, Search, Trash2, UserPen, X } from 'lucide-react'
+import { ArrowLeft, Check, Eye, EyeOff, Filter, Inbox, MoreVertical, Pencil, Plus, RefreshCw, Search, Trash2, UserPen, X } from 'lucide-react'
 import type { Provider, ProviderInput, SettingsApi, SettingsModel, SettingsSnapshot } from '../../shared/settings-contract'
 import { presetAccountId } from '../../shared/settings-contract'
 import { listedCherryProviderPresets, type CherryProviderPreset } from '../../vendor/cherry-providers'
@@ -25,6 +25,11 @@ import { ModelPicker } from './model-picker'
 import { SettingHelp } from './setting-help'
 import { ProviderSettingsDrawer } from './cherry-primitives'
 import { useAutoSave } from './use-auto-save'
+
+const providerFilters = [
+  { id: 'all', label: '全部' }, { id: 'enabled', label: '已启用' },
+  { id: 'disabled', label: '已停用' }, { id: 'unconfigured', label: '未配置' },
+]
 
 export const providerInput = (provider: Provider): ProviderInput => ({ id: provider.id, name: provider.name, baseUrl: provider.baseUrl, protocol: provider.protocol ?? defaultModelProtocol, enabled: provider.enabled, ...(provider.image ? { image: provider.image } : {}), ...(provider.avatarId ? { avatarId: provider.avatarId } : {}), ...(provider.endpointUrls ? { endpointUrls: provider.endpointUrls } : {}), ...(provider.notes === undefined ? {} : { notes: provider.notes }) })
 type Props = { api: SettingsApi; snapshot: SettingsSnapshot; setSnapshot: Dispatch<SetStateAction<SettingsSnapshot | null>>; onChanged: () => void; registerGuard: RegisterGuard; onBusy: (busy: boolean) => void }
@@ -158,7 +163,27 @@ export function ModelServices({ api, snapshot, setSnapshot, onChanged, registerG
     } catch (cause) { setError(errorText(cause)); setStopRequired(isModelBusy(cause)) } finally { setBusy(false) }
   }
   return <div style={listPane.style} className={`ms-workspace cherry-settings ${listPane.dragging ? 'pane-resizing' : ''} ${showDetail ? 'ms-show-detail' : ''}`}>
-    <aside className="ms-provider-list w-glass" aria-label="服务商列表"><div className="ms-list-heading"><h2>服务商</h2><DropdownMenu.Root><DropdownMenu.Trigger asChild><Button type="text" className="ms-icon" aria-label="筛选服务商"><Filter size={14} /></Button></DropdownMenu.Trigger><DropdownMenu.Portal><DropdownMenu.Content className="cherry-context-menu" sideOffset={4}><DropdownMenu.RadioGroup value={filter} onValueChange={setFilter}>{[{ id: 'all', label: '全部' }, { id: 'enabled', label: '已启用' }, { id: 'disabled', label: '已停用' }, { id: 'unconfigured', label: '未配置' }].map(item => <DropdownMenu.RadioItem className="cherry-menu-item" key={item.id} value={item.id}>{item.label}</DropdownMenu.RadioItem>)}</DropdownMenu.RadioGroup></DropdownMenu.Content></DropdownMenu.Portal></DropdownMenu.Root></div>
+    <aside className="ms-provider-list w-glass" aria-label="服务商列表">
+      <div className="ms-list-heading">
+        <h2>服务商</h2>
+        <DropdownMenu.Root>
+          <DropdownMenu.Trigger asChild>
+            <Button type="text" className={filter === 'all' ? 'ms-icon' : 'ms-icon has-filter'} aria-label="筛选服务商"
+              aria-description={providerFilters.find(item => item.id === filter)?.label}>
+              <Filter size={14} aria-hidden="true" />
+            </Button>
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content className="cherry-context-menu" sideOffset={4}>
+              <DropdownMenu.RadioGroup value={filter} onValueChange={setFilter}>
+                {providerFilters.map(item => <DropdownMenu.RadioItem className="cherry-menu-item" key={item.id} value={item.id}>
+                  {item.label}<DropdownMenu.ItemIndicator><Check size={15} aria-hidden="true" /></DropdownMenu.ItemIndicator>
+                </DropdownMenu.RadioItem>)}
+              </DropdownMenu.RadioGroup>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu.Root>
+      </div>
       <Input className="ms-search" prefix={<Search size={14} />} aria-label="搜索服务商" placeholder="搜索服务商或模型" value={query} onChange={event => setQuery(event.target.value)} suffix={query && <Button type="text" className="ms-icon" aria-label="清空服务商搜索" onClick={() => setQuery('')}><X size={14} /></Button>} />
       <div ref={providerResults} className="ms-provider-results" id={filterId}>{filtered.map(item => <ProviderListItem key={item.id} provider={item} selected={item.id === selectedId} onSelect={() => navigate(() => { setSelectedId(item.id); setShowDetail(true) })} onEdit={() => navigate(() => setEditor(item))} onNotes={() => navigate(() => setNotes(item))} onDelete={() => navigate(() => { setRemoval(item); setError(''); setStopRequired(false) })} />)}{visiblePresets.map(preset => {
         const id = presetAccountId(preset.id)
@@ -268,7 +293,7 @@ function ProviderDetail({ api, provider, refreshAccount, refreshCatalog, models,
       </Form>
     </ReadingCard>
     </>}
-    <ReadingCard className="ms-models"><div className="ms-models-heading"><h3>模型 <span>{visibleModels.length}</span></h3><div className="ms-model-actions"><Button type="link" className="ms-text-button" disabled={busy || saver.pending || dirty || accountUnavailable} onClick={() => setEditor('new')}>手动添加</Button><Button className="ms-button" disabled={busy || saver.pending || dirty || accountUnavailable} onClick={() => setPicker(true)}><RefreshCw size={14} />同步模型</Button><Button type="text" className="ms-icon" aria-label="添加模型" title="添加模型" disabled={busy || saver.pending || dirty || accountUnavailable} onClick={() => setPicker(true)}><Plus size={14} /></Button></div></div>
+    <ReadingCard className="ms-models"><div className="ms-models-heading"><h3>模型 <span>{visibleModels.length}</span></h3><div className="ms-model-actions"><Button type="link" className="ms-text-button" disabled={busy || saver.pending || dirty || accountUnavailable} onClick={() => setEditor('new')}>手动添加</Button><Button className="ms-button" disabled={busy || saver.pending || dirty || accountUnavailable} onClick={() => setPicker(true)}><RefreshCw size={14} />同步模型</Button></div></div>
       {subscriptionId && error && <ExceptionNotice title="模型操作失败" detail={error} className="ms-error" />}
       {!!visibleModels.length && <Input className="ms-search" prefix={<Search size={14} />} ref={modelSearch} aria-label="搜索已添加模型" placeholder="搜索模型" value={modelQuery} onChange={event => setModelQuery(event.target.value)} />}
       {!visibleModels.length && (subscriptionId ? <div className="account-empty-models">

@@ -223,7 +223,7 @@ describe('正式设置', () => {
     await waitFor(() => expect(api.saveModel).toHaveBeenCalledTimes(1))
     expect(api.saveModel).toHaveBeenCalledWith(expect.objectContaining({ model: 'beta', contextWindow: null, maxTokens: null }))
     await waitFor(() => expect(catalog).not.toBeInTheDocument())
-    await user.click(screen.getByRole('button', { name: '添加模型' }))
+    await user.click(screen.getByRole('button', { name: '同步模型' }))
     expect(await screen.findByRole('checkbox', { name: '选择alpha' })).toBeInTheDocument()
   })
 
@@ -322,7 +322,7 @@ describe('正式设置', () => {
     const { api, user } = setup()
     const originalSave = vi.mocked(api.saveModel).getMockImplementation()!
     vi.mocked(api.saveModel).mockImplementationOnce(originalSave).mockRejectedValueOnce(new Error('添加失败，请重试。'))
-    await user.click(await screen.findByRole('button', { name: '添加模型' }))
+    await user.click(await screen.findByRole('button', { name: '同步模型' }))
     const catalog = screen.getByRole('dialog', { name: '本地服务 模型' })
     await within(catalog).findByRole('checkbox', { name: '选择alpha' })
     await user.click(within(catalog).getByRole('button', { name: '全选' }))
@@ -331,7 +331,7 @@ describe('正式设置', () => {
     await user.click(within(catalog).getByRole('button', { name: '取消' }))
     expect(vi.mocked(api.saveModel).mock.calls.map(([input]) => input.model)).toEqual(['alpha', 'beta'])
     expect(api.removeModel).not.toHaveBeenCalled()
-    await user.click(screen.getByRole('button', { name: '添加模型' }))
+    await user.click(screen.getByRole('button', { name: '同步模型' }))
     const reopened = screen.getByRole('dialog', { name: '本地服务 模型' })
     expect(await within(reopened).findByRole('button', { name: '移除alpha' })).toBeInTheDocument()
     expect(within(reopened).getByRole('checkbox', { name: '选择beta' })).not.toBeChecked()
@@ -342,7 +342,7 @@ describe('正式设置', () => {
     const { api, user } = setup()
     const originalSave = vi.mocked(api.saveModel).getMockImplementation()!
     vi.mocked(api.saveModel).mockImplementationOnce(originalSave).mockRejectedValueOnce(new Error('添加失败，请重试。'))
-    await user.click(await screen.findByRole('button', { name: '添加模型' }))
+    await user.click(await screen.findByRole('button', { name: '同步模型' }))
     const catalog = screen.getByRole('dialog', { name: '本地服务 模型' })
     await within(catalog).findByRole('checkbox', { name: '选择alpha' })
     await user.click(within(catalog).getByRole('button', { name: '全选' }))

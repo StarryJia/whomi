@@ -58,7 +58,8 @@ function expectEmptyModels() {
   expect(screen.queryByText('乙模型')).not.toBeInTheDocument()
   expect(screen.queryByRole('button', { name: '编辑甲模型' })).not.toBeInTheDocument()
   expect(screen.queryByRole('switch', { name: '启用甲模型' })).not.toBeInTheDocument()
-  for (const name of ['手动添加', '同步模型', '添加模型']) expect(screen.getByRole('button', { name })).toBeDisabled()
+  for (const name of ['手动添加', '同步模型']) expect(screen.getByRole('button', { name })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: '添加模型' })).not.toBeInTheDocument()
 }
 async function logout(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('button', { name: '退出登录' }))
