@@ -118,7 +118,7 @@ export function ProviderForm({ draft, provider, preset, errors, onChange, busy }
           fileGeneration.current++; setImageError(undefined); setPicking(false); onChange({ ...draft, image: undefined, avatarId: undefined })
         }}><RotateCcw size={14} />重置头像</Button>
       </div>
-      {picking && <div className="custom-avatar-library" id={prefix + '-avatars'} role="group" aria-label="选择内置头像">{cherryProviderPresets.map(item => <button type="button" key={item.id} title={item.name} aria-label={`使用 ${item.name} 头像`} onClick={() => {
+      {picking && <div className="custom-avatar-library w-sheet" id={prefix + '-avatars'} role="group" aria-label="选择内置头像">{cherryProviderPresets.map(item => <button type="button" key={item.id} title={item.name} aria-label={`使用 ${item.name} 头像`} onClick={() => {
         fileGeneration.current++; setImageError(undefined); setPicking(false); onChange({ ...draft, image: undefined, avatarId: item.id }); pickButton.current?.focus()
       }}><img src={cherryProviderIcon(item.id)} alt="" /></button>)}</div>}
       <input ref={upload} hidden type="file" aria-label="服务商图片" accept="image/png,image/jpeg,image/webp" onChange={event => { imageSelected(event.target.files?.[0]); event.target.value = '' }} />

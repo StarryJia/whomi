@@ -2,7 +2,7 @@ import { createPreviewClient } from '../../data/preview-client'
 import type { DesktopApi, ListArrangement } from '../../shared/desktop-api'
 import type { AiApi, AiEvent, AiThread, AiTurn, AnalysisPreparation, AnalysisTask } from '../../shared/ai-contract'
 import { defaultProcessing, type SettingsApi, type SettingsSnapshot } from '../../shared/settings-contract'
-import { opening, records, reports, tasks } from './fixtures'
+import { opening, records, reports, sampleRange, tasks } from './fixtures'
 
 let sequence = 400
 let fault = false
@@ -10,7 +10,7 @@ export function failNext(enabled: boolean) { fault = enabled }
 const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const offline = async (): Promise<never> => { throw new Error('仅供离线体验，此操作未连接系统服务。') }
 
-async function simulate() {
+export async function simulate() {
   const fail = fault
   if (fail) {
     fault = false
@@ -160,9 +160,13 @@ function publish(task: AnalysisTask) {
 }
 function replay(task: AnalysisTask) {
   task.state = 'running'
+  const started = Date.now()
+  const elapsed = task.elapsedMs ?? 0
   let version = task.eventSequence + 1
   const timer = setInterval(() => {
     if (task.eventSequence !== version || task.state !== 'running' || !tasks.includes(task)) return clearInterval(timer)
+    task.elapsedSampledAtMs = Date.now()
+    task.elapsedMs = elapsed + task.elapsedSampledAtMs - started
     if (++task.analyzedMessages === task.totalMessages) {
       const report = reports.get(task.id)!
       task.reportSummary = { format: report.format, dimensions: report.dimensions }
@@ -246,12 +250,13 @@ const ai: AiApi = {
   },
   async discardAnalysisPreparation(token) { pending.delete(token) },
   async confirmAnalysis({ token }) {
-    const { conversationId, totalMessages, scope, model, title } = pending.get(token)!
-    if (owners.get(conversationId) !== '2') return offline()
+    const { conversationId, totalMessages, scope, model, title, thinkingLevel } = pending.get(token)!
+    if (owners.get(conversationId) !== '2') throw new Error('示例报告以「我」为本人，请在聊天记录中重新选择本人。')
     await simulate()
     const id = String(++sequence)
     reports.set(id, reports.get(String(10 + Number(conversationId)))!)
     const task: AnalysisTask = { id, conversationId, conversationTitle: title, counterpartName: title, scope,
+      ...sampleRange(conversationId, totalMessages), thinkingLevel,
       modelId: model.id, modelIdentity: model, title: '会话洞察', state: 'running', eventSequence: 0,
       createdAtMs: Date.now(), valid: true, analyzedMessages: 0, skippedMessages: 0, totalMessages, usage: {} }
     tasks.unshift(task)
@@ -266,6 +271,7 @@ const ai: AiApi = {
     const task = await ai.getAnalysis(id)
     if (replacement) {
       task.modelId = replacement.modelId
+      task.thinkingLevel = replacement.thinkingLevel
       task.modelIdentity = snapshot.models.find(model => model.id === replacement.modelId)
     }
     return replay(task)

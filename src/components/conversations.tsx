@@ -492,7 +492,7 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
     {selfModalOpen && (
       <ReaderDialog busy={selfSaving} onDismiss={dismissIdentity} returnFocus={selfReturnFocus} labelledBy="self-modal-title">
       <div className="reader-modal-overlay" role="presentation" onClick={e => { if (e.target === e.currentTarget) dismissIdentity() }}>
-        <Card className="reader-modal-card" variant="borderless" ref={selfCard} title={<h2 id="self-modal-title">选择本人</h2>}>
+        <Card className="reader-modal-card w-sheet" variant="borderless" ref={selfCard} title={<h2 id="self-modal-title">选择本人</h2>}>
           <p className="reader-modal-description">{selfOrigin === 'insight' ? '请先选择本人，再开始会话洞察。' : '这段聊天里，哪位是你？'}</p>
           {selfError && <>
             <ExceptionNotice title={selfReadFailed ? '无法读取成员' : '无法保存本人设置'} detail={selfError} className="import-error" />

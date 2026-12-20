@@ -38,15 +38,24 @@ const stories = [
 ] satisfies Array<{ name: string; title: string; topic: string; lines: string[]; dimensions: InsightDimensions
   observation: string; focus: string; question?: string; answer?: string }>
 
-export const records: Conversation[] = stories.map(({ name, lines }, index) => ({
-  id: String(index + 1), title: name,
-  messages: lines.map((text, i) => ({ id: String(100 * (index + 1) + i + 1), text, time: '18:' + (30 + i * 2),
-    sender: i % 2 ? '我' : name, isSelf: Boolean(i % 2) })),
-}))
+export function conversation({ name, lines }: { name: string; lines: string[] }, index: number): Conversation {
+  return {
+    id: String(index + 1), title: name,
+    messages: lines.map((text, i) => ({ id: String(100 * (index + 1) + i + 1), text, time: '18:' + (30 + i * 2),
+      sender: i % 2 ? '我' : name, isSelf: Boolean(i % 2) })),
+  }
+}
 
+export const records = stories.map(conversation)
+export function sampleRange(id: string, count: number) {
+  const start = Date.UTC(2026, 10, 14 - Number(id), 10, 30)
+  return { timezone: 'Asia/Shanghai', sourceStartTimeMs: start, sourceEndTimeMs: start + (count - 1) * 120000 }
+}
 export const reports = new Map<string, InsightReport>()
-export const tasks: AnalysisTask[] = stories.map(({ name, dimensions, title, topic, observation, focus }, index) => {
-  const { id: conversationId, messages } = records[index]
+export function prepareStory({ name, dimensions, title, topic, observation, focus }: {
+  name: string; dimensions: InsightDimensions; title: string; topic: string; observation: string; focus: string
+}, index: number): AnalysisTask {
+  const { id: conversationId, messages } = records.find(item => item.id === String(index + 1))!
   const id = String(11 + index)
   const sources = messages.slice(0, 4).map(message => ({ messageId: message.id, revision: '1' }))
   const reportSummary: AnalysisTask['reportSummary'] = {
@@ -70,14 +79,17 @@ export const tasks: AnalysisTask[] = stories.map(({ name, dimensions, title, top
   })
   return { id, conversationId, title, counterpartName: name, conversationTitle: name, modelId: 'm1', reportSummary,
     state: 'completed', valid: true, eventSequence: 1, analyzedMessages: messages.length, totalMessages: messages.length,
-    skippedMessages: 0, scope: { kind: 'all' }, completedAtMs: Date.UTC(2026, 10, 13 - index), usage: {} }
-})
+    ...sampleRange(conversationId, messages.length),
+    skippedMessages: 0, scope: { kind: 'all' }, completedAtMs: Date.UTC(2026, 10, 13 - index, 11), usage: {} }
+}
+
+export const tasks = stories.map(prepareStory)
 
 export const overview: OverviewData = {
   materialStatus: 'ready',
   get preferences() {
     return relationshipPreferences(currentOverviewContributions(tasks).map(item => {
-      const name = stories[Number(item.conversationId) - 1].name
+      const name = records.find(record => record.id === item.conversationId)?.title ?? '会话'
       return { ...item, title: name, counterpartName: name }
     }))
   },

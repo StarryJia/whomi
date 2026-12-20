@@ -1,13 +1,11 @@
-import Alert from 'antd/es/alert'
-import Card from 'antd/es/card'
+import { Alert, Button, ReadingCard } from '../../../packages/whomi-ui'
 import Descriptions from 'antd/es/descriptions'
 import Empty from 'antd/es/empty'
 import Flex from 'antd/es/flex'
 import Skeleton from 'antd/es/skeleton'
-import Button from '../ui/button'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, ChevronDown, Download, FileText, LoaderCircle, Pencil } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, FileText, FileWarning, LoaderCircle, Pencil } from 'lucide-react'
 import type { AiApi, AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
 import { requiresInsightRestart, type InsightCitation, type InsightReport } from '../../shared/conversation-insights'
@@ -87,7 +85,7 @@ function ReportPage({ task, onBack, rename, onRenameBusy, renderSource, getRepor
   }
   return <section className="insight-reader">
     <Button type="text" className="overview-return" onClick={onBack} disabled={saving}><ArrowLeft aria-hidden="true" />返回</Button>
-    <Card className="insight-reader-content">
+    <ReadingCard className="insight-reader-content">
       <header className="insight-reader-header">
         {editing && rename ? <InsightRenameForm title={title} onCancel={endEdit} onSave={value => rename(task.id, value)}
           onBusy={value => { setSaving(value); onRenameBusy(value) }} /> :
@@ -114,7 +112,7 @@ function ReportPage({ task, onBack, rename, onRenameBusy, renderSource, getRepor
           setReadAttempt(value => value + 1)
         }}>重新读取报告</Button>} />}
       {getReport && !detail && <p role="status">正在读取报告…</p>}
-    </Card>
+    </ReadingCard>
     {citation && renderSource?.({ ...citation, onClose: () => setCitation(undefined), returnFocus: sourceTrigger })}
   </section>
 }
@@ -344,18 +342,18 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
         <p role="status"><LoaderCircle aria-hidden="true" />正在读取报告列表…</p>
         <Skeleton className="insight-skeleton" title={false} paragraph={{ rows: 2, width: ['40%', '60%'] }} />
         <Skeleton className="insight-skeleton" title={false} paragraph={{ rows: 2, width: ['40%', '60%'] }} />
-      </div> : empty ? <Card className="insight-list-empty">
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={error
+      </div> : empty ? <ReadingCard className="insight-list-empty">
+        <Empty image={error ? <FileWarning aria-hidden="true" /> : <FileText aria-hidden="true" />} description={error
           ? <ExceptionNotice title="报告列表读取失败" detail={error} noticeKey="reports-list" />
           : <><h2>暂无洞察报告</h2><p>在会话中点击会话洞察。</p></>}>
           {error ? retryButton : <Button type="primary" onClick={onConversations}>前往会话</Button>}
         </Empty>
-      </Card> : <>
+      </ReadingCard> : <>
         {error && <p className="insight-list-error"><ExceptionNotice title="报告列表读取失败" detail={error} noticeKey="reports-list" /> {retryButton}</p>}
         {orderedGroups.map(([groupId, group]) => {
           const open = !collapsed.has(groupId)
           const listId = id + '-' + groupId
-          return <Card key={groupId} className="insight-group" size="small" title={
+          return <ReadingCard key={groupId} className="insight-group" size="small" title={
             <h2><Button type="text" block className="insight-group-toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(groupId)}>
               <ChevronDown aria-hidden="true" /><span title={group.title}>{group.title}（{formatInsightNumber(group.tasks.length)}）</span>
             </Button></h2>
@@ -365,7 +363,7 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
                 onRename={task.reportSummary && rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
                 disabled={savingTitle} arrange={task.reportSummary && arrange} remove={remove && (() => removeTask(task))} />
               : <TaskRow key={task.id} task={task} models={models} reloadModels={reloadModels} onOpen={() => { if (!savingTitle) onTask(task.conversationId, task.id) }} onContinue={onContinue} onStop={onStop} />)}</ul></ExceptionNoticeScope>
-          </Card>
+          </ReadingCard>
         })}
       </>}
     </section></ExceptionNoticeScope>

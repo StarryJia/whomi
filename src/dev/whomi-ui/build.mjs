@@ -4,9 +4,10 @@ import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const base = 'src/dev/whomi-ui'
+const desktop = process.argv[2] === 'desktop'
 const bc = process.argv[2] === 'bc'
 const orange = bc || process.argv[2] === 'orange'
-const output = 'artifacts/whomi-ui/' + (orange ? process.argv[2] : 'v2/demo')
+const output = 'artifacts/whomi-ui/' + (desktop ? 'desktop/demo' : orange ? process.argv[2] : 'v2/demo')
 await mkdir(output, { recursive: true })
 const read = file => readFile(base + '/' + file, 'utf8')
 const image = async name => 'data:image/png;base64,' + (await readFile('assets/branding/' + name + '.png')).toString('base64')
@@ -27,6 +28,14 @@ async function render(entry) {
   const reset = entry === 'showcase' ? '*{box-sizing:border-box}body{margin:0}' : ''
   return '<!doctype html><html lang="zh-CN" class="whomi-ui"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
     reset + css + '</style><body><div id="root"></div><script>' + js.replace(/<\/script/gi, '<\\/script') + '</script></body></html>'
+}
+
+if (desktop) {
+  const html = await render('desktop')
+  const policy = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">`
+  await writeFile(output + '/Whomi.html', html.replace('<style>', policy + '<title>Whomi · 离线体验 · 仅使用示例资料</title><style>'))
+  console.log(output + '/Whomi.html')
+  process.exit(0)
 }
 
 const gallery = await render('showcase')

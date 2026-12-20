@@ -1,9 +1,9 @@
 import Card from 'antd/es/card'
 import Flex from 'antd/es/flex'
-import Button from '../ui/button'
+import { Button, IconButton, Toolbar } from '../../../packages/whomi-ui'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { useCallback, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
-import { X } from 'lucide-react'
+import { ChevronLeft, ChevronRight, X } from 'lucide-react'
 import type { AiApi } from '../../shared/ai-contract'
 import type { DesktopApi, MessagePage } from '../../shared/desktop-api'
 import type { InsightCitationWindow } from '../../shared/conversation-insights'
@@ -255,11 +255,11 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
 
   return <ReaderDialog busy={false} onDismiss={onClose} returnFocus={returnFocus} labelledBy={heading}>
     <div className="reader-modal-overlay" onClick={event => { if (event.target === event.currentTarget) onClose() }}>
-      <Card className="insight-source-card"
+      <Card className="insight-source-card w-sheet"
         title={<header className="insight-source-heading">
           <h2 id={heading} title={conversationTitle}>原文 · {conversationTitle}</h2><p>引用：{phrase}</p>
         </header>}
-        extra={<Button autoFocus type="text" className="insight-source-close" aria-label="关闭原文" icon={<X aria-hidden="true" />} onClick={onClose} />}>
+        extra={<IconButton autoFocus className="insight-source-close" aria-label="关闭原文" icon={<X aria-hidden="true" />} onClick={onClose} />}>
         {pending && pendingIndex === null && <span className={current ? 'insight-source-loading-hidden' : 'insight-source-loading'} role="status">正在读取原文…</span>}
         <div ref={scroll} className="insight-source-scroll" role="region" aria-label="引用聊天记录" tabIndex={0} aria-busy={!!pending} onScroll={onScroll}>
           {current && <ReadOnlyMessages messages={current.page.items}
@@ -281,13 +281,13 @@ export function InsightSourceDialog({ taskId, citationId, phrase, conversationTi
           }}>回到引用</Button>}
           <Flex className="insight-source-navigation" wrap align="center" justify="end" gap={8}>
             {pendingIndex !== null && <span role="status">正在定位第 {pendingIndex + 1} 条</span>}
-            <Flex ref={navigation} className="insight-source-navigation-controls" wrap align="center" justify="end" gap={8}>
-              <Button data-rollback={rollbackIndex === 0 || undefined}
+            <Toolbar ref={navigation} className="insight-source-navigation-controls" wrap justify="end" gap={8}>
+              <Button type="text" icon={<ChevronLeft aria-hidden="true" />} data-rollback={rollbackIndex === 0 || undefined}
                 disabled={targetIndex === 0} onClick={event => stepCitation(-1, event.currentTarget)}>上一条</Button>
               <span aria-live="polite" aria-atomic="true">{activeIndex + 1} / {current.highlightIds.length}</span>
-              <Button data-rollback={rollbackIndex === current.highlightIds.length - 1 || undefined}
+              <Button type="text" icon={<ChevronRight aria-hidden="true" />} iconPlacement="end" data-rollback={rollbackIndex === current.highlightIds.length - 1 || undefined}
                 disabled={targetIndex === current.highlightIds.length - 1} onClick={event => stepCitation(1, event.currentTarget)}>下一条</Button>
-            </Flex>
+            </Toolbar>
           </Flex>
         </Flex>}
       </Card>

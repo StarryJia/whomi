@@ -4,6 +4,7 @@ import App from './App'
 import { getDesktopClient } from './data/desktop-client'
 
 import { captureRendererFailure, type RendererErrorEvent } from './shared/renderer-logging'
+import './desktop-ui.css'
 
 function report(event: RendererErrorEvent, error: unknown) {
   const { evidence, operationId } = captureRendererFailure(error)

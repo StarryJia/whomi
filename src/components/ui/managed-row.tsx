@@ -56,7 +56,7 @@ export function DeleteListItem({ title, thread, description, onDelete, onDismiss
   }
   return <ReaderDialog busy={busy} onDismiss={onDismiss} returnFocus={returnFocus} labelledBy="delete-modal-title">
     <div className="reader-modal-overlay" onClick={e => { if (e.target === e.currentTarget && !busy) onDismiss() }}>
-      <Card className="reader-modal-card" variant="borderless"
+      <Card className="reader-modal-card w-sheet" variant="borderless"
         title={<h2 id="delete-modal-title">{description?.heading ?? (thread ? '删除 AI 对话' : '删除会话')}</h2>}>
         {description?.content ?? <p className="reader-modal-description">{thread ? `将删除「${title}」的全部提问与回答。` : `将删除「${title}」的原文、成员、本人设置、关联 AI 对话和此会话的全部洞察报告。`}此操作无法撤销。</p>}
         {error && <ExceptionNotice title={description?.heading ? `${description.heading}失败` : '删除失败'} detail={error} className="import-error" />}

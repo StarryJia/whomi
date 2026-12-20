@@ -98,7 +98,7 @@ function BatchProgress({ snapshot, onCancel, onOpen, onReset }: ProgressProps) {
     </Flex>
     {showDetails && <ReaderDialog busy={false} onDismiss={() => setShowDetails(false)} returnFocus={trigger} labelledBy={heading}>
       <div className="reader-modal-overlay" onClick={event => { if (event.target === event.currentTarget) setShowDetails(false) }}>
-        <Card className="import-details" title={<Flex align="center" gap={12} wrap>
+        <Card className="import-details w-sheet" title={<Flex align="center" gap={12} wrap>
           <h2 id={heading}>{completed ? '导入结果' : '会话状态'}</h2>
           <span className="import-muted">{count}</span>
         </Flex>} extra={<Button type="text" autoFocus aria-label="关闭" onClick={() => setShowDetails(false)} icon={<X size={19} />} />}>

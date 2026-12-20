@@ -26,17 +26,20 @@ for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口�
         const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: bounds.width, height: bounds.height } })
         const source = sources.find(item => item.id === window.getMediaSourceId())
         if (!source) throw new Error('Test window capture unavailable')
-        const size = source.thumbnail.getSize()
-        const pixels = source.thumbnail.toBitmap()
-        const sample = offset => {
+        // 渐变画布上不同位置的颜色不同，逐点比对渲染内容与原生窗口。
+        const renderer = await window.webContents.capturePage()
+        const sample = (image, offset) => {
+          const size = image.getSize()
+          const pixels = image.toBitmap()
           const x = Math.round(size.width - offset * size.width / bounds.width)
           const y = Math.round(8 * size.height / bounds.height)
           return [...pixels.subarray((y * size.width + x) * 4, (y * size.width + x) * 4 + 3)]
         }
-        return { png: source.thumbnail.toPNG().toString('base64'), adjacent: sample(160), controls: sample(120) }
+        const colors = image => [160, 120].map(offset => sample(image, offset))
+        return { png: source.thumbnail.toPNG().toString('base64'), native: colors(source.thumbnail), canvas: colors(renderer) }
       })
       await writeFile(join(evidence, `${width}-caption-${name}.png`), Buffer.from(capture.png, 'base64'))
-      expect(capture.controls).toEqual(capture.adjacent)
+      expect(capture.native).toEqual(capture.canvas)
     }
     await app.evaluate(({BrowserWindow}, width) => { const w=BrowserWindow.getAllWindows()[0]; w.setMinimumSize(320,320); w.setSize(width,800) }, width)
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)

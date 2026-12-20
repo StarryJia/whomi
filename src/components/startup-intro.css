@@ -4,11 +4,16 @@
   z-index: 100;
   overflow: hidden;
   isolation: isolate;
-  mix-blend-mode: multiply;
 }
 .startup-intro:focus { outline: none; }
 
-.intro-canvas { position: absolute; inset: 0; background: var(--surface); }
+/* The original two PNG layers have alpha. Only the backdrop is frosted. */
+.intro-canvas {
+  position: absolute;
+  inset: 0;
+  background: var(--whomi-glass, var(--surface));
+  backdrop-filter: var(--whomi-blur, none);
+}
 .intro-scene { position: absolute; transform-origin: top left; will-change: transform; }
 .intro-parts, .intro-face, .intro-search { position: absolute; inset: 0; }
 .intro-scene img { display: block; width: 100%; height: 100%; max-width: none; }

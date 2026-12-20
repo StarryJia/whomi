@@ -19,7 +19,10 @@
 .hello-cover-veil {
   position: absolute;
   inset: 0;
-  background: #fdfbf8;
+  /* Align with the window even while the sidebar changes width. */
+  background: var(--whomi-canvas-bg, #fdfbf8);
+  background-size: 100vw 100vh;
+  background-attachment: fixed;
   opacity: 1;
   transition: opacity 500ms var(--ease-sidebar);
 }
@@ -36,7 +39,7 @@
 }
 .greeting {
   max-width: min(100%, 820px);
-  color: var(--text);
+  color: var(--whomi-text, var(--text));
   text-align: center;
   text-wrap: balance;
   line-break: strict;
@@ -46,13 +49,14 @@
   content: '“';
   display: block;
   height: .7em;
-  margin-bottom: 12px;
-  color: var(--sidebar-icon-selected);
+  margin-bottom: var(--space-3);
+  color: var(--whomi-action-icon, var(--sidebar-icon-selected));
   font: 700 clamp(52px, 10cqi, 84px)/1 Georgia, serif;
 }
-.greeting h1 {
+.hello-cover .greeting h1 {
   margin: 0;
   font: 500 clamp(21px, 4.35cqi, 36px)/1.55 'Songti SC', SimSun, 'Noto Serif CJK SC', serif;
+  letter-spacing: .02em;
 }
 .greeting [lang='en'] {
   margin: var(--space-4) 0 0;
@@ -63,12 +67,12 @@
   display: block;
   width: 32px;
   height: 1px;
-  margin: 0 auto 16px;
-  background: #cbbcaf;
+  margin: 0 auto var(--space-4);
+  background: var(--whomi-field-border, var(--line));
 }
 .epigraph-source {
   margin: var(--space-8) 0 0;
-  font-size: 14px;
+  font-size: var(--whomi-font-size-base, 14px);
   line-height: 1.7;
   word-break: keep-all;
 }
@@ -87,7 +91,7 @@
 .hello-cover[data-keyboard-focus='true']:has(.greeting-action:focus-visible) .greeting {
   outline: 2px solid var(--focus);
   outline-offset: 8px;
-  border-radius: 2px;
+  border-radius: var(--whomi-radius-item, 2px);
 }
 .hello-cover.is-peeking .hello-cover-veil { opacity: 0.64; }
 .hello-cover.is-peeking .hello-cover-preview { filter: blur(5px); }

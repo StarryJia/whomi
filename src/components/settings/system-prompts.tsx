@@ -1,4 +1,4 @@
-import Card from 'antd/es/card'
+import { ReadingCard } from '../../../packages/whomi-ui'
 import Drawer from 'antd/es/drawer'
 import { X } from 'lucide-react'
 import Button from '../ui/button'
@@ -26,7 +26,7 @@ export function SystemPrompts({ api, registerGuard, onBusy }: Props) {
   }, [api, attempt])
   return <div className="prompt-settings">
     <h2 tabIndex={-1}>系统提示词</h2>
-    <Card className="prompt-content">
+    <ReadingCard className="prompt-content">
       {!values ? <div className="prompt-load">{loadError ? <><ExceptionNotice title="无法读取提示词" detail={loadError} /><Button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取</Button></> : <p role="status">正在读取提示词…</p>}</div> :
         <ul className="prompt-list">{promptCatalog.map(item => <li key={item.id} className={active === item.id ? 'is-editing' : undefined}>
           <div className="prompt-name"><span>{item.name}</span>
@@ -36,7 +36,7 @@ export function SystemPrompts({ api, registerGuard, onBusy }: Props) {
           </div>
           <Button type="link" aria-label={`编辑${item.name}`} onClick={() => setActive(item.id)}>编辑</Button>
         </li>)}</ul>}
-    </Card>
+    </ReadingCard>
     {active && values && <PromptEditor key={active} id={active} value={values[active]} api={api} registerGuard={registerGuard} onBusy={onBusy}
       onSaved={setValues} onClose={() => setActive(null)} />}
   </div>

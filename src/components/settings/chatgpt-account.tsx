@@ -133,7 +133,7 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
   return <>
     <div className="ms-detail-header"><div className="ms-detail-title"><ProviderAvatar name={provider.name} preset={presetAccounts.get(provider.id)} /><h2>{provider.name}</h2></div>
       <Switch label="启用服务商" checked={connected && provider.enabled} disabled={!connected || working} onChange={() => void change('toggle')} /></div>
-    <section className={'account-login-card' + (connected ? ' is-connected' : '')} aria-label={accountName + ' 账户'}>
+    <section className={'account-login-card w-reading' + (connected ? ' is-connected' : '')} aria-label={accountName + ' 账户'}>
       {connected ? <CircleCheck aria-hidden="true" /> : <Info aria-hidden="true" />}
       <div><div className="setting-name"><strong>{unverified ? '账户状态待确认' : connected ? '已连接 ' + accountName : needsPlanPermission ? 'ChatGPT 套餐权限' : isCodex ? '使用你的 ChatGPT 订阅登录' : '使用你的 ' + accountName + ' 账户登录'}</strong>
         {!unverified && !connected && !pending && !needsPlanPermission && <SettingHelp name={accountName + ' 登录'}>将在浏览器中完成授权。登录后，可使用{isCodex ? '你的 ChatGPT 套餐' : '账户中的模型'}回答问题和生成会话洞察。</SettingHelp>}</div>

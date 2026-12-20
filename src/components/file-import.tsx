@@ -1,4 +1,4 @@
-import Card from 'antd/es/card'
+import { ReadingCard } from '../../packages/whomi-ui'
 import Flex from 'antd/es/flex'
 import Result from 'antd/es/result'
 import Button from './ui/button'
@@ -127,7 +127,7 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
       dragDepth.current = Math.max(0, dragDepth.current - 1)
       if (!dragDepth.current) setDragging(false)
     }} onDrop={dropFile}>
-    <Card className="import-panel">
+    <ReadingCard className="import-panel">
       {!api && <input ref={input} className="visually-hidden" type="file" tabIndex={-1} aria-label="选择聊天记录文件"
         onChange={event => { if (event.target.files) selectFiles(event.target.files); event.target.value = '' }} />}
 
@@ -189,6 +189,6 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
       ) : snapshot && (
         <ImportProgress snapshot={snapshot} onCancel={cancel} onOpen={onOpenConversation} onReset={controller.reset} />
       )}
-    </Card>
+    </ReadingCard>
   </section>
 }

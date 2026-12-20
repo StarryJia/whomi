@@ -1,0 +1,160 @@
+/* The workspace popover is already a w-sheet. Keep the scope and progress on one surface. */
+.whomi-ui .conversation-popover:has(.analysis-sheet) {
+  border-radius: var(--whomi-radius-sheet);
+  background: var(--whomi-preview-bg);
+  scrollbar-width: thin;
+}
+.whomi-ui .analysis-sheet.ant-card { background: transparent; border: 0; box-shadow: none; }
+.whomi-ui .analysis-sheet > .ant-card-head { border-color: var(--line); padding-inline: var(--whomi-space-5) var(--space-3); }
+.whomi-ui .analysis-sheet > .ant-card-body { padding: var(--space-4) var(--whomi-space-5); }
+.whomi-ui .analysis-sheet footer { padding-top: var(--space-4); }
+.whomi-ui .conversation-analysis-trigger[aria-expanded=true] :is(.memory-coverage-ring, .insight-complete-icon) {
+  --focus: var(--whomi-on-accent);
+  color: var(--whomi-on-accent);
+}
+.whomi-ui .conversation-analysis-trigger[aria-expanded=true] .ant-progress-circle-rail {
+  stroke: color-mix(in srgb, var(--whomi-on-accent) 48%, transparent);
+}
+.whomi-ui .analysis-model-row > span, .whomi-ui .insight-scope legend {
+  color: var(--text);
+  font-size: var(--whomi-font-size-base);
+  font-weight: 600;
+}
+.whomi-ui .insight-scope .ant-radio-wrapper {
+  border-color: var(--whomi-field-border);
+  border-radius: var(--whomi-radius-button);
+  padding-inline: var(--space-3);
+}
+.whomi-ui .insight-scope .ant-radio-wrapper:not(.ant-radio-wrapper-checked):hover { background: var(--hover); }
+.whomi-ui .insight-scope .ant-radio-wrapper-checked {
+  border-color: transparent;
+  background: var(--whomi-nav-bg);
+  box-shadow: var(--whomi-nav-shadow);
+  color: var(--whomi-nav-ink);
+  font-weight: 600;
+}
+.whomi-ui .insight-scope .ant-radio-wrapper:has(input:focus-visible) {
+  outline: var(--whomi-outline);
+  outline-offset: 2px;
+}
+.whomi-ui :is(.insight-date-inputs, .analysis-meter-values) { margin-top: var(--space-2); }
+.whomi-ui .analysis-notice.ant-alert {
+  background: var(--whomi-solid-bg, var(--whomi-highlight));
+  color: var(--whomi-bubble-text);
+  border-color: var(--line);
+  border-radius: var(--whomi-radius-input);
+}
+.whomi-ui .analysis-notice .ant-alert-icon { color: var(--focus); }
+.whomi-ui :is(.analysis-model-row, .insight-resume-options) .cherry-model-trigger,
+.whomi-ui .analysis-model-unavailable { min-height: 36px; border-radius: var(--whomi-radius-input); }
+.whomi-ui .insight-resume-model { border-top: 1px solid var(--line); padding-top: var(--space-4); }
+.whomi-ui .insight-task-runtime {
+  background: var(--hover);
+  border-radius: var(--whomi-radius-item);
+  overflow-wrap: anywhere;
+}
+.whomi-ui .insight-task-details.ant-collapse {
+  background: transparent;
+  border-color: var(--line);
+  border-radius: var(--whomi-radius-item);
+}
+.whomi-ui .insight-task-details .ant-collapse-header { border-radius: var(--whomi-radius-item); }
+.whomi-ui .insight-task-details .ant-collapse-header:hover { background: var(--hover); }
+.whomi-ui .insight-task-details .ant-collapse-content { background: transparent; border-color: var(--line); }
+.whomi-ui .insight-status.ant-tag, .whomi-ui .insight-row-number.ant-tag {
+  border-radius: var(--whomi-radius-button);
+  padding-inline: var(--space-2);
+  line-height: 22px;
+}
+.whomi-ui .insight-status.ant-tag.ant-tag-filled.ant-tag-warning { color: #875106; }
+.whomi-ui .insight-status.ant-tag.ant-tag-filled.ant-tag-success { color: #216636; }
+.whomi-ui .insight-status.ant-tag.ant-tag-filled.ant-tag-processing { color: #235997; }
+.whomi-ui .insight-status.ant-tag.ant-tag-filled.ant-tag-error { color: var(--whomi-error); }
+
+/* Group by conversation. Keep report rows flat and give task controls their own hit area. */
+.whomi-ui .home.insights-home { background: transparent; scrollbar-width: thin; }
+.whomi-ui .insights-list h1 { font-size: var(--whomi-font-size-title); font-weight: 700; }
+.whomi-ui .insight-group .ant-card-head { min-height: 52px; padding: var(--space-1); }
+.whomi-ui .insight-group .insight-group-toggle { min-height: 44px; }
+.whomi-ui .insight-group .insight-group-toggle[aria-expanded=true] svg { color: var(--focus); }
+.whomi-ui .insight-group ul { padding-inline: var(--space-3); padding-bottom: var(--space-3); }
+.whomi-ui .insight-group li { border-top-color: var(--line); }
+.whomi-ui :is(.insight-report-row, .insight-task-row) { border-radius: var(--whomi-radius-item); }
+.whomi-ui .insight-group .insight-task-row { border-top: 0; background: var(--whomi-solid-canvas, #52506409); }
+.whomi-ui .insight-group li + .insight-task-row { margin-top: var(--space-2); }
+.whomi-ui .insight-group .insight-task-row + li { border-top: 0; margin-top: var(--space-2); }
+.whomi-ui .insight-group .insight-task-row:hover:not(:has(button:hover, form:hover, [role=button]:hover)) { background: var(--hover); }
+.whomi-ui .insight-task-row-status { min-width: 0; }
+.whomi-ui .insight-task-row-status small { margin-top: var(--space-1); }
+.whomi-ui .insight-task-row-actions { justify-content: end; }
+.whomi-ui .insight-report-row > strong { font-size: 15px; font-weight: 600; }
+.whomi-ui .insight-report-row-editing { background: var(--whomi-solid-canvas, var(--hover)); }
+.whomi-ui .insight-row-number.ant-tag { background: var(--whomi-highlight); color: var(--focus); }
+.whomi-ui .insight-skeleton { border-radius: var(--whomi-radius-item); background: var(--whomi-reading-bg); }
+.whomi-ui .insight-list-empty .ant-empty-image { height: 56px; }
+.whomi-ui .insight-list-empty .ant-empty-image svg {
+  width: 56px;
+  height: 56px;
+  padding: var(--space-3);
+  color: var(--focus);
+  background: var(--whomi-highlight);
+  border-radius: var(--whomi-radius-sheet);
+  stroke-width: 1.6;
+}
+
+/* One continuous reading surface. Confidence still controls the weight and colour of each letter. */
+.whomi-ui .insight-reader-header .ant-alert { margin-top: var(--space-3); }
+.whomi-ui .insight-reader-title h1[tabindex="-1"]:focus { outline: none; }
+.whomi-ui .insight-reader-meta .ant-descriptions-item-container { flex-wrap: wrap; gap: var(--space-1); }
+.whomi-ui :is(.insight-reader-meta, .insight-task-model, .insight-usage) .ant-descriptions-item-label { color: var(--text-muted); }
+.whomi-ui :is(.insight-reader-meta, .insight-task-model, .insight-usage) .ant-descriptions-item-content { color: var(--text); overflow-wrap: anywhere; }
+.whomi-ui .insight-safety-notice {
+  border-color: var(--whomi-accent);
+  border-radius: 0 var(--whomi-radius-input) var(--whomi-radius-input) 0;
+  background: var(--whomi-highlight);
+}
+.whomi-ui .insight-prediction-letters { color: var(--focus); }
+.whomi-ui .insight-prediction-mild { color: var(--text); font-weight: 500; }
+.whomi-ui .insight-prediction-meaning { font-size: clamp(17px, 1.65vw, 22px); }
+.whomi-ui .insight-markdown-body { line-height: var(--whomi-line-height-reading); }
+.whomi-ui .insight-markdown-body pre { border-radius: var(--whomi-radius-input); }
+.whomi-ui .insight-citation:not([aria-disabled=true]):hover { background: var(--selected); }
+.whomi-ui :is(.insight-citation, .insight-report-row, .insight-markdown-table, .insight-task-details [role=button]):focus-visible {
+  outline: var(--whomi-outline);
+  outline-offset: 2px;
+}
+
+/* Only the active citation has a halo. A nested reply jump keeps its stronger outline. */
+.whomi-ui .reader-modal-overlay:has(> .insight-source-card) {
+  --source-dialog-top: max(16px, calc(var(--desktop-titlebar-height, 0px) + 8px), calc(var(--exception-notice-bottom, 0px) + 12px));
+}
+.whomi-ui .insight-source-card > .ant-card-head { border-color: var(--line); }
+.whomi-ui .insight-source-scroll { padding-block: var(--space-4); background: var(--whomi-solid-canvas, #f6f5f8); }
+.whomi-ui .insight-source-scroll .message:not(.message-source-active) .message-text { box-shadow: none; }
+.whomi-ui .insight-source-scroll .message-source:not(.message-source-active, .message-reference-target) :is(.message-text, .message-notice-text) {
+  outline-color: color-mix(in srgb, var(--focus) 36%, transparent);
+}
+.whomi-ui .insight-source-scroll .message-source-active:not(.message-reference-target) :is(.message-text, .message-notice-text) {
+  box-shadow: 0 0 0 5px var(--whomi-bubble-self);
+}
+.whomi-ui .insight-source-scroll:focus-visible { outline: var(--whomi-outline); outline-offset: -3px; }
+.whomi-ui .insight-source-navigation-controls { padding: var(--space-1); }
+.whomi-ui .insight-source-navigation-controls .ant-btn { gap: var(--space-1); padding-inline: var(--space-2); }
+.whomi-ui .insight-delete-details > strong { font-size: var(--whomi-font-size-lg); }
+
+@media (max-width: 640px) {
+  .whomi-ui .home.insights-home { padding-inline: var(--space-3); }
+  .whomi-ui .insights-list h1, .whomi-ui .insight-reader-title h1 { font-size: 22px; }
+  .whomi-ui .insight-group ul { padding-inline: var(--space-2); }
+  .whomi-ui .insight-report-row { gap: var(--space-2); padding-inline: var(--space-2); }
+  .whomi-ui .insight-task-row-actions { flex-basis: 100%; }
+  .whomi-ui .insight-task-row-actions .ant-btn { padding-inline: 10px; }
+}
+@media (max-width: 420px) {
+  .whomi-ui .analysis-sheet > .ant-card-body { padding-inline: var(--space-3); }
+  .whomi-ui .insight-scope .ant-radio-wrapper { padding-inline: var(--space-2); }
+  .whomi-ui .insight-source-navigation-controls .ant-btn-icon { display: none; }
+}
+@media (forced-colors: active) {
+  .whomi-ui .insight-source-scroll .message-source-active .message-text { outline: 2px solid Highlight; }
+}

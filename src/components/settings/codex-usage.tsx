@@ -79,7 +79,7 @@ export function CodexUsage({ api, accountId }: { api: UsageApi; accountId: strin
     return () => { version.current++; if (connecting.current) void api.getCodexQuota(accountId, 'disconnect').catch(() => {}) }
   }, [api, accountId])
   const ready = quota.state === 'ready'
-  return <div className="codex-usage">
+  return <div className="codex-usage w-reading">
     <section ref={region} className="codex-quota" aria-label="剩余额度">
       <span className="codex-announcement" role="status">{announcement}</span>
       <header className="codex-quota-header"><div className="setting-name"><h3>剩余额度</h3><SettingHelp name="剩余额度">连接本机 Codex 登录文件，查看该账号的剩余额度。</SettingHelp></div><div className="codex-quota-actions">

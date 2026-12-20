@@ -992,7 +992,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
       <div className="conversation-ai-body">
       {threadListOpen && <button type="button" className="conversation-thread-scrim" aria-label="关闭对话列表" tabIndex={-1} onClick={() => { setThreadListOpen(false); historyAnchor.current?.focus() }} />}
       {threadListOpen && <nav className="conversation-thread-list" aria-label="AI 对话列表">
-        {threads.map(thread => <ManagedRow key={thread.id} item={thread} scope={`threads-${conversationId}`} active={thread.id === threadId}
+        {threads.map(thread => <ManagedRow key={thread.id} className="w-list-item" item={thread} scope={`threads-${conversationId}`} active={thread.id === threadId}
           disabled={threadCreating || submissionLocked} arrange={adapter?.arrangeThread && (async change => {
             await adapter.arrangeThread!(conversationId, change)
             const updated = await adapter.listThreads!(conversationId)

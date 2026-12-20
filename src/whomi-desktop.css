@@ -36,6 +36,32 @@
   outline: var(--whomi-outline);
   outline-offset: 1px;
 }
+.whomi-ui .skip-link:focus { top: calc(var(--desktop-titlebar-height, 0px) + 6px); }
+.whomi-ui .app-shell .sidebar-backdrop { background: var(--whomi-scrim); }
+.whomi-ui .sidebar button[data-drop-over] { box-shadow: inset 0 -2px var(--focus); }
+.whomi-ui .tooltip { border-radius: var(--whomi-radius-input); box-shadow: var(--whomi-message-shadow); }
+
+/* Native dialogs keep their focus trap and share the same material as drawers. */
+.whomi-ui .reader-modal-overlay { background: var(--whomi-scrim); }
+.whomi-ui .reader-modal-card.ant-card {
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 32px);
+  scrollbar-width: thin;
+}
+.whomi-ui .reader-modal-card .ant-card-head { border-color: var(--line); }
+.whomi-ui .reader-modal-footer .ant-btn { min-width: 72px; }
+.whomi-ui .exception-notice {
+  color: var(--text);
+  border-radius: var(--whomi-radius-sheet);
+  background: var(--whomi-sheet-bg);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui .exception-notice .ant-alert {
+  background: transparent;
+  border-radius: inherit;
+  border-color: var(--whomi-solid-line, #c44c3233);
+}
+.whomi-ui .exception-notice-symbol { color: var(--whomi-error); }
+.whomi-ui .exception-notice .exception-notice-control { border-radius: var(--whomi-radius-button); }
 
 /* Ant Sider owns the inner surface and the draggable separator sits in the inset. */
 .whomi-ui .app-shell .sidebar {
@@ -156,11 +182,17 @@
 .whomi-ui .conversation-ai-header { border: 0; padding: var(--space-1) 7px; margin: 7px var(--space-4) var(--space-3); }
 .whomi-ui .conversation-ai-header h2 { font-size: var(--whomi-font-size-lg); font-weight: 650; }
 .whomi-ui .conversation-thread-list {
-  background: var(--whomi-solid-bg, #f8f8fbcf);
+  background: var(--whomi-solid-bg, #f8f8fb);
   border-radius: 0 var(--whomi-radius-button) var(--whomi-radius-button) 0;
-  backdrop-filter: var(--whomi-blur);
   box-shadow: var(--whomi-sheet-shadow);
 }
+.whomi-ui .conversation-thread-list > button.w-list-item {
+  min-height: 40px;
+  padding-inline: var(--space-3);
+  border-radius: var(--whomi-radius-button);
+}
+.whomi-ui .conversation-thread-list > button:focus-visible { outline: var(--whomi-outline); outline-offset: -2px; }
+.whomi-ui .conversation-chat-empty .ant-empty-image { border-radius: 50%; background: var(--whomi-highlight); }
 .whomi-ui .message-user .message-content-container { background: var(--whomi-highlight); border-radius: 21px; }
 .whomi-ui .message-header > div:first-child { background: #fff0e7; color: var(--focus); border-radius: 50%; }
 .whomi-ui .conversation-answer-text.markdown { line-height: var(--whomi-line-height-reading); color: var(--text); }
@@ -251,6 +283,17 @@
 .whomi-ui .ms-modal-footer { background: transparent; }
 
 /* Personal overview. */
+.whomi-ui .overview-start.ant-alert {
+  border-radius: var(--whomi-radius-item);
+  background: var(--whomi-solid-bg, linear-gradient(110deg, #ffefe3, #fff8f0));
+  border: 1px solid var(--whomi-solid-line, #de653a1f);
+}
+.whomi-ui .personal-overview .overview-source-row {
+  border-radius: var(--whomi-radius-item);
+  background: var(--whomi-solid-canvas, #52506409);
+}
+.whomi-ui .overview-spark-article h4 { letter-spacing: -.015em; }
+.whomi-ui .overview-feedback .ant-input { padding: var(--space-3); }
 .whomi-ui .overview-return.ant-btn {
   margin-left: 0;
   padding-inline: var(--space-4);
@@ -288,6 +331,44 @@
   background: var(--whomi-key);
 }
 
+/* The question, answer cards and composer share one reading column. */
+.whomi-ui .clarification-page h1 { font-size: var(--whomi-font-size-title); font-weight: 700; }
+.whomi-ui .clarification-question { background: transparent; }
+.whomi-ui .clarification-empty .blank-card {
+  border: 0;
+  border-radius: var(--whomi-radius-input);
+  box-shadow: var(--whomi-reflection);
+  background: var(--whomi-glass);
+  backdrop-filter: var(--whomi-blur);
+}
+.whomi-ui .clarification-empty .blank-card:nth-child(2) {
+  background: var(--whomi-nav-bg);
+  box-shadow: var(--whomi-nav-shadow);
+}
+.whomi-ui .clarification-cards .clarification-card.ant-btn {
+  border-radius: var(--whomi-radius-sheet);
+  white-space: normal;
+}
+.whomi-ui .clarification-cards .clarification-card.ant-btn:is(:hover:not(:disabled), :focus-visible, .is-submitting) {
+  background: var(--whomi-nav-bg);
+  box-shadow: var(--whomi-nav-shadow);
+  color: var(--whomi-nav-ink);
+}
+.whomi-ui .clarification-cards .clarification-card:is(:hover:not(:disabled), :focus-visible, .is-submitting) > span { color: inherit; }
+.whomi-ui .clarification-composer {
+  padding: var(--space-4);
+  border-color: transparent;
+  border-radius: var(--whomi-radius-card);
+  background: var(--whomi-reading-bg);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui .clarification-composer:focus-within {
+  border-color: var(--whomi-accent);
+  box-shadow: var(--whomi-ring), var(--whomi-reflection);
+}
+.whomi-ui .clarification-composer textarea.ant-input { box-shadow: none; background: transparent; }
+.whomi-ui .clarification-receipt { background: var(--whomi-reading-bg); border-radius: var(--whomi-radius-card); }
+
 @container (max-width: 330px) {
   .whomi-ui .reader-actions { border-radius: 19px; justify-content: center; }
   .whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled) { padding-inline: 6px; }
@@ -299,7 +380,7 @@
   .whomi-ui .conversation-ai-header { margin-inline: var(--space-2); }
   .whomi-ui .conversation-ai-header h2 { font-size: var(--whomi-font-size-base); }
   .whomi-ui .conversation-ai-header .conversation-icon-button { width: 35px; }
-  .whomi-ui .personal-overview h1 { font-size: 22px; }
+  .whomi-ui :is(.personal-overview, .clarification-page) h1 { font-size: 22px; }
   .whomi-ui .overview-return.ant-btn { padding-inline: 9px; }
   .whomi-ui .cherry-settings .ms-detail .ant-card-body { padding: var(--space-3); }
   .whomi-ui .app-shell.sidebar-open .ant-layout-sider-children {

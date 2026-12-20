@@ -1,4 +1,4 @@
-import Card from 'antd/es/card'
+import { ReadingCard } from '../../../packages/whomi-ui'
 import Empty from 'antd/es/empty'
 import TextArea, { type TextAreaRef } from 'antd/es/input/TextArea'
 import Button from '../ui/button'
@@ -77,7 +77,7 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
 
   return <div className="clarification-content">
     {preview && <p className="clarification-preview-label">开发预览 · 全部内容为虚构示例 · 未写入真实存储</p>}
-    {question ? <Card classNames={{ body: 'clarification-question' }}>
+    {question ? <ReadingCard classNames={{ body: 'clarification-question' }}>
       <h2>{question.title}</h2>
       <p>{question.context}</p>
       <Button className="clarification-source" disabled={!sourceAvailable}
@@ -85,7 +85,7 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
         <History aria-hidden="true" />回顾那段情景<ChevronRight aria-hidden="true" />
       </Button>
       {!sourceAvailable && <span className="clarification-source-unavailable">原文暂不可用。</span>}
-    </Card> : <Empty className="clarification-empty"
+    </ReadingCard> : <Empty className="clarification-empty"
       image={<div className="blank-cards" aria-hidden="true">
         {[0, 1, 2].map(i => <span key={i} className="clarification-card blank-card" />)}
       </div>}

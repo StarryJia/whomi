@@ -3,8 +3,9 @@
   width: min(100%, 560px);
   min-width: 0;
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
-.import-panel.ant-card { border-color: var(--line); border-radius: 12px; }
+.import-panel.ant-card { border-color: var(--line); border-radius: var(--whomi-radius-card, 12px); }
 .import-panel > .ant-card-body { padding: clamp(16px, 3vw, 24px); }
 .import-panel .import-dropzone.ant-btn {
   display: flex;
@@ -14,21 +15,42 @@
   height: auto;
   min-height: clamp(180px, 31dvh, 256px);
   padding: 24px 16px;
-  border-color: color-mix(in srgb, var(--focus) 35%, var(--line));
-  border-radius: 9px;
+  border-color: var(--whomi-solid-line, color-mix(in srgb, var(--focus) 48%, var(--line)));
+  border-radius: var(--whomi-radius-item, 9px);
   color: var(--text);
-  background: color-mix(in srgb, var(--focus) 2.5%, var(--surface));
+  background: var(--whomi-solid-bg, color-mix(in srgb, var(--selected) 40%, transparent));
+  box-shadow: none;
   white-space: normal;
   text-align: center;
 }
-.import-art { margin-bottom: 6px; color: var(--focus); }
-.import-picker-title { font-size: 20px; font-weight: 600; line-height: 1.4; }
-.import-picker-hint { color: var(--text-muted); font-size: 14px; line-height: 1.65; text-wrap: balance; }
-.import-panel .import-dropzone.ant-btn:enabled:hover,
-.import-workspace.is-dragging .import-dropzone.ant-btn {
+.import-art {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  margin-bottom: var(--space-2);
+  padding: var(--space-4);
+  border-radius: var(--whomi-radius-sheet, 20px);
+  color: var(--whomi-nav-icon, var(--focus));
+  background: var(--whomi-nav-bg, var(--import-tint));
+  box-shadow: var(--whomi-nav-shadow);
+  transition: transform var(--whomi-duration-fast, 150ms) var(--ease-sidebar);
+}
+.import-picker-title { font-size: var(--whomi-font-size-heading, 20px); font-weight: 600; line-height: 1.4; }
+.import-picker-hint { color: var(--text-muted); font-size: var(--whomi-font-size-base, 14px); line-height: 1.65; text-wrap: balance; }
+.import-panel .import-dropzone.ant-btn:enabled:hover:not([aria-disabled=true]) {
   border-color: var(--focus);
   color: var(--focus);
+  background: var(--surface);
+}
+.import-workspace.is-dragging .import-panel .import-dropzone.ant-btn:enabled {
+  border-color: var(--focus);
+  border-style: solid;
+  color: var(--focus);
   background: var(--import-tint);
+  box-shadow: var(--whomi-ring);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .import-workspace.is-dragging .import-art { transform: translateY(-4px); }
 }
 .import-panel .import-folder, .import-guide { min-height: 40px; }
 .import-guide {
@@ -44,10 +66,10 @@
 .import-guide[href]:active { background: var(--pressed); }
 .import-picker-feedback { text-align: center; }
 .import-picker-feedback p { margin: 0; }
-.import-workspace :is(button, .import-guide):focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
+.import-workspace :is(button, .import-guide):focus-visible { outline: var(--whomi-outline, 2px solid var(--focus)); outline-offset: 3px; }
 .import-workspace [aria-disabled=true] { opacity: .6; cursor: default; }
 .import-step h2[tabindex]:focus { outline: none; }
-.import-step h2, .import-details h2 { margin: 0; font-size: 20px; line-height: 1.45; font-weight: 600; }
+.import-step h2, .import-details h2 { margin: 0; font-size: var(--whomi-font-size-heading, 20px); line-height: 1.45; font-weight: 600; }
 .import-step-centered {
   display: flex;
   flex-direction: column;
@@ -59,27 +81,33 @@
 .import-step .ant-result-icon .anticon { font-size: 48px; }
 .import-step .ant-result-subtitle { margin-top: 8px; color: var(--text-muted); line-height: 1.8; }
 .import-step .ant-result-subtitle strong, .import-results h3 { color: var(--text); font-size: 16px; font-weight: 550; }
-.import-meter { display: block; width: min(100%, 320px); height: 8px; margin: 0 auto; accent-color: var(--focus); }
-.import-step-actions { margin-top: 24px; }
-.import-step-actions .ant-btn { min-height: 40px; padding-inline: 16px; }
-.import-muted { color: var(--text-muted); font-size: 14px; font-weight: 400; }
+.import-meter { display: block; width: min(100%, 320px); height: var(--space-2); margin: 0 auto; accent-color: var(--focus); }
+@media (forced-colors: none) {
+  .import-meter { appearance: none; }
+  .import-meter::-webkit-progress-bar { border-radius: var(--space-1); background: var(--hover); }
+  .import-meter::-webkit-progress-value { border-radius: var(--space-1); background: var(--whomi-action-bg, var(--focus)); }
+}
+.import-step-actions { margin-top: var(--space-6); }
+.import-step-actions .ant-btn { min-height: 40px; padding-inline: var(--space-4); }
+.import-muted { color: var(--text-muted); font-size: var(--whomi-font-size-base, 14px); font-weight: 400; font-variant-numeric: tabular-nums; }
 .import-entries, .import-results, .import-processed { list-style: none; padding: 0; margin: 0; }
 .import-entries {
   max-height: clamp(144px, calc(100dvh - 280px), 500px);
-  margin-top: 16px;
+  margin-top: var(--space-4);
+  padding: var(--space-1);
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-block: 1px solid var(--line);
+  scrollbar-width: thin;
 }
-.import-entries li + li { border-top: 1px solid var(--line); }
-.import-entries .ant-checkbox-wrapper { display: flex; align-items: center; gap: 4px; width: 100%; min-height: 48px; padding: 10px 12px; }
-.import-entries label:hover { background: var(--hover); }
-.import-entries label:has(:checked) { background: var(--import-tint); }
+.import-entries li + li { margin-top: var(--space-1); }
+.import-entries .ant-checkbox-wrapper { display: flex; align-items: center; gap: var(--space-1); width: 100%; min-height: 48px; padding: 10px var(--space-3); }
+.import-entries .ant-checkbox-label { min-width: 0; overflow-wrap: anywhere; }
 .import-entries small { display: block; color: var(--text-muted); }
 .import-processed { margin-top: 24px; border-top: 1px solid var(--line); }
 .import-results h3, .import-results p { margin: 0; }
 .import-details.ant-card { min-width: 0; width: min(100%, 660px); }
-.import-details .ant-card-head { min-height: 62px; }
+.import-details .ant-card-head { min-height: 62px; border-color: var(--line); }
+.import-details .ant-card-head-title { white-space: normal; }
 .import-details .ant-card-body { padding: 4px 20px 12px; }
 .import-details .ant-card-extra .ant-btn { height: 40px; width: 40px; }
 .import-detail-list {
@@ -89,6 +117,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   list-style: none;
+  font-variant-numeric: tabular-nums;
+  scrollbar-width: thin;
 }
 .import-detail-list li {
   display: flex;
@@ -102,7 +132,15 @@
 .import-detail-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .import-detail-name h3 { margin: 0; font-size: 15px; font-weight: 550; }
 .import-detail-list .ant-btn { flex: none; }
-.import-details :is(button, ul):focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.import-details :is(button, ul):focus-visible { outline: var(--whomi-outline, 2px solid var(--focus)); outline-offset: 1px; }
+@container (max-width: 328px) {
+  .import-panel > .ant-card-body { padding: var(--space-3); }
+  .import-panel .import-dropzone.ant-btn { padding: var(--whomi-space-5, 20px) var(--space-2); }
+  .import-step h2 { font-size: var(--whomi-font-size-lg, 17px); }
+  .import-step-actions .ant-btn { width: 100%; }
+  .import-entries { max-height: clamp(144px, 100dvh - 332px, 420px); }
+  .import-entries .ant-checkbox-wrapper { padding-inline: var(--space-2); }
+}
 @media (max-width: 480px) {
   .import-details .ant-card-head { padding-inline: 16px; }
   .import-details .ant-card-body { padding-inline: 12px; }
@@ -125,6 +163,7 @@
   .import-candidate { padding: 12px; }
 }
 @media (forced-colors: active) {
+  .import-art { color: ButtonText; }
   .import-workspace .import-dropzone { border-color: ButtonText; }
   .import-workspace.is-dragging .import-dropzone { outline: 2px dashed Highlight; }
 }
