@@ -131,7 +131,7 @@ export function ProviderForm({ draft, provider, preset, errors, onChange, busy }
     </>}
     <div className="ms-field"><label htmlFor={`${prefix}-key`}>{provider?.hasCredential ? '替换密钥' : preset ? '密钥' : 'API 密钥'}</label>
       {provider?.hasCredential && <p className="ms-hint">{draft.apiKey === null ? '保存后清除密钥。' : '已保存密钥。'}</p>}
-      <div className="settings-key"><Input variant="borderless" id={`${prefix}-key`} type={showKey ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft.apiKey ?? ''} onChange={event => edit('apiKey', event.target.value || undefined)} placeholder={provider?.hasCredential ? '留空保留已存密钥' : '无需认证时可留空'} /><Button type="text" className="ms-icon" aria-label={showKey ? '隐藏输入的密钥' : '显示输入的密钥'} onClick={() => setShowKey(value => !value)}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</Button></div>
+      <div className="settings-key"><Input variant="borderless" id={`${prefix}-key`} type={showKey ? 'text' : 'password'} autoComplete="off" spellCheck={false} value={draft.apiKey ?? ''} onChange={event => edit('apiKey', event.target.value || undefined)} placeholder={draft.apiKey === null ? '输入新密钥可替换' : provider?.hasCredential ? '留空保留已存密钥' : '无需认证时可留空'} /><Button type="text" className="ms-icon" aria-label={showKey ? '隐藏输入的密钥' : '显示输入的密钥'} onClick={() => setShowKey(value => !value)}>{showKey ? <EyeOff size={18} /> : <Eye size={18} />}</Button></div>
       {provider?.hasCredential && <Button type="link" className="ms-text-button settings-fit" onClick={() => edit('apiKey', draft.apiKey === null ? undefined : null)}>{draft.apiKey === null ? '保留已存密钥' : '清除密钥'}</Button>}
     </div>
     {!preset && <CustomEndpoints draft={draft} onChange={onChange} errors={errors} />}

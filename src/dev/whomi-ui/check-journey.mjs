@@ -57,6 +57,8 @@ export async function checkInsights(page, shot) {
   await shot('insight-paused')
   await button('详情').click()
   await button('更换模型并继续').click()
+  await expect(panel.getByText('已用模型', { exact:true })).toBeVisible()
+  await expect(panel.getByText('接续模型', { exact:true })).toBeVisible()
   await role('combobox', '接续模型').click()
   await role('option', 'Reed Pro').click()
   await shot('insight-change-model', [960, 640])

@@ -242,7 +242,7 @@
   box-shadow: var(--whomi-key-shadow);
 }
 .whomi-ui :is(.w-button-primary, .ant-btn.ant-btn-primary):hover:not(:disabled, [aria-disabled=true], :active) {
-  filter: brightness(.95);
+  filter: brightness(1.02);
 }
 .whomi-ui .ant-btn.ant-btn-link:not(:disabled) { color: var(--whomi-focus); }
 .whomi-ui .ant-btn.ant-btn-link:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
@@ -256,10 +256,6 @@
 .whomi-ui .w-toolbar .w-button:hover:not(.w-button-primary, .w-nav-item, .w-list-item, .ant-btn, :disabled, [aria-disabled=true]) {
   color: var(--whomi-text);
   background: var(--whomi-hover);
-}
-.whomi-ui .w-toolbar :is(.w-button, .w-icon-button)[aria-pressed=true]:not(.w-nav-item, .w-list-item, :disabled, [aria-disabled=true]) {
-  background: var(--whomi-key);
-  color: var(--whomi-on-accent);
 }
 .whomi-ui :is(.w-button, .w-button-primary, .w-icon-button, .ant-btn):active:not(:disabled, [aria-disabled=true]) {
   filter: brightness(.88);
@@ -380,6 +376,9 @@
   background: var(--whomi-nav-hover);
 }
 .whomi-ui :is(.w-nav-item:is([aria-current=page], [aria-pressed=true]),
+    .w-toolbar :is(.w-button, .w-icon-button, .ant-btn)[aria-pressed=true],
+    .w-toolbar .ant-btn-default[aria-expanded=true],
+    .ant-btn.ant-btn-default[aria-pressed=true],
     .w-list-item:is([aria-current=true], [aria-pressed=true]),
     .w-tabs .ant-tabs-tab-active, .w-tabs:not(.ant-tabs) [role=tab][aria-selected=true],
     .ant-segmented .ant-segmented-item-selected):not(:disabled, [aria-disabled=true]) {
@@ -391,7 +390,7 @@
     background: var(--whomi-list-bg);
     box-shadow: var(--whomi-list-shadow);
   }
-  &:hover { filter: brightness(.97); }
+  &:hover { filter: brightness(1.02); }
   &:active { filter: brightness(.91); }
 }
 .whomi-ui .w-tabs .ant-tabs-tab.ant-tabs-tab-active .ant-tabs-tab-btn { font-weight: 600; color: var(--whomi-nav-ink); }
@@ -424,7 +423,7 @@
     outline: var(--whomi-outline);
     outline-offset: 1px;
   }
-  .whomi-ui :is(.w-button-primary, .ant-btn-primary, .w-tabs [aria-selected=true], .w-toolbar [aria-pressed=true],
+  .whomi-ui :is(.w-button-primary, .ant-btn-primary, .w-tabs [aria-selected=true], .w-toolbar [aria-pressed=true], .ant-btn-default[aria-pressed=true],
       .w-nav-item[aria-current=page], .w-list-item[aria-current=true], .w-list-item[aria-pressed=true]) {
     text-decoration: underline;
     text-underline-offset: 3px;

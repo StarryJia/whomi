@@ -5,7 +5,7 @@
 }
 .settings-page {
   --settings-inset: var(--space-8);
-  --settings-column: 900px;
+  --settings-column: 1104px;
   --settings-edge: max(var(--settings-inset), calc((100% - var(--settings-column)) / 2 + var(--settings-inset)));
   display: flex;
   flex-direction: column;
@@ -27,8 +27,7 @@
 .sp-heading-row { display: flex; align-items: center; gap: var(--space-3); }
 .sp-heading-row h1 { margin: 0; font-size: 24px; line-height: 1.4; font-weight: 650; }
 .sp-heading-row h1:focus, .sp-main:focus { outline: none; }
-.sp-return { margin-inline-start: auto; }
-.sp-header .sp-category-toggle { display: none; }
+.sp-header .sp-category-toggle { display: none; margin-inline-start: auto; }
 .sp-navigation.ant-tabs { flex: 1; min-height: 0; }
 .sp-navigation.ant-tabs > .ant-tabs-nav {
   margin: 0;
@@ -42,6 +41,10 @@
 .sp-navigation > .ant-tabs-body-holder > .ant-tabs-body > .ant-tabs-content,
 .sp-main { height: 100%; min-height: 0; }
 .sp-main > div:not([hidden]) { height: 100%; min-height: 0; overflow-y: auto; }
+@container settings (width > 600px) {
+  .sp-main .ms-workspace { margin-inline: var(--settings-edge) calc(var(--settings-edge) - 24px); }
+  .sp-main .ms-detail-body { margin-inline: 0; }
+}
 .sp-main :is(.mp-page, .aw-page, .prompt-settings) {
   width: 100%;
   margin-inline: 0;
@@ -53,6 +56,7 @@
   .sp-header { padding: var(--space-2) var(--space-4); }
   .sp-heading-row { flex-wrap: wrap; gap: var(--space-1); }
   .sp-heading-row h1 { font-size: 22px; }
+  .sp-heading-row .ant-btn { padding-inline: var(--space-2); }
   .sp-header .sp-category-toggle { display: inline-flex; }
   .sp-navigation.ant-tabs:not(.is-open) > .ant-tabs-nav { display: none; }
   .sp-navigation.ant-tabs > .ant-tabs-nav { padding-top: 0; }

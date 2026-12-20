@@ -112,6 +112,7 @@ function HomeShell({ conversations, overview, saveFeedback,
   const brandImageRef = useRef<HTMLImageElement>(null)
   const greetingRef = useRef<HTMLButtonElement>(null)
   const overviewTitleRef = useRef<HTMLHeadingElement>(null)
+  const overviewPosition = useRef<{ triggerId: string; scrollTop: number } | null>(null)
   const clarificationTitleRef = useRef<HTMLHeadingElement>(null)
   const [view, setView] = useState<'cover' | 'overview' | 'import' | 'conversation' | 'clarification' | 'library'>(preview && previewConversationId ? 'conversation' : 'cover')
   const [selectedReportId, setSelectedReportId] = useState<string>()
@@ -305,10 +306,27 @@ function HomeShell({ conversations, overview, saveFeedback,
     })
   }
 
+  function rememberOverview(triggerId: string) {
+    overviewPosition.current = { triggerId, scrollTop: document.documentElement.scrollTop }
+  }
+
   function enterOverview() {
+    overviewPosition.current = null
+    returnToOverview()
+  }
+
+  function returnToOverview() {
+    const position = overviewPosition.current
+    overviewPosition.current = null
     setView('overview')
     closeMobile()
-    requestAnimationFrame(() => overviewTitleRef.current?.focus())
+    requestAnimationFrame(() => {
+      const trigger = position && document.getElementById(position.triggerId)
+      if (!position || !trigger) return overviewTitleRef.current?.focus()
+      document.documentElement.scrollTop = position.scrollTop
+      trigger.focus({ preventScroll: true })
+      trigger.scrollIntoView({ block: 'nearest' })
+    })
   }
 
   function returnToCover() {
@@ -324,7 +342,7 @@ function HomeShell({ conversations, overview, saveFeedback,
   function openImport() {
     setView('import')
     closeMobile()
-    requestAnimationFrame(() => mainRef.current?.querySelector<HTMLButtonElement>('.import-dropzone')?.focus())
+    requestAnimationFrame(() => mainRef.current?.querySelector<HTMLButtonElement>('.import-dropzone, [data-import-result]')?.focus())
   }
 
   async function handleDeleteConversation(id: string) {
@@ -404,7 +422,8 @@ function HomeShell({ conversations, overview, saveFeedback,
     requestAnimationFrame(() => clarificationTitleRef.current?.focus())
   }
 
-  function openLibrary(id?: string) {
+  function openLibrary(id?: string, triggerId?: string) {
+    if (triggerId) rememberOverview(triggerId)
     reportOrigin.current = id && (view === 'overview' || view === 'conversation') ? view : 'library'
     setSelectedReportId(id)
     setView('library')
@@ -414,7 +433,7 @@ function HomeShell({ conversations, overview, saveFeedback,
   function returnFromReport() {
     if (renameBusy.current) return
     setSelectedReportId(undefined)
-    if (reportOrigin.current === 'overview') enterOverview()
+    if (reportOrigin.current === 'overview') returnToOverview()
     if (reportOrigin.current === 'conversation') {
       setView('conversation')
       requestAnimationFrame(() => mainRef.current?.querySelector<HTMLButtonElement>('.conversation-analysis-trigger')?.focus({ preventScroll: true }))
@@ -458,10 +477,10 @@ function HomeShell({ conversations, overview, saveFeedback,
       retry={() => { refreshReports(); if (reader.listError) void reader.refresh() }} data={overview ?? { materialStatus: validReports.length ? 'ready' : reader.conversations.length ? 'unanalysed' : 'none', discoveries: [], preferences }}
       conversationTitle={(activeSummary ?? reader.conversations[0])?.title}
       onOpenConversation={reader.conversations[0] ? () => openConversation(activeSummary?.id ?? reader.conversations[0].id, {origin:'overview'}) : undefined}
-      onOpenReport={validReports[0] ? () => openLibrary(validReports[0].id) : undefined}
+      onOpenReport={validReports[0] ? trigger => openLibrary(validReports[0].id, trigger) : undefined}
       hasRelationshipObservations={contributions.length > 0}
       headingRef={overviewTitleRef} onReturnToCover={returnToCover} onImport={openImport}
-      onOpenSource={openSource} isSourceAvailable={sourceAvailable}
+      onOpenSource={(reference, trigger) => { rememberOverview(trigger); openSource(reference) }} isSourceAvailable={sourceAvailable}
       feedback={feedback}>
       <RelationshipObservations observations={contributions} onRead={openLibrary} />
     </PersonalOverview>
@@ -622,7 +641,7 @@ function HomeShell({ conversations, overview, saveFeedback,
           sourceStartTimeMs={activeSummary?.firstSentAtMs} sourceEndTimeMs={activeSummary?.lastSentAtMs}
           onLocateMessageId={id => reader.locate({ conversationId: activeId, messageId: id }, { preserveOnFailure: true })}
           onBefore={reader.loadBefore} onAfter={reader.loadAfter} onRetry={() => { void reader.open(activeId) }}
-          onReturn={source ? (sourceOrigin === 'clarification' ? openClarification : enterOverview) : insightEntry ? (insightEntry.origin === 'library' ? () => openLibrary() : enterOverview) : fromImport ? openImport : undefined}
+          onReturn={source ? (sourceOrigin === 'clarification' ? openClarification : returnToOverview) : insightEntry ? (insightEntry.origin === 'library' ? () => openLibrary() : enterOverview) : fromImport ? openImport : undefined}
           returnLabel={insightEntry?.origin === 'library' ? '返回会话洞察' : fromImport ? '返回导入结果' : sourceOrigin === 'clarification' ? '返回问一问' : '返回个人总览'}
           api={api} onConfigureModels={api?.settings ? onReturn => { settingsReturn.current = onReturn; closeMobile(); setSettingsOpen(true) } : undefined} onOpenReport={openLibrary} onSelfChanged={() => {
             setTasks(entries => entries.map(entry => entry.conversationId === activeId ? { ...entry, valid: false } : entry))

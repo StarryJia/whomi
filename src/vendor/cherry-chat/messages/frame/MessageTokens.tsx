@@ -1,4 +1,4 @@
-import { type FC, useId, useRef, useState } from 'react'
+import { createContext, type FC, useContext, useId, useRef, useState } from 'react'
 
 import { HoverCard, HoverCardContent, HoverCardTrigger, usePortalContainer } from '@cherrystudio/ui'
 
@@ -9,6 +9,8 @@ import MessageTokenDetailsCard from './MessageTokenDetailsCard'
 interface MessageTokensProps {
   message: MessageListItem
 }
+
+export const MessageTokensActive = createContext(true)
 
 function AssistantMessageTokens({ label, message }: { label: string; message: MessageListItem }) {
   const [isDetailsOpen, setIsDetailsOpen] = useState(false)
@@ -83,6 +85,7 @@ function knownMetric(value: number | undefined): value is number {
 }
 
 const MessageTokens: FC<MessageTokensProps> = ({ message }) => {
+  const active = useContext(MessageTokensActive)
   const stats = message.stats
   if (!stats || message.role !== 'assistant') return null
 
@@ -93,7 +96,7 @@ const MessageTokens: FC<MessageTokensProps> = ({ message }) => {
   const tokenLabel = knownMetric(stats.outputTokens) ? `输出 ${numberFormatter.format(stats.outputTokens)} token` : '生成统计'
   const throughputLabel = knownMetric(modelTokensPerSecond) ? `${decimalFormatter.format(modelTokensPerSecond)} token/秒` : undefined
   const label = throughputLabel ? `${tokenLabel} · ${throughputLabel}` : tokenLabel
-  return <AssistantMessageTokens label={label} message={message} />
+  return <AssistantMessageTokens key={String(active)} label={label} message={message} />
 }
 
 export default MessageTokens

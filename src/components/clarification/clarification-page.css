@@ -43,10 +43,11 @@
 }
 .clarification-card strong { font-size: 17px; font-weight: 600; line-height: 1.6; }
 .clarification-card > span { font-size: 14px; line-height: 1.7; color: var(--text-muted); }
-.clarification-card.ant-btn:not(:disabled):is(:hover, :focus-visible), .clarification-card.is-submitting { background: #fff7f1; border-color: var(--focus); }
+.clarification-card[aria-current=true], .clarification-card.is-submitting { background: #fff7f1; border-color: var(--focus); }
 .clarification-status { min-height: 28px; padding-top: 8px; font-size: 14px; line-height: 1.6; text-align: center; }
 .clarification-status p { margin: 0; }
 .clarification-error { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 16px; color: #a33321; padding-bottom: 12px; }
+.clarification-error > .exception-notices { position: static; order: -1; margin: 0; text-align: left; }
 .clarification-receipt { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 250px; padding: 20px 24px; }
 .clarification-receipt-status { display: flex; align-items: center; justify-content: center; gap: 8px; margin: 0; color: var(--text-muted); font-size: 14px; line-height: 1.6; }
 .clarification-receipt-status svg { color: var(--focus); }

@@ -1,6 +1,7 @@
 .ms-workspace { display: grid; grid-template-columns: 220px minmax(0,1fr); min-width: 0; flex: 1; min-height: 0; height: 100%; background: var(--surface,#fff); color: var(--text,#26303d); }
 .ms-workspace :focus-visible:not(.ant-input),.ms-dialog :focus-visible:not(.ant-input) { outline: 2px solid var(--focus,#b83b12); outline-offset: 3px; }
-.ms-icon.ant-btn { flex: none; width: 32px; height: 32px; padding: 0; color: var(--text-muted); }
+.ms-icon.ant-btn { flex: none; width: 32px; height: 32px; padding: 0; }
+.ms-icon.ant-btn:enabled { color: var(--text-muted); }
 .ms-check.ant-checkbox-wrapper { min-height: 36px; min-width: 0; align-items: center; }
 .ms-text-button.ant-btn { padding-inline: 4px; }
 .ms-search.ant-input-affix-wrapper { min-width: 0; flex-shrink: 0; }

@@ -8,14 +8,7 @@
 .whomi-ui .analysis-sheet > .ant-card-head { border-color: var(--line); padding-inline: var(--whomi-space-5) var(--space-3); }
 .whomi-ui .analysis-sheet > .ant-card-body { padding: var(--space-4) var(--whomi-space-5); }
 .whomi-ui .analysis-sheet footer { padding-top: var(--space-4); }
-.whomi-ui .conversation-analysis-trigger[aria-expanded=true] :is(.memory-coverage-ring, .insight-complete-icon) {
-  --focus: var(--whomi-on-accent);
-  color: var(--whomi-on-accent);
-}
-.whomi-ui .conversation-analysis-trigger[aria-expanded=true] .ant-progress-circle-rail {
-  stroke: color-mix(in srgb, var(--whomi-on-accent) 48%, transparent);
-}
-.whomi-ui .analysis-model-row > span, .whomi-ui .insight-scope legend {
+.whomi-ui .analysis-model-row > span, .whomi-ui .insight-resume-label, .whomi-ui .insight-scope legend {
   color: var(--text);
   font-size: var(--whomi-font-size-base);
   font-weight: 600;

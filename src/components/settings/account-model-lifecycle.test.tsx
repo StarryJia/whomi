@@ -52,7 +52,7 @@ beforeEach(() => {
 })
 function expectEmptyModels() {
   expect(screen.queryByRole('heading', { name: '模型 0' })).toBeVisible()
-  expect(screen.getByText('尚未添加模型')).toBeVisible()
+  expect(screen.getByText(/请先核对账户状态|授权完成后可同步模型|登录后可同步账户模型|启用服务商后可同步模型/)).toBeVisible()
   expect(screen.queryByRole('textbox', { name: '搜索已添加模型' })).not.toBeInTheDocument()
   expect(screen.queryByText('甲模型')).not.toBeInTheDocument()
   expect(screen.queryByText('乙模型')).not.toBeInTheDocument()
@@ -178,6 +178,7 @@ test('已登录账户与缓存绑定不一致时不显示旧模型', async () =>
   setup(accountB)
   await screen.findByText('b@example.invalid')
   expectEmptyModels()
+  expect(screen.getByText('请先核对账户状态。')).toBeVisible()
 })
 
 test('切换订阅账号后，旧账号的目录刷新不能替换新账号的同编号模型', async () => {

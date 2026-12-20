@@ -15,6 +15,7 @@ import { useMessageJump } from './use-message-jump'
 import { ArrowLeft, ChevronRight, MousePointer2, Plus, UserRound } from 'lucide-react'
 import clsx from 'clsx'
 import { Tooltip } from './ui/tooltip'
+import { useRevealSelection } from './ui/use-reveal-selection'
 import type { SourceReference } from './overview/types'
 import type { MessagePosition, MessageView, DesktopApi, MemberView, ListArrangement } from '../shared/desktop-api'
 import { useMessageSelection } from './conversation-ai/selection'
@@ -65,6 +66,8 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
   const [expanded, setExpanded] = useState(false)
   const toggle = useRef<HTMLButtonElement>(null)
   const previousRequest = useRef(openRequest)
+  const selectedId = conversations.find(item => item.id === activeId)?.id
+  const viewport = useRevealSelection('[aria-current=true]', expanded ? selectedId : undefined)
   useEffect(() => {
     if (previousRequest.current === openRequest) return
     previousRequest.current = openRequest
@@ -90,7 +93,7 @@ export function ConversationNavigation({ wide, conversations, activeId, onSelect
       </div>
       <div id="conversation-list" className={clsx('conversation-drawer', expanded && 'is-expanded')}
         aria-label="会话列表" aria-hidden={!expanded} inert={!expanded}>
-        <div className="conversation-drawer-inner">
+        <div className="conversation-drawer-inner" ref={viewport}>
           {conversations.length > 0 && <ul className="conversation-list">
             {conversations.map(conversation => <li key={conversation.id}>
               <ManagedRow item={conversation} scope="conversations" className="conversation-item w-list-item" active={activeId === conversation.id}

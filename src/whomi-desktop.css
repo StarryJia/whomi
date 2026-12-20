@@ -154,12 +154,10 @@
   padding-inline: 10px;
   min-height: 38px;
   font-size: var(--whomi-font-size-sm);
+}
+.whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled, [aria-pressed=true], [aria-expanded=true]) {
   background: none;
   box-shadow: none;
-}
-.whomi-ui .reader-actions .ant-btn.ant-btn-default:is([aria-pressed=true], [aria-expanded=true]):not(:disabled) {
-  background: var(--whomi-key);
-  color: var(--whomi-on-accent);
 }
 .whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled, [aria-pressed=true], [aria-expanded=true]):hover {
   background: var(--hover);
@@ -326,10 +324,6 @@
 .whomi-ui .overview-memory-link.ant-btn { padding-bottom: 3px; }
 .whomi-ui .overview-memory-link.ant-btn:hover { background: transparent; }
 .whomi-ui .overview-memory-type b { font-weight: 650; }
-.whomi-ui .overview-feedback .overview-feedback-actions .ant-btn.ant-btn-default[aria-pressed=true] {
-  color: var(--whomi-on-accent);
-  background: var(--whomi-key);
-}
 
 /* The question, answer cards and composer share one reading column. */
 .whomi-ui .clarification-page h1 { font-size: var(--whomi-font-size-title); font-weight: 700; }
@@ -349,12 +343,12 @@
   border-radius: var(--whomi-radius-sheet);
   white-space: normal;
 }
-.whomi-ui .clarification-cards .clarification-card.ant-btn:is(:hover:not(:disabled), :focus-visible, .is-submitting) {
+.whomi-ui .clarification-cards .clarification-card.ant-btn:is([aria-current=true], .is-submitting) {
   background: var(--whomi-nav-bg);
   box-shadow: var(--whomi-nav-shadow);
   color: var(--whomi-nav-ink);
 }
-.whomi-ui .clarification-cards .clarification-card:is(:hover:not(:disabled), :focus-visible, .is-submitting) > span { color: inherit; }
+.whomi-ui .clarification-cards .clarification-card:is([aria-current=true], .is-submitting) > span { color: inherit; }
 .whomi-ui .clarification-composer {
   padding: var(--space-4);
   border-color: transparent;

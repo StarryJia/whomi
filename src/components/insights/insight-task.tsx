@@ -189,9 +189,9 @@ export function InsightTaskDetails({ usage, range, outputSpeed }: { usage?: Anal
   }]} />
 }
 
-export function InsightTaskModel({ task, model }: { task?: AnalysisTask; model?: string }) {
+export function InsightTaskModel({ task, model, replacing }: { task?: AnalysisTask; model?: string; replacing?: boolean }) {
   return <Descriptions className="insight-task-model" column={{ xs: 1, sm: 2 }} size="small" colon={false} items={[
-    { key: 'model', label: '分析模型', children: task?.modelIdentity?.label || task?.modelId || model || '—' },
+    { key: 'model', label: replacing ? '已用模型' : '分析模型', children: task?.modelIdentity?.label || task?.modelId || model || '—' },
     { key: 'thinking', label: '思考强度', children: task ? thinkingLevelLabel(task.thinkingLevel) : '—' },
   ]} />
 }

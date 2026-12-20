@@ -89,7 +89,7 @@ function BatchProgress({ snapshot, onCancel, onOpen, onReset }: ProgressProps) {
       subTitle={<><strong>{count}</strong><div>新增 {snapshot.inserted} 条 · 跳过重复 {snapshot.duplicates} 条</div></>} />
       : <SavingSummary snapshot={snapshot} />}
     <Flex className="import-step-actions" wrap justify="center" gap={12}>
-      <Button ref={trigger} type="primary" aria-haspopup="dialog" onClick={() => setShowDetails(true)}>
+      <Button ref={trigger} type="primary" data-import-result={completed || undefined} aria-haspopup="dialog" onClick={() => setShowDetails(true)}>
         {completed ? '查看导入结果' : '查看导入状态'}
       </Button>
       <Button onClick={completed ? onReset : onCancel}>
@@ -146,7 +146,7 @@ export function ImportProgress({ snapshot, onCancel, onOpen, onReset }: Progress
         </li>
       </ul>} />
     <Flex className="import-step-actions" wrap justify="center" gap={12}>
-      {conversationId && onOpen && <Button type="primary"
+      {conversationId && onOpen && <Button type="primary" data-import-result
         onClick={() => onOpen(conversationId)}>打开会话</Button>}
       <Button type={conversationId && onOpen ? 'default' : 'primary'} onClick={onReset}>
         继续导入

@@ -26,6 +26,7 @@ import { InsightScopeFields } from '../insights/insight-scope-fields'
 import { formatInsightNumber, insightElapsed, insightPercentage, insightRange, insightSpeed, InsightFailureNotice, InsightRing, InsightStatus, InsightTaskDetails, InsightTaskModel, useInsightRunDuration } from '../insights/insight-task'
 import { CherryComposer, clearComposerDraft, clearComposerInputHistory, moveComposerInputHistory, readComposerDraft, useComposerDraft, writeComposerDraft, type CherryComposerHandle } from './cherry/composer'
 import { CherryMessages, type CherryMessagesHandle, type CherryMessageTurn } from './cherry/messages'
+import { MessageTokensActive } from '../../vendor/cherry-chat/messages/frame/MessageTokens'
 import { forgetScrollPosition } from '../../vendor/cherry-chat/messages/list/useScrollPositionMemory'
 import { ConversationAcceptancePendingError, ConversationTurnError, isConversationNotSubmitted, matchesConversationRequest } from '../../data/conversation-ai-client'
 import '../../vendor/cherry-chat/shared/theme.css'
@@ -908,7 +909,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
             <div><dt>已运行时间</dt><dd>{insightElapsed(runDuration)}</dd></div>
             <div><dt>平均分析速度</dt><dd>{insightSpeed(completed, runDuration)}</dd></div>
           </dl>
-          <InsightTaskModel task={activeTask} model={selectedAnalysisModel?.label} />
+          <InsightTaskModel task={activeTask} model={selectedAnalysisModel?.label} replacing={replacingAnalysisModel && analysis.replaceable} />
           <InsightTaskDetails usage={analysisUsage} range={activeTask ? insightRange(activeTask) : undefined} outputSpeed={progress?.outputTokensPerSecond} />
           {analysis.failureTask && (analysisError || failure)
             ? <InsightFailureNotice task={analysis.failureTask} className="conversation-error" actionFailure={analysis.actionFailure} />
@@ -938,8 +939,9 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
     onClearReferences()
     composer.current?.focus()
   }
+  // 历史列表遮住当前对话时，只重置引用与统计浮层，保留消息滚动位置和输入区占位。
   const threadContentActive = panelOpen && !threadListOpen
-  const referenceControl = references.length > 0 && <References references={references} locked={submissionLocked}
+  const referenceControl = references.length > 0 && <References key={String(threadListOpen)} references={references} locked={submissionLocked}
     onJump={(ids, targetId) => jump(ids, targetId, true)} onClear={clearDraftReferences}
     onRemove={onRestoreReferences && (id => {
       if (submittingRef.current || heldSubmission) return
@@ -962,7 +964,7 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
   const editor = <CherryComposer ref={composer} scopeKey={composerScope} value={draft} onChange={setDraft}
     onSend={text => send(text)} onStop={() => { void stopChat() }} running={busy}
     sendDisabled={!canSend} disabled={restoring || threadListLoading || !!heldSubmission} onSubmittingChange={finishSubmitting}
-    toolbar={composerToolbar} references={threadContentActive ? referenceControl : undefined} />
+    toolbar={composerToolbar} references={panelOpen ? referenceControl : undefined} />
   const chatControl = <Button ref={chatAnchor} className="conversation-analysis-trigger conversation-chat-trigger" aria-expanded={panelOpen} aria-controls={panelId}
     aria-label="AI 对话" title="AI 对话" onClick={() => setPanelOpen(true)}><MessageCircle aria-hidden="true" /><span>AI 对话</span></Button>
   return <div style={chatPane.style} className={`conversation-workspace${chatPane.dragging ? ' pane-resizing' : ''}${panelOpen ? ' has-ai-panel' : ''}`}>
@@ -1022,13 +1024,15 @@ export function ConversationWorkspace({ conversationId, initialAnalysisTaskId, i
       <div className="conversation-thread-content" data-composer-stage="" inert={threadListOpen}>
       <ExceptionNoticeScope active={threadContentActive}>
       {!threadListOpen && threadListError && <div className="conversation-thread-error"><ExceptionNotice title="对话列表操作失败" detail={threadListError} noticeKey={`chat-list:${conversationId}`} /><Button className="conversation-text-button" onClick={() => setThreadListAttempt(value => value + 1)}>重新加载对话</Button></div>}
+      <MessageTokensActive value={threadContentActive}>
       <CherryMessages ref={messages} turns={turns} scopeKey={draftScope(conversationId, threadId)} running={busy || submissionLocked}
-        active={threadContentActive} loading={restoring || threadListLoading} error={restoreError}
+        active={panelOpen} loading={restoring || threadListLoading} error={restoreError}
         onRetry={id => {
           const turn = latestTurns.current.at(-1)
           if (turn?.id === id && ['failed', 'stopped'].includes(turn.status) && !busy && !submissionLocked) void send('', turn)
         }}
-        renderReferences={turn => <References references={turn.request.references} savedIds={turn.referenceIds} onJump={jump} />} />
+        renderReferences={turn => <References key={String(threadListOpen)} references={turn.request.references} savedIds={turn.referenceIds} onJump={jump} />} />
+      </MessageTokensActive>
       <div className="conversation-panel-composer">
         {(sendError || (heldSubmission && !submitting && !chatRun.current && !restoring)) && <p className="conversation-error"><ExceptionNotice title={sendError ? '发送对话时出错' : '发送状态待确认，请再次确认。'} detail={sendError || undefined} />{(pendingAcceptance || heldSubmission) && <Button className="conversation-text-button"
           disabled={confirmingAcceptance} onClick={() => { void confirmPendingAcceptance() }}>确认发送状态</Button>}</p>}

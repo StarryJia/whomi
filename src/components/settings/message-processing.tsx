@@ -61,7 +61,7 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
   }
   const toggleRule = (rule: RedactionRule) => void save({ ...current, rules: current.rules.includes(rule) ? current.rules.filter(item => item !== rule) : [...current.rules, rule] }, rule)
   function saveSeconds() { if (validSeconds && numericSeconds !== current.mergeSeconds) void save({ ...current, mergeSeconds: numericSeconds }, 'seconds') }
-  return <div className="mp-page"><header className="mp-page-heading"><div className="setting-name"><h2 tabIndex={-1}>消息处理</h2><SettingHelp name="消息处理">在发送给模型前整理聊天内容、处理隐私信息，聊天原文不变。</SettingHelp></div></header>
+  return <div className="mp-page"><header className="mp-page-heading"><h2 tabIndex={-1}>消息处理</h2></header>
     <span className="mp-visually-hidden" role="status">{busy ? '正在保存…' : ''}</span>
     <ReadingCard className="mp-group" role="region" aria-labelledby="processing-material" title={<h3 id="processing-material">整理材料</h3>}>
       <Setting title="数据清洗" description="整理分享卡片中的链接、小程序等内容。" {...switchProps('clean')} />

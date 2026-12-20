@@ -8,7 +8,7 @@ import clsx from 'clsx'
 import type { SourceReference } from '../overview/types'
 import type { ClarificationController, ClarificationModel, ClarificationQuestion } from './types'
 import { ModelSelector, ThinkingSelector } from '../conversation-ai/model-selector'
-import { ExceptionNotice } from '../ui/exception-notices'
+import { ExceptionNotice, useExceptionNoticeLayer } from '../ui/exception-notices'
 import '../conversation-ai/workspace.css'
 import './clarification-page.css'
 
@@ -40,6 +40,8 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
   const firstCardRef = useRef<HTMLButtonElement>(null)
   const withdrawRef = useRef<HTMLButtonElement>(null)
   const retryRef = useRef<HTMLButtonElement>(null)
+  const errorArea = useRef<HTMLDivElement>(null)
+  useExceptionNoticeLayer(errorArea, Boolean(entry.error))
   const composing = useRef(false)
   const previous = useRef({ mode: entry.mode, submitted: Boolean(entry.receipt), error: entry.error })
   const locked = !question || Boolean(entry.pending || entry.receipt)
@@ -49,6 +51,7 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
   const canSend = controller.canSubmit && !locked && entry.mode === 'own' && Boolean(entry.draft.trim()) && validModel
   const sourceAvailable = Boolean(question?.source && isSourceAvailable(question.source))
   const failedAnswer = entry.failedAnswer
+  const retryOption = failedAnswer?.kind === 'option' ? failedAnswer : undefined
   const canRetry = controller.canSubmit && !locked && Boolean(failedAnswer) &&
     (failedAnswer?.kind !== 'text' || availableModels.some(model => model.id === failedAnswer.modelId && (!failedAnswer.thinkingLevel || model.thinkingLevels?.includes(failedAnswer.thinkingLevel))))
 
@@ -108,6 +111,7 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
         <div className="clarification-cards" role="group" aria-label="预置回答" aria-describedby="clarification-choice-hint">
           {question.options.slice(0, 5).map((option, index) => <Button key={option.id} ref={index === 0 ? firstCardRef : undefined}
             className={clsx('clarification-card', entry.pending === 'submit' && entry.answer?.kind === 'option' && entry.answer.optionId === option.id && 'is-submitting')}
+            aria-current={retryOption?.optionId === option.id || undefined}
             block aria-label={option.title} aria-describedby={option.description ? `clarification-option-${index}` : undefined}
             disabled={entry.mode === 'own' || locked || !controller.canSubmit}
             onClick={() => void controller.choose(question, option.id)}>
@@ -119,9 +123,9 @@ function ClarificationQuestionView({ question, models, controller, onOpenSource,
       <div className="clarification-status">
         {entry.pending === 'submit' && <p role="status">正在提交…</p>}
         {entry.withdrawn && <p role="status">{entry.withdrawn.persistence === 'preview' ? '已模拟撤回，未保存。' : '回答已撤回，可重新作答。'}</p>}
-        {entry.error && <div className="clarification-error">
+        {entry.error && <div className="clarification-error" data-inline-notices ref={errorArea}>
           <ExceptionNotice title={entry.error === 'submit' ? '提交失败' : '撤回失败'} detail={entry.errorDetail} />
-          {entry.error === 'submit' && <Button ref={retryRef} className="clarification-secondary" disabled={!canRetry}
+          {entry.error === 'submit' && <Button ref={retryRef} className="clarification-secondary" disabled={!canRetry} aria-description={retryOption?.text}
             onClick={() => question && void controller.retry(question, models)}>重试提交</Button>}
         </div>}
       </div>

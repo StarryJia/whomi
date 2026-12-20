@@ -3,7 +3,7 @@
 .whomi-ui .sp-main :is(.mp-page, .aw-page, .prompt-settings) {
   padding-block-start: var(--whomi-space-3);
 }
-.whomi-ui :is(.mp-page-heading h1, .mp-page-heading h2, .aw-page-heading h1, .prompt-settings > h2) {
+.whomi-ui :is(.mp-page-heading h2, .aw-page-heading h1, .prompt-settings > h2) {
   font-size: var(--whomi-font-size-heading);
   font-weight: 600;
   line-height: 1.4;
@@ -14,6 +14,19 @@
 }
 .whomi-ui :is(.mp-group, .aw-about, .settings-storage .mp-content-section) { margin-block-start: var(--whomi-space-4); }
 .whomi-ui .prompt-settings > h2 { margin-block-end: var(--whomi-space-4); }
+@container settings (width > 520px) {
+  .whomi-ui :is(.mp-page-heading, .aw-page-heading, .prompt-settings > h2) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .whomi-ui .sp-main :is(.mp-group:first-of-type, .aw-about, .settings-storage .mp-content-section:first-of-type) {
+    margin-block-start: 0;
+  }
+}
 .whomi-ui .mp-group .ant-card-head { border-color: var(--whomi-line); }
 .whomi-ui .mp-setting-detail { padding-inline-end: 0; }
 .whomi-ui .mp-number-field {
@@ -58,9 +71,6 @@
   margin-block: var(--whomi-space-4);
   color: var(--whomi-text);
 }
-.whomi-ui .account-login-card > div { min-width: 0; }
-.whomi-ui .account-login-card > svg { margin-block-start: 3px; color: var(--whomi-focus); }
-.whomi-ui .account-login-card.is-connected > svg { color: #245a36; }
 .whomi-ui .account-login-card p { color: var(--whomi-text-muted); }
 .whomi-ui .account-device-code code {
   border-radius: var(--whomi-radius-input);

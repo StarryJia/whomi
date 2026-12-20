@@ -39,13 +39,14 @@ export function relationshipPreferences(observations: RelationshipObservation[])
 }
 
 export function RelationshipObservations({ observations, onRead }: {
-  observations: RelationshipObservation[]; onRead: (id: string) => void
+  observations: RelationshipObservation[]; onRead: (id: string, triggerId: string) => void
 }) {
   if (!observations.length) return null
   return <section className="relationship-observations" aria-labelledby="relationship-heading">
     <h2 id="relationship-heading">你在不同关系中的表现</h2>
     {Object.values(aggregateRelationships(observations)).every(value => value === null) && <p>各维度暂难汇总，至少需要两段关系提供同一维度的观察。</p>}
-    {observations.map(item => <div key={item.taskId}><Button className="overview-memory-link" type="text" onClick={() => onRead(item.taskId)}>
+    {observations.map(item => <div key={item.taskId}><Button className="overview-memory-link" type="text"
+      id={`overview-memory-${item.taskId}`} onClick={event => onRead(item.taskId, event.currentTarget.id)}>
       <span className="overview-memory-source"><strong>{relationshipContext([item])}</strong>
         {item.counterpartName && item.title !== item.counterpartName && item.title !== '我和' + item.counterpartName &&
           <small>{item.title}</small>}
@@ -54,7 +55,8 @@ export function RelationshipObservations({ observations, onRead }: {
       <ChevronRight aria-hidden="true" />
     </Button>
       {!!item.sourceReports?.length && <div className="overview-insight-sources" aria-label="来源报告">
-        {item.sourceReports.map(report => <Button type="link" key={report.id} onClick={() => onRead(report.id)}>{report.title} #{report.id}</Button>)}
+        {item.sourceReports.map(report => <Button type="link" key={report.id} id={`overview-report-${item.taskId}-${report.id}`}
+          onClick={event => onRead(report.id, event.currentTarget.id)}>{report.title} #{report.id}</Button>)}
       </div>}
     </div>)}
   </section>

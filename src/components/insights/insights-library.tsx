@@ -189,7 +189,7 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
       </Flex>}
     </div>
     <div className="insight-task-row-details">
-      <InsightTaskModel task={task} /><InsightTaskDetails usage={task.usage} range={insightRange(task)} />
+      <InsightTaskModel task={task} replacing={replacing && !active} /><InsightTaskDetails usage={task.usage} range={insightRange(task)} />
     </div>
     {replacing && !active && <InsightResumeModel task={task} models={models} reloadModels={reloadModels} busy={!!busy}
       onCancel={cancelReplacement} onContinue={replacement => void run(replacement)} />}

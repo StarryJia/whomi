@@ -35,6 +35,7 @@ export function InsightResumeModel({ task, models, reloadModels, busy, onCancel,
     onSubmit={event => { event.preventDefault(); if (selected?.version !== undefined && !busy) onContinue({ modelId: selected.id, version: selected.version, ...(thinking && { thinkingLevel: thinking }) }) }}
     onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); if (!busy) onCancel() } }}>
     <Flex className="insight-resume-options" wrap align="center" gap={8}>
+      <span className="insight-resume-label">接续模型</span>
       <ModelSelector label="接续模型" models={options} value={selected?.id ?? ''} disabled={busy || (!reloadModels && !options.length)}
         onOpen={() => setOpenCount(count => count + 1)}
         onSelect={id => { setChoice(options.find(model => model.id === id)); setThinkingLevel(undefined) }} />

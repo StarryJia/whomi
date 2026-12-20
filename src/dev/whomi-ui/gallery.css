@@ -62,7 +62,6 @@
 .ui-list strong { flex: none; }
 .ui-list span:not(.ant-badge, .ant-avatar) { color: var(--whomi-text-muted); }
 
-.ui-gallery .w-toolbar .ant-btn[aria-pressed=true] { background: var(--whomi-key); color: var(--whomi-on-accent); }
 .ui-results { display: grid; gap: 6px; }
 .ui-results .ant-btn { justify-content: flex-start; height: 46px; }
 .ui-form { display: grid; gap: 20px; grid-template-columns: minmax(0, 1fr); }

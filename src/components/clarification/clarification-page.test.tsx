@@ -2,6 +2,7 @@ import { createRef } from 'react'
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
+import { ExceptionNoticeProvider } from '../ui/exception-notices'
 import { ClarificationPage } from './clarification-page'
 import { useClarification } from './use-clarification'
 import type { ClarificationAdapter, ClarificationModel, ClarificationQuestion, ClarificationWithdrawal } from './types'
@@ -172,12 +173,18 @@ describe('问一问页面', () => {
     const adapter = makeAdapter()
     adapter.submit = vi.fn().mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ answerId: 'retry', persistence: 'preview' })
-    render(<Harness adapter={adapter} />)
+    render(<ExceptionNoticeProvider><Harness adapter={adapter} /></ExceptionNoticeProvider>)
     const user = userEvent.setup()
     await user.click(screen.getByRole('button', { name: question.options[0].title }))
-    expect(await screen.findByRole('button', { name: '重试提交' })).toHaveFocus()
+    const retry = await screen.findByRole('button', { name: '重试提交' })
+    expect(retry).toHaveFocus()
+    expect(retry).toHaveAccessibleDescription(question.options[0].title)
+    expect(screen.getByRole('alert').closest('.clarification-error')).toContainElement(retry)
+    await user.hover(screen.getByRole('button', { name: question.options[1].title }))
+    expect(screen.getByRole('button', { current: true })).toHaveAccessibleName(question.options[0].title)
     await user.keyboard('{Enter}')
     expect(await screen.findByText('已模拟提交，未保存。')).toBeInTheDocument()
+    expect(adapter.submit).toHaveBeenLastCalledWith(question.id, expect.objectContaining({ optionId: question.options[0].id }))
     expect(screen.getByRole('button', { name: '撤回回答' })).toHaveFocus()
   })
 })

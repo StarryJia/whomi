@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from './App'
 import { createPreviewClient } from './data/preview-client'
-import { ConversationReader } from './components/conversations'
+import { ConversationNavigation, ConversationReader } from './components/conversations'
+import { TooltipProvider } from './components/ui/tooltip'
 import { fakeImportApi, saved, snapshot } from './test/import-api'
 import { clearFixtureDrafts, expectComposerText, pasteComposerText } from './test/cherry-composer-helpers'
 
@@ -129,10 +130,27 @@ describe('文件选择与会话前端', () => {
     expect(api.readMessages).toHaveBeenCalledExactlyOnceWith({ conversationId: '7', direction: 'after', limit: 100 })
     await user.click(screen.getByRole('button', { name: '返回导入结果' }))
     expect(await screen.findByText('已保存 500 条消息。')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByRole('button', { name: '打开会话' })).toHaveFocus())
     first.unmount()
     render(<App importApi={api} />)
     await user.click(screen.getByRole('button', { name: '展开会话列表' }))
     expect(await screen.findByRole('button', { name: '新保存的虚构会话' })).toBeInTheDocument()
+  })
+
+  it('从批量导入明细打开会话后，返回摘要并聚焦查看结果入口', async () => {
+    const user = userEvent.setup()
+    const { api, emit } = fakeImportApi()
+    api.readMessages = createPreviewClient([{ id: '9', title: '已有会话', messages: [] }]).readMessages
+    render(<App importApi={api} />)
+    await user.click(screen.getByRole('button', { name: '导入会话' }))
+    await user.click(screen.getByRole('button', { name: '选择文件' }))
+    await waitFor(() => expect(api.startImport).toHaveBeenCalled())
+    act(() => emit(snapshot({ status: 'completed', results: [saved('a', '7'), saved('b', '9')] })))
+    await user.click(await screen.findByRole('button', { name: '查看导入结果' }))
+    await user.click(screen.getAllByRole('button', { name: '打开会话' })[1])
+    await user.click(await screen.findByRole('button', { name: '返回导入结果' }))
+    await waitFor(() => expect(screen.getByRole('button', { name: '查看导入结果' })).toHaveFocus())
+    expect(screen.queryByRole('dialog', { name: '导入结果' })).toBeNull()
   })
 
   it('正式查询只取摘要和第一页，未知时间保留原始文本并标明时间未知', async () => {
@@ -202,6 +220,24 @@ describe('文件选择与会话前端', () => {
     })
     expect(screen.getByRole('alert')).toHaveTextContent('请一次选择一个文件')
     expect(screen.getByRole('status')).toHaveTextContent('保留.txt')
+  })
+
+  it('侧栏只在会话切换时露出当前行，列表刷新不打断手动滚动', async () => {
+    const items = [{ id: '1', title: '第一段' }, { id: '2', title: '第二段' }]
+    const sidebar = (activeId?: string) => <TooltipProvider>
+      <ConversationNavigation wide activeId={activeId} conversations={[...items]} onSelect={vi.fn()} onImport={vi.fn()} />
+    </TooltipProvider>
+    const { rerender } = render(sidebar())
+    await userEvent.click(screen.getByRole('button', { name: '展开会话列表' }))
+    const list = screen.getByLabelText('会话列表', { selector: 'div' }).firstElementChild!
+    const row = screen.getByRole('button', { name: '第二段' })
+    vi.spyOn(list, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 200, 80))
+    vi.spyOn(row, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 188, 200, 48))
+    rerender(sidebar('2'))
+    expect(list.scrollTop).toBe(56)
+    list.scrollTop = 0
+    rerender(sidebar('2'))
+    expect(list.scrollTop).toBe(0)
   })
 
   it('抽屉与侧栏独立，收起抽屉保留同一正文元素及阅读位置', async () => {

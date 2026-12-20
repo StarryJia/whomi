@@ -167,6 +167,8 @@ it('一段关系已可判断时显示对应维度的关系数并能阅读来源'
   await user.click(screen.getByRole('button', {name:/在「周末」这段聊天中.*你的倾向.*\?\?\?J/}))
   expect(await screen.findByRole('article')).toHaveTextContent('你们会一起商量。')
   expect(getReport).toHaveBeenCalledExactlyOnceWith('1')
+  await user.click(screen.getByRole('button', { name: '返回' }))
+  await waitFor(() => expect(screen.getByRole('button', { name: /在「周末」这段聊天中.*你的倾向/ })).toHaveFocus())
 })
 
 it('封面悬停预览不挂载私人的会话标题或发现内容', async () => {

@@ -93,6 +93,24 @@ describe('正式设置', () => {
     await waitFor(() => expect(api.saveProvider).toHaveBeenCalledWith(expect.objectContaining({ name: '本地服务 更新', protocol: 'anthropic-messages' })))
   })
 
+  it('在编辑抽屉标记清除密钥后，不再提示留空保留，撤销或取消均可恢复', async () => {
+    const { user, api } = setup()
+    await user.click(await screen.findByRole('button', { name: '本地服务更多操作' }))
+    await user.click(screen.getByRole('menuitem', { name: '编辑' }))
+    const drawer = within(screen.getByRole('dialog', { name: '编辑服务商' }))
+    const key = drawer.getByLabelText('替换密钥')
+    expect(key).toHaveAttribute('placeholder', '留空保留已存密钥')
+    await user.click(drawer.getByRole('button', { name: '清除密钥' }))
+    expect(drawer.getByText('保存后清除密钥。')).toBeVisible()
+    expect(key).not.toHaveAttribute('placeholder', '留空保留已存密钥')
+    await user.click(drawer.getByRole('button', { name: '保留已存密钥' }))
+    expect(key).toHaveAttribute('placeholder', '留空保留已存密钥')
+    await user.click(drawer.getByRole('button', { name: '清除密钥' }))
+    await user.click(drawer.getByRole('button', { name: '取消' }))
+    expect(api.saveProvider).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: '清除密钥' })).toBeEnabled()
+  })
+
   it('关闭同步抽屉保留服务商配置和已保存模型', async () => {
     const { api, user } = setup(true, true)
     await user.click(await screen.findByRole('button', { name: '同步模型' }))

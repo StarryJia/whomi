@@ -28,9 +28,9 @@ interface PersonalOverviewProps {
   hasRelationshipObservations?: boolean
   conversationTitle?: string
   onOpenConversation?: () => void
-  onOpenReport?: () => void
+  onOpenReport?: (triggerId: string) => void
   onImport: () => void
-  onOpenSource: (source: SourceReference) => void
+  onOpenSource: (source: SourceReference, triggerId: string) => void
   isSourceAvailable: (source: SourceReference) => boolean
   feedback: ReturnType<typeof useOverviewFeedback>
 }
@@ -65,9 +65,9 @@ function contextualScenes(discovery: SparkDiscovery) {
       source.conversationId && source.messageId)))
 }
 
-function SourceRow({ source, onOpen, available }: { source: SourceReference; onOpen: (source: SourceReference) => void; available: boolean }) {
-  return <Button type="text" className="overview-source-row" aria-disabled={!available}
-    onClick={() => { if (available) onOpen(source) }}>
+function SourceRow({ id, source, onOpen, available }: { id: string; source: SourceReference; onOpen: PersonalOverviewProps['onOpenSource']; available: boolean }) {
+  return <Button type="text" className="overview-source-row" id={id} aria-disabled={!available}
+    onClick={() => { if (available) onOpen(source, id) }}>
     <MessageSquare aria-hidden="true" />
     <strong>{source.title}</strong>
     <span className="overview-source-context">{source.context}</span>
@@ -78,7 +78,7 @@ function SourceRow({ source, onOpen, available }: { source: SourceReference; onO
 
 function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvailable }: {
   discovery: SparkDiscovery; scenes: readonly SparkScene[]; feedback: ReturnType<typeof useOverviewFeedback>
-  onOpenSource: (source: SourceReference) => void; isSourceAvailable: (source: SourceReference) => boolean
+  onOpenSource: PersonalOverviewProps['onOpenSource']; isSourceAvailable: (source: SourceReference) => boolean
 }) {
   const id = useId()
   const commentRef = useRef<TextAreaRef>(null)
@@ -103,7 +103,7 @@ function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvail
     {discovery.qualification && <p className="overview-spark-qualification">{discovery.qualification}</p>}
     <div className="overview-spark-sources" role="group" aria-label="相关原文">
       <h4>相关原文</h4>
-      {sources.map((source) => <SourceRow key={source.id} source={source} onOpen={onOpenSource}
+      {sources.map((source) => <SourceRow key={source.id} id={`overview-source-${discovery.id}-${source.id}`} source={source} onOpen={onOpenSource}
         available={!source.unavailable && isSourceAvailable(source)} />)}
       {unavailableSource && <p className="overview-source-notice">原文暂不可用，这条观察仍待核对。</p>}
     </div>
@@ -188,7 +188,8 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
         <div className="overview-preferences">
           {dimensionKeys.map(axis => <PreferenceRow key={axis} axis={axis} estimate={data?.preferences?.[personalityDimensions[axis].id] ?? unknownEstimate} />)}
         </div>
-        {!noRecords && onOpenReport && !hasRelationshipObservations && <Button className="overview-return" type="link" onClick={onOpenReport}>查看会话洞察<ChevronRight aria-hidden="true" /></Button>}
+        {!noRecords && onOpenReport && !hasRelationshipObservations && <Button className="overview-return" id="overview-report" type="link"
+          onClick={event => onOpenReport(event.currentTarget.id)}>查看会话洞察<ChevronRight aria-hidden="true" /></Button>}
         {children}
       </>}
     </ReadingCard>

@@ -1,14 +1,13 @@
-.account-login-card { display: flex; align-items: flex-start; gap: 12px; margin: 18px 0; padding: 14px; border: 1px solid #bad5fa; border-radius: 8px; background: #eff6ff; color: #18457a; font-size: 13px; }
-.account-login-card > svg { width: 18px; height: 18px; flex: none; }
+.account-login-card { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.account-summary { flex: 1 1 154px; min-width: 0; }
+.account-summary .setting-name > svg { color: #245a36; flex: none; }
 .account-login-card strong { font-weight: 600; }
-.account-login-card p { margin: 5px 0 12px; overflow-wrap: anywhere; }
-.account-login-card.is-connected { color: #245a36; background: #eff9f1; border-color: #bbd9c3; }
-.account-login-card .setting-name + .account-actions { margin-top: 8px; }
-.account-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.account-login-card p { margin: 5px 0 0; overflow-wrap: anywhere; }
+.account-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-.account-device-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 0 13px; }
+.account-device-code { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .account-device-code code { font-size: 16px; font-weight: 650; letter-spacing: .06em; }
 .account-device-code a { color: inherit; }
-.account-empty-models { display: grid; justify-items: center; gap: 4px; padding: 38px 8px 24px; color: var(--text-muted); text-align: center; font-size: 12px; line-height: 1.5; }
-.account-empty-models svg { margin-bottom: 7px; color: #bac0c7; }
+.account-empty-models { display: grid; justify-items: center; gap: 8px; padding: 18px 8px; color: var(--text-muted); text-align: center; font-size: 13px; line-height: 1.5; }
+.account-empty-models svg { opacity: .65; }
 .account-empty-models p { margin: 0; }

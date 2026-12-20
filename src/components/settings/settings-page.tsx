@@ -5,6 +5,7 @@ import { ArrowLeft, ChevronDown, Database, Info, MessageSquareText, Server, Text
 import { ExceptionNotice, useExceptionNoticeLayer } from '../ui/exception-notices'
 import type { SettingsApi, SettingsSnapshot } from '../../shared/settings-contract'
 import { ModelServices } from './model-services'
+import { SettingHelp } from './setting-help'
 import { MessageProcessing } from './message-processing'
 import { AboutWhomi } from './about-whomi'
 import { StorageSettings } from './storage-settings'
@@ -75,8 +76,10 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
   return <div className="settings-page">
     <header ref={header} className="sp-header sp-sidebar" data-inline-notices>
       <div className="sp-heading-row">
-        <h1 ref={heading} tabIndex={-1}>设置</h1>
         <Button className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</Button>
+        <h1 ref={heading} tabIndex={-1}>设置</h1>
+        {category === 'messages' && <SettingHelp name={categoryLabel}>在发送给模型前整理聊天内容、处理隐私信息，聊天原文不变。</SettingHelp>}
+        {category === 'storage' && <SettingHelp name={categoryLabel}>选择会话记录和分析数据的保存位置。</SettingHelp>}
         <Button className="sp-category-toggle" aria-description={categoryLabel} aria-expanded={menuOpen} aria-controls="settings-navigation" onClick={() => setMenuOpen(value => !value)}>分类<ChevronDown size={16} aria-hidden="true" /></Button>
       </div>
     </header>

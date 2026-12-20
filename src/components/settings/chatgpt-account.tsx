@@ -1,7 +1,7 @@
 import Button from '../ui/button'
 import { SettingHelp } from './setting-help'
 import { useEffect, useRef, useState } from 'react'
-import { CircleCheck, Info, LogIn } from 'lucide-react'
+import { CircleCheck, LogIn } from 'lucide-react'
 import type { Provider, SettingsApi } from '../../shared/settings-contract'
 import { subscriptionProviders, type ChatgptStatus, type SubscriptionProviderId } from '../../shared/chatgpt-plan'
 import { Modal, Switch, errorText } from './common'
@@ -134,21 +134,23 @@ export function ProviderAccount({ id, api, provider, refresh, onConnection }: {
     <div className="ms-detail-header"><div className="ms-detail-title"><ProviderAvatar name={provider.name} preset={presetAccounts.get(provider.id)} /><h2>{provider.name}</h2></div>
       <Switch label="启用服务商" checked={connected && provider.enabled} disabled={!connected || working} onChange={() => void change('toggle')} /></div>
     <section className={'account-login-card w-reading' + (connected ? ' is-connected' : '')} aria-label={accountName + ' 账户'}>
-      {connected ? <CircleCheck aria-hidden="true" /> : <Info aria-hidden="true" />}
-      <div><div className="setting-name"><strong>{unverified ? '账户状态待确认' : connected ? '已连接 ' + accountName : needsPlanPermission ? 'ChatGPT 套餐权限' : isCodex ? '使用你的 ChatGPT 订阅登录' : '使用你的 ' + accountName + ' 账户登录'}</strong>
+      <div className="account-summary"><div className="setting-name">
+        {connected && <CircleCheck size={18} aria-hidden="true" />}
+        <strong>{unverified ? '账户状态待确认' : connected ? '已连接 ' + accountName : needsPlanPermission ? 'ChatGPT 套餐权限' : isCodex ? 'ChatGPT 订阅' : accountName + ' 账户'}</strong>
         {!unverified && !connected && !pending && !needsPlanPermission && <SettingHelp name={accountName + ' 登录'}>将在浏览器中完成授权。登录后，可使用{isCodex ? '你的 ChatGPT 套餐' : '账户中的模型'}回答问题和生成会话洞察。</SettingHelp>}</div>
         {!unverified && (connected || pending || needsPlanPermission) && <p role="status">{connected ? status.email || (isCodex ? '已授权使用 ChatGPT 套餐。' : '账户已授权。')
           : pending ? deviceCode ? '请在 GitHub 验证页面输入设备码。' : '请在浏览器中完成授权。'
           : '已登录 ' + (status.email || 'ChatGPT') + '，尚未授权使用套餐。'}</p>}
         {deviceCode && <div className="account-device-code"><code>{deviceCode}</code>{trustedDeviceLink && <a href={deviceUrl} target="_blank" rel="noreferrer">打开 GitHub 验证页面</a>}</div>}
-        {unverified ? <Button disabled={working} onClick={() => void change('read')}>重试读取状态</Button>
-          : connected ? <div className="account-actions"><Button disabled={working} onClick={() => setConfirmExit(true)}>退出登录</Button>
-          </div>
-          : pending ? <Button disabled={working} onClick={() => void change('cancel')}>取消登录</Button>
-            : <div className="account-actions"><Button type="primary" disabled={working} onClick={() => void connect(false)}><LogIn size={14} aria-hidden="true" />{needsPlanPermission ? '授权使用 ChatGPT 套餐' : '使用 ' + accountName + ' 登录'}</Button>
-              {hadAccount && !needsPlanPermission && <Button type="link" disabled={working} onClick={() => void connect(true)}>使用其他账号登录</Button>}</div>}
-        {(error || readError) && <ExceptionNotice title={error ? '账号操作失败' : '无法读取账号状态'} detail={error || readError} className="ms-error" />}
       </div>
+      <div className="account-actions">
+        {unverified ? <Button disabled={working} onClick={() => void change('read')}>重试读取状态</Button>
+          : connected ? <Button disabled={working} onClick={() => setConfirmExit(true)}>退出登录</Button>
+          : pending ? <Button disabled={working} onClick={() => void change('cancel')}>取消登录</Button>
+            : <><Button type="primary" disabled={working} onClick={() => void connect(false)}><LogIn size={14} aria-hidden="true" />{needsPlanPermission ? '授权使用 ChatGPT 套餐' : '使用 ' + accountName + ' 登录'}</Button>
+              {hadAccount && !needsPlanPermission && <Button type="link" disabled={working} onClick={() => void connect(true)}>使用其他账号登录</Button>}</>}
+      </div>
+      {(error || readError) && <ExceptionNotice title={error ? '账号操作失败' : '无法读取账号状态'} detail={error || readError} className="ms-error" />}
     </section>
     {isCodex && connected && <CodexUsage key={status.accountId ?? status.email} api={api} accountId={status.accountId ?? ''} />}
     {confirmExit && <Modal title={'退出 ' + accountName + ' 登录？'} busy={working} onClose={() => setConfirmExit(false)}>
