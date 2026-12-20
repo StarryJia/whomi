@@ -6,7 +6,6 @@ import { basename, dirname, join, resolve } from 'node:path'
 
 const messages = ['周六一起去公园吗？', '好，上午十点见。', '我会带上水。', '那我来带野餐垫。']
 const question = '我们分别准备带什么？'
-const evidence = resolve('artifacts/reference-selection-reverse')
 const fixture = {
   chatlab: { version: '0.0.2' },
   meta: { name: '虚构会话 · 周六野餐', platform: 'discord', type: 'direct', groupId: 'picnic-example' },
@@ -20,6 +19,7 @@ const fixture = {
 for (const width of [1280, 360]) test(`在 ${width} 像素窗口双向切换选择与引用，逐组管理时保留草稿`, async ({}, info) => {
   test.setTimeout(90000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-composer-'))
+  const evidence = info.outputPath('screenshots')
   const source = join(directory, 'picnic.json')
   const narrow = width === 360
   let app
@@ -85,7 +85,12 @@ for (const width of [1280, 360]) test(`在 ${width} 像素窗口双向切换选�
     expect(await entry.evaluate(node => !!node.closest('[data-composer-inputbar]') &&
       !node.closest('[data-composer-editor-frame]'))).toBe(true)
     const frame = await editor.locator('xpath=ancestor::*[@data-composer-editor-frame]').boundingBox()
+    const inputBar = panel.locator('[data-composer-inputbar]')
+    await shot('reference-inset')
     const chip = await entry.boundingBox()
+    const paragraph = await editor.locator('p').first().boundingBox()
+    expect(chip.x - (await inputBar.boundingBox()).x).toBeGreaterThanOrEqual(12)
+    expect(Math.abs(chip.x - paragraph.x)).toBeLessThanOrEqual(1)
     expect(chip.y + chip.height).toBeLessThanOrEqual(frame.y)
 
     await button('新建 AI 对话').click()
@@ -95,7 +100,6 @@ for (const width of [1280, 360]) test(`在 ${width} 像素窗口双向切换选�
     await expect(editor).toHaveText(question)
     const history = page.getByRole('navigation', { name: 'AI 对话列表' })
     const scrim = button('关闭对话列表')
-    const inputBar = panel.locator('[data-composer-inputbar]')
     await expect(history).toHaveCount(0)
     await expect(button('显示对话列表')).toHaveAttribute('aria-expanded', 'false')
     await button('显示对话列表').click()
@@ -196,6 +200,7 @@ for (const width of [1280, 360]) test(`在 ${width} 像素窗口双向切换选�
     await shot('one-group')
     await page.keyboard.press('Escape')
     await expect(preview).toHaveCount(0)
+    await shot('one-group-closed')
     await showSource()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await checkMarked('.message-selected', keep)

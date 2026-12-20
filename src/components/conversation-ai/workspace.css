@@ -98,7 +98,7 @@
 .conversation-reopen { margin: 0 auto 8px; display: flex; }
 .conversation-composer-handoff > button:hover, .conversation-reopen:hover { background: var(--hover); color: var(--text); }
 .conversation-references { display: inline-flex; align-items: center; gap: 2px; max-width: 100%; }
-.conversation-panel-composer > .conversation-references { align-self: flex-start; }
+[data-composer-inputbar] > .conversation-references { margin-inline: 15px; max-width: calc(100% - 30px); align-self: flex-start; }
 .conversation-reference-chip.ant-btn { gap: 6px; min-height: 28px; font-size: 12px; }
 .conversation-reference-chip[aria-expanded='true'] { background: var(--conversation-soft-accent); border-color: var(--conversation-accent); }
 .conversation-reference-chip svg:last-child { width: 14px; }

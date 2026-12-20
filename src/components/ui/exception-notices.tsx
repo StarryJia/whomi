@@ -162,7 +162,8 @@ export function ExceptionNoticeProvider({ children }: { children: ReactNode }) {
     if (!state.dismissed.has(notice.key) && !notices.has(notice.key)) notices.set(notice.key, notice)
   }
   const layer = layers.at(-1)
-  const viewport = notices.size ? <ExceptionNoticeViewport layer={layer} notices={[...notices.values()]} dismiss={dismiss} /> : null
+  const overlay = layer?.hasAttribute('data-inline-notices') ? undefined : layer
+  const viewport = notices.size ? <ExceptionNoticeViewport layer={overlay} notices={[...notices.values()]} dismiss={dismiss} /> : null
   return <ExceptionNotices.Provider value={context}>
     {children}
     {layer ? createPortal(viewport, layer) : viewport}

@@ -2,7 +2,7 @@ import Tabs from 'antd/es/tabs'
 import Button from '../ui/button'
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type Ref } from 'react'
 import { ArrowLeft, ChevronDown, Database, Info, MessageSquareText, Server, TextQuote } from 'lucide-react'
-import { ExceptionNotice } from '../ui/exception-notices'
+import { ExceptionNotice, useExceptionNoticeLayer } from '../ui/exception-notices'
 import type { SettingsApi, SettingsSnapshot } from '../../shared/settings-contract'
 import { ModelServices } from './model-services'
 import { MessageProcessing } from './message-processing'
@@ -41,6 +41,8 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
   const guard = useRef<LeaveGuard | null>(null)
   const main = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const header = useRef<HTMLElement>(null)
+  useExceptionNoticeLayer(header)
   const registerGuard = useCallback((next: LeaveGuard | null) => { guard.current = next }, [])
   const load = useCallback(async () => {
     setError('')
@@ -71,7 +73,7 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
       {category === 'prompts' && <SystemPrompts api={api} registerGuard={registerGuard} onBusy={setBusy} />}
     </>}</div>
   return <div className="settings-page">
-    <header className="sp-header sp-sidebar">
+    <header ref={header} className="sp-header sp-sidebar" data-inline-notices>
       <div className="sp-heading-row">
         <h1 ref={heading} tabIndex={-1}>设置</h1>
         <Button className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</Button>
