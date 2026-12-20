@@ -1,0 +1,70 @@
+/* Same geometry in all three samples. The compact rail is 60px inside the glass. */
+.whomi-ui .app-shell:not(.sidebar-open) .sidebar {
+  & :is(.sidebar-navigation, .sidebar-header, .sidebar-footer) {
+    padding-inline: calc((var(--sidebar-collapsed) - 2 * var(--whomi-sidebar-inset) - var(--control-size)) / 2);
+  }
+  & .control-label { display: none; }
+  & :is(.nav-control.ant-btn, .brand-expand, .conversation-item) {
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0;
+  }
+  & .conversation-item { position: relative; }
+  & .list-item-pin {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--whomi-surface);
+  }
+}
+
+/* Both the button and icon must fit inside the 44px Ant menu row. */
+.whomi-ui .sidebar .primary-menu :is(.nav-control.ant-btn, .control-icon) {
+  height: 44px;
+  min-height: 44px;
+}
+
+/* Keep the title bar usable. Only the surface owns the specular edge. */
+.whomi-ui .cherry-panel.ant-drawer-right { top: 0; }
+.whomi-ui .ant-drawer-right > .ant-drawer-content-wrapper {
+  border-radius: var(--whomi-radius-card) 0 0 var(--whomi-radius-card);
+  background: transparent;
+  box-shadow: -8px 10px 38px #39374526, -2px 0 8px #41334e0a;
+}
+.whomi-ui .cherry-panel.ant-drawer-right > .ant-drawer-content-wrapper {
+  top: var(--desktop-titlebar-height, 0px);
+}
+.whomi-ui .ant-drawer-right > .ant-drawer-content-wrapper > .ant-drawer-section {
+  border-radius: inherit;
+  box-shadow: var(--whomi-reflection);
+}
+
+.whomi-ui[data-variant=bc] {
+  --pick-fill: linear-gradient(145deg, #fff8eef2, #ffddc3da 52%, #fff3e5e6);
+  --pick-ink: #492919;
+  --pick-icon: #bd400e;
+  --pick-shade: inset 0 0 0 1px #c05d265c, inset 0 2px 1px #fff,
+    inset 1px -1px 2px #fffb, 0 2px 5px #7e452013;
+  --action-fill: linear-gradient(170deg, #c94b19, #bd4015);
+  --action-ink: white;
+  --action-shade: inset 0 1px 1px #ffe6cc52, 0 2px 5px #a7401424;
+  --send: #c54917;
+}
+
+@media not ((prefers-contrast: more) or (forced-colors: active) or (prefers-reduced-transparency: reduce)) {
+  .whomi-ui[data-variant=bc]:not([data-whomi-material=solid]) {
+    /* A white lens against the warmer conversation list, with a peach rim. */
+    & :is(.conversation-item, .ui-results .ant-btn) {
+      --pick-fill: linear-gradient(150deg, #fffffff2, #fff8f2c4 65%, #ffeadbcc);
+      --pick-shade: inset 0 0 0 1px #ffffffed, inset 0 -1px 3px #af6d3f22,
+        0 0 0 .7px #bd541e5e, 0 2px 6px #52332814;
+    }
+    & .sidebar .primary-menu .ant-menu-item:hover { background: transparent; }
+    & .sidebar .nav-control.ant-btn:hover:not([aria-current], [aria-disabled=true], :active),
+    & .sidebar .conversation-item:hover:not([aria-current], [data-sample-current], :active) {
+      background: #ffffff85;
+    }
+  }
+}

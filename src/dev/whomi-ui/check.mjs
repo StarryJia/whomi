@@ -1,4 +1,4 @@
-// Run through the Windows evidence wrapper with [electron|edge] [gallery|chat|models|overview|web|orange].
+// Run through the Windows evidence wrapper with [electron|edge] [gallery|chat|models|overview|web|orange|bc].
 import { _electron as electron, chromium, expect } from '@playwright/test'
 import { join, resolve } from 'node:path'
 import { readFile, writeFile } from 'node:fs/promises'
@@ -6,8 +6,9 @@ import { pathToFileURL } from 'node:url'
 
 const directory = process.env.WHOMI_LAB_OUTPUT
 const [host = 'electron', filter] = process.argv.slice(2)
-const orange = filter === 'orange'
-const tests = orange
+const bc = filter === 'bc'
+const orange = bc || filter === 'orange'
+const tests = bc ? { compare: checkDrawer, chat: checkRail, overview: checkSelection, models: orangeModels } : orange
   ? { compare: orangeCompare, gallery: orangeGallery, chat: orangeChat, models: orangeModels, web: orangeWeb }
   : { gallery, chat, models, overview, web }
 if (!directory || !['electron', 'edge'].includes(host) || filter && !orange && !Object.hasOwn(tests, filter)) {
@@ -46,7 +47,7 @@ async function size(width, height = 800) {
     win.setSize(width, height)
   }, viewport)
   await expect.poll(() => frame.evaluate(() => [innerWidth, innerHeight])).toEqual([width, height])
-  await expect(page.locator(orange ? 'button[data-variant=original]' : 'button[data-page=web]')).toBeInViewport({ ratio: 1 })
+  await expect(page.locator(orange ? 'button[data-variant=' + variants[0] + ']' : 'button[data-page=web]')).toBeInViewport({ ratio: 1 })
   entry.sizes.push([width, height])
 }
 
@@ -69,7 +70,7 @@ async function shot(label) {
   if ((orange && label !== 'error') || label === 'wide' || label === 'minimum' || label.startsWith('narrow')) {
     const overflow = await frame.evaluate(() => {
       const regions = ['html', '.ui-gallery', '.ui-comparison', '#site-example', '.app-shell', '.reader-scroll', '.ms-detail', '.personal-overview',
-        '.conversation-ai-header', '.conversation-popover', '.ant-drawer-body', '.insight-reader']
+        '.has-ai-panel .conversation-ai-header', '.conversation-popover', '.ant-drawer-body', '.insight-reader']
       return regions.flatMap(selector => Array.from(document.querySelectorAll(selector))
         .filter(node => node.clientWidth && node.scrollWidth > node.clientWidth + 2)
         .map(node => ({ selector, width: node.clientWidth, scroll: node.scrollWidth })))
@@ -81,7 +82,7 @@ async function shot(label) {
   }
 }
 
-const variants = ['original', 'a', 'b', 'c', 'd']
+const variants = bc ? ['b', 'c', 'bc'] : ['original', 'a', 'b', 'c', 'd']
 
 async function variant(key) {
   const control = page.locator('footer button[data-variant=' + key + ']')
@@ -109,15 +110,151 @@ async function selections(selectors, verifyState) {
     await shot('wide-' + key)
     entry.styles[key] = await measure()
   }
-  await variant('original')
+  await variant(variants[0])
   await verifyState()
   await shot('restored')
-  expect(await measure(), '原版还原').toEqual(entry.styles.original)
+  expect(await measure(), '切回首项还原').toEqual(entry.styles[variants[0]])
   for (const selector of selectors) {
     const readings = Object.values(entry.styles).map(style => style[selector])
     expect(new Set(readings.map(item => item.size.join('x'))).size, selector + ' 尺寸一致').toBe(1)
-    expect(new Set(readings.map(item => JSON.stringify(item.paint))).size, selector + ' 五种选中态').toBe(5)
+    expect(new Set(readings.map(item => JSON.stringify(item.paint))).size, selector + ' 各方案选中态').toBe(variants.length)
   }
+}
+
+async function checkDrawer() {
+  step('检查配置服务商的遮罩、圆角和保存按钮')
+  await expect(frame.locator('html')).toHaveAttribute('data-variant', 'bc')
+  await shot('wide')
+  await button('配置服务商').click()
+  const drawer = frame.getByRole('dialog')
+  const field = textField('服务商名称', drawer)
+  await expect(field).toHaveValue('智谱开放平台')
+  await field.fill('云汀工作室示例')
+  const wrapper = frame.locator('.ant-drawer-content-wrapper')
+  const surface = wrapper.locator('.ant-drawer-section')
+  entry.drawer = await wrapper.evaluate(node => [node, node.querySelector('.ant-drawer-section')].map(el => {
+    const style = getComputedStyle(el)
+    return { radius:style.borderRadius, shadow:style.boxShadow, top:el.getBoundingClientRect().top }
+  }))
+  for (const part of [wrapper,surface]) {
+    await expect(part).toHaveCSS('border-top-left-radius', '24px')
+    await expect(part).toHaveCSS('border-bottom-left-radius', '24px')
+    await expect(part).toHaveCSS('border-top-right-radius', '0px')
+  }
+  expect(entry.drawer[0].shadow).not.toContain('inset')
+  expect(entry.drawer[0].top).toBe(36)
+  for (const key of variants) {
+    await variant(key)
+    await expect(field).toHaveValue('云汀工作室示例')
+    await expect(button('保存', drawer)).toBeInViewport()
+    await shot('drawer-' + key)
+  }
+  await expect(button('保存', drawer)).toHaveCSS('color', 'rgb(255, 255, 255)')
+  if (browser) { await size(1920,948); await shot('desktop') }
+  await size(960,640)
+  await shot('minimum')
+  await button('取消', drawer).click()
+  await expect(drawer).toBeHidden()
+  await button('配置服务商').click()
+  await expect(field).toHaveValue('智谱开放平台')
+  await button('取消', drawer).click()
+}
+
+async function checkRail() {
+  step('收起侧栏、选择许棠，量取图标和头像的中心点')
+  await button('收起侧栏').click()
+  await expect(button('展开侧栏')).toBeVisible()
+  await expect(frame.locator('.sidebar')).toHaveCSS('width','80px')
+  const row = frame.locator('.conversation-item[title="许棠"]')
+  await row.click()
+  await expect(row).toHaveAttribute('aria-current','true')
+  await expect(frame.locator('.conversation-ai-panel')).toBeHidden()
+  await expect(frame.locator('.conversation-ai-panel')).toHaveAttribute('aria-hidden','true')
+  await page.mouse.move(320,300)
+  entry.centers = {}
+  for (const key of variants) {
+    await variant(key)
+    await shot('collapsed-' + key)
+    const centers = await frame.locator('.sidebar').evaluate(rail => {
+      const middle = node => {
+        const r = node.getBoundingClientRect()
+        return [r.x+r.width/2, r.y+r.height/2]
+      }
+      const x = middle(rail)[0]
+      return [...rail.querySelectorAll('.control-icon, .conversation-avatar, .brand-symbol')].map(node => {
+        const a = middle(node), b = middle(node.closest('button'))
+        return { item:node.closest('button').getAttribute('aria-label'), dx:a[0]-x, dy:a[1]-b[1] }
+      })
+    })
+    entry.centers[key] = centers
+    expect(centers.length).toBeGreaterThanOrEqual(10)
+    for (const point of centers) {
+      expect(Math.abs(point.dx),point.item).toBeLessThanOrEqual(.5)
+      expect(Math.abs(point.dy),point.item).toBeLessThanOrEqual(.5)
+    }
+  }
+  await row.click({button:'right'})
+  await role('menuitem','置顶').click()
+  await expect(row).toHaveAttribute('data-pinned','true')
+  await expect(row.locator('.list-item-pin')).toBeVisible()
+  await size(400)
+  await shot('pinned')
+  expect(await row.evaluate(el => {
+    const icon = el.querySelector('.conversation-avatar').getBoundingClientRect()
+    const r = el.getBoundingClientRect()
+    return Math.abs((r.left+r.right-icon.left-icon.right)/2)
+  })).toBeLessThanOrEqual(.5)
+  await size(1280)
+  await button('展开侧栏').click()
+  await expect(row).toHaveAttribute('aria-current','true')
+  await expect(row.locator('.conversation-name')).toBeVisible()
+  await button('AI 对话').click()
+  await expect(frame.locator('.has-ai-panel .conversation-ai-header')).toBeInViewport()
+  await shot('reopened')
+}
+
+async function checkSelection() {
+  step('白色背景中的当前项、相邻悬停、键盘焦点')
+  const selected = button('个人总览')
+  const hover = button('会话洞察列表')
+  await expect(selected).toHaveAttribute('aria-current','page')
+  await expect(frame.locator('.overview-type')).toHaveText('ISFJ')
+  for (const key of variants) {
+    await variant(key)
+    await hover.hover()
+    await shot('hover-' + key)
+    await expect(selected).toHaveAttribute('aria-current','page')
+  }
+  await hover.press('Shift+Tab')
+  await selected.focus()
+  await expect(selected).toBeFocused()
+  await expect(selected).toHaveCSS('outline-style', 'solid')
+  await shot('focus')
+  await size(960,640)
+  await shot('minimum')
+  if (browser) await detailSheet()
+}
+
+async function detailSheet() {
+  const sheet = await browser.newPage({ offline:true, viewport:{ width:784, height:278 } })
+  const columns = await Promise.all(variants.map(async (key, i) => {
+    const crop = async (name,x,y,w,h) => {
+      const data = await readFile(join(directory, 'bc-' + name + '-' + key + '.png'))
+      return '<img src="data:image/png;base64,' + data.toString('base64') + '" style="width:' + w +
+        'px;height:' + h + 'px;object-position:-' + x + 'px -' + y + 'px">'
+    }
+    return '<section><b>' + ['B　浅橙色玻璃','C　白色透明玻璃','B+C　暖白玻璃'][i] + '</b>' +
+      await crop('overview-hover',0,89,240,116) + '<div>' + await crop('chat-collapsed',0,463,80,56) +
+      await crop('compare-drawer',1128,728,152,56) + '</div></section>'
+  }))
+  await sheet.setContent(`<!doctype html><meta charset="utf-8"><style>
+    body{margin:0;background:#faf9fb;color:#302b36;font:15px "Microsoft YaHei UI",sans-serif;display:flex;gap:16px;padding:16px}
+    section{text-align:center}b{display:block;line-height:52px}div{margin-top:16px;display:flex;gap:8px}
+    img{object-fit:none;border-radius:10px;display:block}
+  </style>` + columns.join(''))
+  await sheet.screenshot({ path:join(directory, 'details.png') })
+  entry.screenshots.push('details.png')
+  await sheet.close()
 }
 
 async function orangeCompare() {
@@ -236,13 +373,13 @@ async function orangeModels() {
   await fault()
   await button('保存', drawer).click()
   await expect(frame.getByText('无法保存服务商', { exact: true })).toBeVisible()
-  await variant('a')
+  await variant(bc ? 'bc' : 'a')
   await expect(field).toHaveValue('云汀试用')
-  await shot('failed-a')
+  await shot(bc ? 'failed-bc' : 'failed-a')
   await button('保存', drawer).click()
   await expect(drawer).toBeHidden()
   await expect(button('云汀试用')).toBeVisible()
-  await shot('saved-a')
+  await shot(bc ? 'saved-bc' : 'saved-a')
 }
 
 async function orangeWeb() {
@@ -684,7 +821,7 @@ try {
   else await page.locator('button[data-page=gallery]').waitFor()
   expect(await page.evaluate(() => [typeof window.require, typeof window.process])).toEqual(['undefined', 'undefined'])
   for (const name of filter && !orange ? [filter] : Object.keys(tests)) {
-    entry = { id: (orange ? 'orange-' : 'C-') + name, start: now(), sizes: [], steps: [], screenshots: [], layout: {} }
+    entry = { id: (orange ? filter + '-' : 'C-') + name, start: now(), sizes: [], steps: [], screenshots: [], layout: {} }
     results.push(entry)
     try {
       step('加载合成资料')

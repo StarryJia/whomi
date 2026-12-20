@@ -50,7 +50,8 @@ footer nav button[aria-pressed=true] { color:#282430 }
   <button data-variant="d" style="--sample:linear-gradient(145deg,#ffe2bc,#ff8849,#ffc59a)">D<span>液态橙</span></button>
 </div>
 <script>
-document.title = 'Whomi UI · 橙色对照'
+const refine = /*refine*/false
+document.title = refine ? 'Whomi UI · B 与 C' : 'Whomi UI · 橙色对照'
 const rail = document.querySelector('footer')
 const compare = document.getElementById('compare')
 rail.before(compare)
@@ -60,6 +61,11 @@ rail.querySelector('nav').insertAdjacentHTML('afterbegin', '<button data-page="c
 rail.querySelector('[data-page=compare]').addEventListener('click', () => {
   if (!compare.hidden) compare.contentWindow.postMessage({page:'models', restoreSample:true}, '*')
 })
+if (refine) {
+  const group = document.getElementById('variants')
+  group.querySelectorAll('[data-variant=original],[data-variant=a],[data-variant=d]').forEach(b => b.remove())
+  group.insertAdjacentHTML('beforeend', '<button data-variant="bc" style="--sample:linear-gradient(135deg,#fff,#ffd0ac)">B+C<span>暖白玻璃</span></button>')
+}
 const choices = Array.from(rail.querySelectorAll('[data-variant]'))
 let variant = 'original'
 function selectVariant(index) {
@@ -68,21 +74,21 @@ function selectVariant(index) {
   for (const f of document.querySelectorAll('iframe[srcdoc]')) f.contentWindow.postMessage({variant}, '*')
 }
 choices.forEach((b, i) => {
-  const name = ['原版', 'A 柔和品牌橙', 'B 浅橙色玻璃', 'C 白色透明玻璃', 'D 橙色液态玻璃'][i]
+  const name = { original:'原版', a:'A 柔和品牌橙', b:'B 浅橙色玻璃', c:'C 白色透明玻璃', d:'D 橙色液态玻璃', bc:'B+C 暖白玻璃' }[b.dataset.variant]
   b.setAttribute('aria-label', name)
   b.title = name + ' · Alt+' + (i+1)
   b.onmousedown = e => e.preventDefault()
   b.onclick = () => selectVariant(i)
   b.onkeydown = e => {
     if (!['ArrowLeft','ArrowRight'].includes(e.key)) return
-    const next = (i + (e.key === 'ArrowLeft' ? 4 : 1)) % 5
+    const next = (i + (e.key === 'ArrowLeft' ? choices.length - 1 : 1)) % choices.length
     choices[next].focus()
     selectVariant(next)
   }
 })
-selectVariant(0)
+selectVariant(refine ? 2 : 0)
 addEventListener('keydown', e => {
-  if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-5]$/.test(e.code)) {
+  if (e.altKey && !e.ctrlKey && !e.metaKey && /^Digit[1-5]$/.test(e.code) && choices[Number(e.code[5])-1]) {
     e.preventDefault()
     selectVariant(Number(e.code[5]) - 1)
   }
@@ -90,7 +96,7 @@ addEventListener('keydown', e => {
 addEventListener('message', event => {
   const frame = Array.from(document.querySelectorAll('iframe')).find(f => f.contentWindow === event.source)
   if (!frame) return
-  if (event.data?.variantReady) event.source.postMessage({variant, sample:frame === compare}, '*')
+  if (event.data?.variantReady) event.source.postMessage({variant, sample:frame === compare, count:choices.length}, '*')
   if (event.data?.ready && frame === compare) event.source.postMessage({page:'models'}, '*')
   if (Number.isInteger(event.data?.choice) && choices[event.data.choice]) selectVariant(event.data.choice)
 })

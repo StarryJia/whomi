@@ -276,7 +276,13 @@ const ai: AiApi = {
 const owners = new Map(records.map(item => [item.id, '2' as string | null]))
 export const api: DesktopApi = {
   settings, ai,
-  async listConversations(input) { return client().listConversations(input) },
+  async listConversations(input) {
+    const page = await client().listConversations(input)
+    // The preview summaries omit the pin set by arrange() on the in-memory record.
+    const pinned = new Set(records.filter(row => 'pinned' in row && row.pinned).map(row => row.id))
+    for (const row of page.items) row.pinned = pinned.has(row.id)
+    return page
+  },
   async readMessages(input) { return client().readMessages(input) },
   async locateSource(input) { return client().locateSource(input) },
   async listMembers(id) {

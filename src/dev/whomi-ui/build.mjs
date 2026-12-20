@@ -4,8 +4,9 @@ import { mkdir, readFile, writeFile, copyFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 
 const base = 'src/dev/whomi-ui'
-const orange = process.argv[2] === 'orange'
-const output = 'artifacts/whomi-ui/' + (orange ? 'orange' : 'demo')
+const bc = process.argv[2] === 'bc'
+const orange = bc || process.argv[2] === 'orange'
+const output = 'artifacts/whomi-ui/' + (orange ? process.argv[2] : 'demo')
 await mkdir(output, { recursive: true })
 const read = file => readFile(base + '/' + file, 'utf8')
 const image = async name => 'data:image/png;base64,' + (await readFile('assets/branding/' + name + '.png')).toString('base64')
@@ -38,8 +39,9 @@ const web = (await read('web.html'))
 let frame = await read('frame.html')
 const pages = { gallery, product, web }
 if (orange) {
-  const controls = await read('orange-bar.html')
-  const layer = '<style>' + await read('orange.css') + '</style><script>' + await read('orange-frame.js') + '</script>'
+  const controls = (await read('orange-bar.html')).replace('/*refine*/false', String(bc))
+  const css = await read('orange.css') + (bc ? await read('bc.css') : '')
+  const layer = '<style>' + css + '</style><script>' + await read('orange-frame.js') + '</script>'
   for (const key of Object.keys(pages)) pages[key] = pages[key].replace(/<\/body><\/html>\s*$/, () => layer + '</body></html>')
   frame = frame.replace('<!--lab-->', () => controls)
 }

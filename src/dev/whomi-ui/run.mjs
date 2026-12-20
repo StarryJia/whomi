@@ -7,8 +7,8 @@ import { release } from 'node:os'
 
 const [host = 'electron', ...args] = process.argv.slice(2)
 if (!['electron','edge'].includes(host)) throw Error('选择 electron 或 edge')
-const orange = args[0] === 'orange'
-const artifact = orange ? 'artifacts/whomi-ui/orange' : 'artifacts/whomi-ui/demo'
+const orange = ['orange', 'bc'].includes(args[0])
+const artifact = 'artifacts/whomi-ui/' + (orange ? args[0] : 'demo')
 const path = resolve(orange ? artifact + '/runs' : 'artifacts/whomi-ui/runs')
 mkdirSync(path, { recursive: true })
 const dir = mkdtempSync(join(path, new Date().toISOString().replace(/[:.]/g, '-') + '-' + host + '-'))
