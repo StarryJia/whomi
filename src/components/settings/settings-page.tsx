@@ -5,7 +5,7 @@ import { ArrowLeft, ChevronDown, Database, Info, MessageSquareText, Server, Text
 import { ExceptionNotice, useExceptionNoticeLayer } from '../ui/exception-notices'
 import type { SettingsApi, SettingsSnapshot } from '../../shared/settings-contract'
 import { ModelServices } from './model-services'
-import { SettingHelp } from './setting-help'
+import { CategoryHelp } from './setting-help'
 import { MessageProcessing } from './message-processing'
 import { AboutWhomi } from './about-whomi'
 import { StorageSettings } from './storage-settings'
@@ -68,7 +68,7 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
   const panel = <div ref={main} role="region" aria-label={categoryLabel} tabIndex={-1} className="sp-main">
       {category === 'about' && <AboutWhomi api={api} debug={snapshot?.debug} onDebug={debug => setSnapshot(current => current && { ...current, debug })} onBusy={setBusy} />}
       {category === 'storage' && <StorageSettings api={api} canManageData={!!snapshot} onBusy={setBusy} onRestartRequired={setRestartRequired} />}
-      {!snapshot ? <div className="settings-load">{error ? <><ExceptionNotice title="无法读取设置" detail={error} /><Button className="ms-button" onClick={() => void load()}>重新读取设置</Button></> : <p role="status">正在读取设置…</p>}</div> : <>
+      {snapshot && <>
       {category === 'models' && <ModelServices api={api} snapshot={snapshot} setSnapshot={setSnapshot} onChanged={changed} registerGuard={registerGuard} onBusy={setBusy} />}
       {category === 'messages' && <MessageProcessing api={api} value={snapshot.processing} onSaved={processing => { setSnapshot(current => current && { ...current, processing }); changed() }} onBusy={setBusy} />}
       {category === 'prompts' && <SystemPrompts api={api} registerGuard={registerGuard} onBusy={setBusy} />}
@@ -78,11 +78,16 @@ export function SettingsPage({ api, onClose, onChanged, leaveRef, onLockChange }
       <div className="sp-heading-row">
         <Button className="sp-return" disabled={locked} onClick={() => navigate(onClose)}><ArrowLeft size={16} aria-hidden="true" />返回</Button>
         <h1 ref={heading} tabIndex={-1}>设置</h1>
-        {category === 'messages' && <SettingHelp name={categoryLabel}>在发送给模型前整理聊天内容、处理隐私信息，聊天原文不变。</SettingHelp>}
-        {category === 'storage' && <SettingHelp name={categoryLabel}>选择会话记录和分析数据的保存位置。</SettingHelp>}
+        {(categoryLabel === '消息处理' || categoryLabel === '数据存储') && <CategoryHelp name={categoryLabel} inHeader />}
         <Button className="sp-category-toggle" aria-description={categoryLabel} aria-expanded={menuOpen} aria-controls="settings-navigation" onClick={() => setMenuOpen(value => !value)}>分类<ChevronDown size={16} aria-hidden="true" /></Button>
       </div>
     </header>
+    {!snapshot && <div className="settings-load">
+      {error ? <>
+        <ExceptionNotice title="无法读取设置" detail={error} />
+        <Button className="ms-button" onClick={() => void load()}>重新读取设置</Button>
+      </> : <span role="status">正在读取设置…</span>}
+    </div>}
     <Tabs id="settings-navigation" className={menuOpen ? 'sp-navigation is-open' : 'sp-navigation'}
       activeKey={category} onTabClick={key => changeCategory(key as Category)} animated={false} destroyOnHidden
       tabBarGutter={24} items={categories.map(({ id, label, icon: Icon }) => ({

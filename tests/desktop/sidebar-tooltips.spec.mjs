@@ -57,6 +57,36 @@ test('导航提示不挡相邻操作，最窄字标与折叠长列表保持可�
     }
     await clickNext(sidebar.getByRole('link', { name: 'Whomi 首页' }), '返回首页', '个人总览', '01-brand')
     await expect(button('个人总览')).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByRole('heading', { level: 1, name: '个人总览', exact: true })).toBeFocused()
+
+    const activations = await sidebar.evaluateHandle(nav => {
+      const clicks = []
+      nav.addEventListener('click', event => {
+        const target = event.target.closest('button:not([aria-disabled=true])')
+        if (target) clicks.push(target.getAttribute('aria-label'))
+      })
+      return clicks
+    })
+    await button('收起侧栏').press('Tab')
+    await expect(button('个人总览')).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await expect(button('会话洞察列表')).toBeFocused()
+    await expect(page.locator('.tooltip').filter({ hasText: '会话洞察' })).toBeVisible()
+    await page.keyboard.press('Enter')
+    await expect(button('会话洞察列表')).toHaveAttribute('aria-current', 'page')
+    await button('会话洞察列表').press('End')
+    await expect(button('心事屋')).toBeFocused()
+    await expect(button('心事屋')).toHaveAttribute('aria-disabled', 'true')
+    await page.keyboard.press('Enter')
+    await expect(button('会话洞察列表')).toHaveAttribute('aria-current', 'page')
+    await page.keyboard.press('ArrowUp')
+    await expect(button('问一问')).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(button('个人总览')).toBeFocused()
+    await page.keyboard.press('Space')
+    await expect(button('个人总览')).toHaveAttribute('aria-current', 'page')
+    expect(await activations.jsonValue()).toEqual(['会话洞察列表', '个人总览'])
+
     await clickNext(button('展开会话列表'), '展开会话列表', '导入会话', '02-expand')
     await expect(page.getByRole('region', { name: '文件导入' })).toBeVisible()
     await expect(button('展开会话列表')).toHaveAttribute('aria-expanded', 'false')

@@ -552,6 +552,10 @@ function HomeShell({ conversations, overview, saveFeedback,
         </header>
         <nav className="sidebar-navigation" aria-label="主导航" inert={settingsLocked}>
           <Menu className="primary-menu" role="list" tabIndex={-1} selectedKeys={settingsOpen ? [] : [view]}
+            onFocus={event => {
+              // 菜单用方向键聚焦列表项，实际操作和提示由其中的按钮承接。
+              if (event.target instanceof HTMLLIElement) event.target.querySelector('button')?.focus()
+            }}
             items={[
               { key: 'overview', label: '个人总览', Icon: OverviewIcon, action: enterOverview },
               { key: 'library', label: '会话洞察', Icon: InsightsIcon, action: () => openLibrary() },

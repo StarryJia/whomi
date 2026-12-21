@@ -2,7 +2,16 @@ import { useRef, useState, type PointerEvent, type ReactNode } from 'react'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import { Info } from 'lucide-react'
 
-export function SettingHelp({ name, children }: { name: string; children: ReactNode }) {
+const categoryHelp = {
+  消息处理: '在发送给模型前整理聊天内容、处理隐私信息，聊天原文不变。',
+  数据存储: '选择会话记录和分析数据的保存位置。',
+}
+
+export function CategoryHelp({ name, inHeader = false }: { name: keyof typeof categoryHelp; inHeader?: boolean }) {
+  return <SettingHelp name={name} side={inHeader ? 'right' : 'bottom'}>{categoryHelp[name]}</SettingHelp>
+}
+
+export function SettingHelp({ name, children, side = 'bottom' }: { name: string; children: ReactNode; side?: 'bottom' | 'right' }) {
   const trigger = useRef<HTMLButtonElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
@@ -27,7 +36,7 @@ export function SettingHelp({ name, children }: { name: string; children: ReactN
         </button>
       </Tooltip.Trigger>
       <Tooltip.Portal container={dialog}>
-        <Tooltip.Content ref={content} className="tooltip setting-help-content" side="bottom" align="start" onPointerLeave={handlePointerLeave}
+        <Tooltip.Content ref={content} className="tooltip setting-help-content" side={side} align={side === 'right' ? 'center' : 'start'} onPointerLeave={handlePointerLeave}
           collisionBoundary={dialog} sideOffset={5} collisionPadding={10} onEscapeKeyDown={event => {
             event.preventDefault()
             event.stopPropagation()

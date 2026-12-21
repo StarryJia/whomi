@@ -4,6 +4,15 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+function luminance(rgb) {
+  expect(rgb).toMatch(/^rgb\(/)
+  const [r, g, b] = rgb.match(/\d+/g).map(channel => {
+    const value = Number(channel) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 test('Cherry settings menus, auto-save, sync recovery and capacity drawers work in the desktop window', async ({}, info) => {
   test.setTimeout(90000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-cherry-settings-'))
@@ -110,6 +119,22 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await expect(catalog.getByRole('button', { name: '添加 1 项', exact: true })).toBeEnabled()
     expect((await page.evaluate(() => window.whomi.settings.get())).models.map(model => model.model)).toEqual(['long-model'])
     await page.screenshot({ path: join(evidence, '03-selection-before-confirm.png') })
+    const selected = catalog.locator('.cherry-sync-choice[data-selected=true]')
+    const media = await page.context().newCDPSession(page)
+    for (const [name, value] of [['prefers-reduced-transparency', 'reduce'], ['prefers-contrast', 'more']]) {
+      await media.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
+      await expect.poll(() => page.evaluate(query => matchMedia(query).matches, `(${name}: ${value})`)).toBe(true)
+      await expect(selected).toHaveCSS('background-image', 'none')
+      await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
+      const background = luminance(await selected.evaluate(row => getComputedStyle(row).backgroundColor))
+      for (const field of [selected.getByText('catalog-model', { exact: true }), selected.getByText(/上下文 .* token/)]) {
+        await expect(field).toBeInViewport()
+        const text = luminance(await field.evaluate(node => getComputedStyle(node).color))
+        const contrast = (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)
+        expect.soft(contrast, name + ' ' + await field.innerText()).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    await media.detach()
     await catalog.getByRole('button', { name: '添加 1 项', exact: true }).click()
     await expect(catalog).not.toBeVisible()
     await expect(catalogOpener).toBeFocused()

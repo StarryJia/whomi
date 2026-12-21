@@ -28,6 +28,7 @@
 .sp-heading-row h1 { margin: 0; font-size: 24px; line-height: 1.4; font-weight: 650; }
 .sp-heading-row h1:focus, .sp-main:focus { outline: none; }
 .sp-header .sp-category-toggle { display: none; margin-inline-start: auto; }
+.mp-page-heading .setting-help { display: none; }
 .sp-navigation.ant-tabs { flex: 1; min-height: 0; }
 .sp-navigation.ant-tabs > .ant-tabs-nav {
   margin: 0;
@@ -58,6 +59,9 @@
   .sp-heading-row h1 { font-size: 22px; }
   .sp-heading-row .ant-btn { padding-inline: var(--space-2); }
   .sp-header .sp-category-toggle { display: inline-flex; }
+  .sp-heading-row .setting-help { display: none; }
+  .mp-page-heading { display: flex; align-items: center; gap: var(--space-1); }
+  .mp-page-heading .setting-help { display: inline-grid; }
   .sp-navigation.ant-tabs:not(.is-open) > .ant-tabs-nav { display: none; }
   .sp-navigation.ant-tabs > .ant-tabs-nav { padding-top: 0; }
   .sp-navigation .ant-tabs-nav-list { transform: none !important; flex-wrap: wrap; gap: 0 20px; }
@@ -81,7 +85,7 @@
 .setting-help-content dt:not(:first-child) { margin-top:8px; }
 .settings-page input,.settings-page select { caret-color:var(--focus); }
 .settings-page * { scrollbar-color:#c4cbd4 transparent; scrollbar-width:thin; }
-.settings-load { display:grid; align-content:center; justify-items:center; padding:24px; }
+.settings-load { display:grid; justify-items:center; gap:var(--space-2); padding:var(--space-2) var(--settings-edge); }
 .settings-page .ms-detail { padding-top:36px; }
 .settings-page .ms-detail-header { margin-bottom:16px; }
 .settings-fieldset { margin:0; padding:0; min-width:0; border:0; }

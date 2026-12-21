@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, Minus, Plus } from 'lucide-react'
 import { defaultProcessing, redactionRules, type ProcessingSettings, type RedactionRule, type SettingsApi } from '../../shared/settings-contract'
 import { CheckBox, errorText, Modal, Switch } from './common'
-import { SettingHelp } from './setting-help'
+import { CategoryHelp, SettingHelp } from './setting-help'
 
 const ruleGroups = [
   { id: 'credentials', label: '密码与访问凭据', rules: [{ id: 'password', label: '普通密码' }, { id: 'key', label: '已知前缀的接口密钥' }, { id: 'token', label: 'Bearer 授权令牌' }] },
@@ -61,7 +61,7 @@ export function MessageProcessing({ api, value, onSaved, onBusy }: { api: Settin
   }
   const toggleRule = (rule: RedactionRule) => void save({ ...current, rules: current.rules.includes(rule) ? current.rules.filter(item => item !== rule) : [...current.rules, rule] }, rule)
   function saveSeconds() { if (validSeconds && numericSeconds !== current.mergeSeconds) void save({ ...current, mergeSeconds: numericSeconds }, 'seconds') }
-  return <div className="mp-page"><header className="mp-page-heading"><h2 tabIndex={-1}>消息处理</h2></header>
+  return <div className="mp-page"><header className="mp-page-heading"><h2 tabIndex={-1}>消息处理</h2><CategoryHelp name="消息处理" /></header>
     <span className="mp-visually-hidden" role="status">{busy ? '正在保存…' : ''}</span>
     <ReadingCard className="mp-group" role="region" aria-labelledby="processing-material" title={<h3 id="processing-material">整理材料</h3>}>
       <Setting title="数据清洗" description="整理分享卡片中的链接、小程序等内容。" {...switchProps('clean')} />

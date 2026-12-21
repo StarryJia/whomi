@@ -101,6 +101,7 @@
 .whomi-ui .cherry-sync-filters .w-nav-item { padding-inline: var(--whomi-space-3); }
 .whomi-ui .cherry-sync-row { border-radius: var(--whomi-radius-item); }
 .whomi-ui .cherry-sync-choice[data-selected=true] {
+  --text-muted: var(--whomi-solid-bg, var(--whomi-text-muted));
   background: var(--whomi-list-bg);
   color: var(--whomi-nav-ink);
   box-shadow: var(--whomi-list-shadow);

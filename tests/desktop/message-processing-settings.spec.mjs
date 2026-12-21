@@ -34,6 +34,11 @@ test('消息处理在正常和最小窗口中区分设置层级，开关、输�
         element.contains(document.elementFromPoint(x, y))))
     })).toBe(true)
   }
+  async function clickCenter(target) {
+    // 直接点击，不让自动等待掩盖浮层挡住第一次点击。
+    const box = await target.boundingBox()
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  }
   try {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await button('设置').click()
@@ -46,6 +51,16 @@ test('消息处理在正常和最小窗口中区分设置层级，开关、输�
         return win.getContentSize()
       }, size)
       await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual(viewport)
+      for (const [category, next] of [['消息处理', '系统提示词'], ['数据存储', '消息处理']]) {
+        await page.getByRole('tab', { name: category, exact: true }).click()
+        await button(category + '说明').hover()
+        await expectReadableHelp()
+        await screenshot(size + (category === '消息处理' ? '-messages-help' : '-storage-help'))
+        const target = page.getByRole('tab', { name: next, exact: true })
+        await clickCenter(target)
+        await expect(target).toHaveAttribute('aria-selected', 'true')
+        await expect(tooltip).toHaveCount(0)
+      }
       await page.locator('.mp-page').evaluate(element => { element.scrollTop = 0 })
       await screenshot(size + '-groups')
       const pageHeading = page.getByRole('heading', { level: 1, name: '设置', exact: true })
@@ -157,6 +172,21 @@ test('消息处理在正常和最小窗口中区分设置层级，开关、输�
       await expect(help).toBeFocused()
       await dialog.getByRole('button', { name: '取消' }).click()
       await expect(dialog).toHaveCount(0)
+    }
+    await button('收起侧栏').click()
+    for (const [width, action] of [[520, '分类'], [360, '返回']]) {
+      await app.evaluate(({ BrowserWindow }, width) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        win.setMinimumSize(320, 320)
+        win.setContentSize(width, 800)
+      }, width)
+      await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
+      await button('消息处理说明').hover()
+      await expectReadableHelp()
+      await screenshot(width + '-messages-help')
+      await clickCenter(button(action))
+      if (action === '分类') await expect(button(action)).toHaveAttribute('aria-expanded', 'true')
+      else await expect(page.locator('.settings-page')).toHaveCount(0)
     }
   } catch (error) {
     await screenshot('failure').catch(() => {})

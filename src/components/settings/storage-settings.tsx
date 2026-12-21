@@ -2,7 +2,7 @@ import { ActionRow, Button, ReadingCard } from '../../../packages/whomi-ui'
 import { useEffect, useState } from 'react'
 import { ExternalLink, FileText, FolderOpen } from 'lucide-react'
 import type { SettingsApi, StorageChoice, StorageLocation } from '../../shared/settings-contract'
-import { SettingHelp } from './setting-help'
+import { CategoryHelp, SettingHelp } from './setting-help'
 import { Modal } from './common'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { ExceptionNotice } from '../ui/exception-notices'
@@ -64,7 +64,7 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     finally { setPending(null) }
   }
   async function restart() { setPending('restart'); setError(''); try { await api.restart() } catch (cause) { setError(presentDiagnosticFailure(cause)); setPending(null) } }
-  return <div className="settings-storage mp-page"><header className="mp-page-heading"><h2 tabIndex={-1}>数据存储</h2></header>
+  return <div className="settings-storage mp-page"><header className="mp-page-heading"><h2 tabIndex={-1}>数据存储</h2><CategoryHelp name="数据存储" /></header>
     {canManageData && (!location ? <div className="mp-content-section">{error ? <><ExceptionNotice title="无法读取保存目录" detail={error} className="ms-error" /><Button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取目录</Button></> : <p role="status">正在读取保存目录…</p>}</div> : <ReadingCard className="mp-content-section">
       <div className="setting-name"><h2>{location.restartRequired && !moveFailed ? '新的保存目录' : '当前保存目录'}</h2>{!location.restartRequired && <SettingHelp name="当前保存目录">迁移到空目录后，原目录会保留为备份。</SettingHelp>}</div>
       <p className="settings-path"><button type="button" className="settings-directory-link" aria-label={`打开保存目录 ${location.path}`}

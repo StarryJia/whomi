@@ -257,7 +257,7 @@ export function ConversationReader({ conversation, initialAnalysisTaskId, initia
     if (selfSaving || selfFlight.current) return
     ++selfRequest.current
     const guide = !members.some(member => member.confirmedSelf)
-    const finish = () => { setSelfModalOpen(false); setShowSelfHint(guide) }
+    const finish = () => { setSelfLoading(false); setSelfModalOpen(false); setShowSelfHint(guide) }
     const card = selfCard.current, target = selfReturnFocus.current?.getBoundingClientRect()
     if (!guide || !card?.animate || !target || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { finish(); return }
     const start = card.getBoundingClientRect()

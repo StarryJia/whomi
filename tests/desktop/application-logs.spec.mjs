@@ -388,8 +388,28 @@ test('data storage opens installation logs with the data service offline', async
       await globalThis.__whomiRuntimeProbe.close()
     })
     await button('设置').click()
-    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
-    await expect(button('重新读取设置')).toBeVisible()
+    const retry = button('重新读取设置')
+    const failure = page.getByRole('listitem').filter({ hasText: '无法读取设置' })
+    for (const size of ['normal', 'minimum']) {
+      const viewport = await app.evaluate(({ BrowserWindow }, size) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        if (size === 'minimum') win.setSize(...win.getMinimumSize())
+        return win.getContentSize()
+      }, size)
+      await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual(viewport)
+      for (const name of ['关于 Whomi', '数据存储']) {
+        await page.getByRole('tab', { name, exact: true }).click()
+        await expect(failure).toBeVisible()
+        await expect(retry).toBeInViewport({ ratio: 1 })
+        await failure.getByRole('button', { name: '关闭提醒' }).click()
+        await expect(failure).toHaveCount(0)
+        await expect(retry).toBeInViewport({ ratio: 1 })
+        await retry.click()
+        await expect(failure).toBeVisible()
+        await expect(retry).toBeInViewport({ ratio: 1 })
+        await page.screenshot({ path: info.outputPath(size + (name === '数据存储' ? '-storage-retry.png' : '-about-retry.png')) })
+      }
+    }
     await button('打开错误日志目录').click()
     await expect.poll(() => app.evaluate(() => globalThis.openedLogFolder)).toBe(join(profile, 'logs'))
     const records = await activeJournal(join(profile, 'logs'))

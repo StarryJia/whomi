@@ -6,7 +6,7 @@ import { SettingsPage } from './settings-page'
 import { defaultPrompts } from '../../shared/system-prompts'
 import { ExceptionNoticeProvider } from '../ui/exception-notices'
 
-function setup(withProvider = true, withModel = false, showExceptionNotices = false) {
+function setup(withProvider = true, withModel = false, showExceptionNotices = false, firstReadError?: Error) {
   let state: SettingsSnapshot = { providers: withProvider ? [{ id: 'p1', name: '本地服务', baseUrl: 'http://127.0.0.1:1234/v1', enabled: true, hasCredential: true }] : [], models: withModel ? [{ id: 'm1', providerId: 'p1', label: '测试模型', model: 'alpha', baseUrl: 'http://127.0.0.1:1234/v1', enabled: true, hasCredential: true, contextWindow: 8192, maxTokens: 1024, version: 1 }] : [], processing: structuredClone(defaultProcessing), selectedModels: {}, debug: false }
   const api: SettingsApi = {
     getPrompts: async () => ({ ...defaultPrompts }), savePrompt: async (id, text) => ({ ...defaultPrompts, [id]: text }),
@@ -27,6 +27,7 @@ function setup(withProvider = true, withModel = false, showExceptionNotices = fa
     chooseStorage: vi.fn(async () => ({ token: 'choice', path: 'D:\\新的目录' })),
     relocateStorage: vi.fn(async () => ({ path: 'D:\\新的目录', defaultPath: 'D:\\Whomi', restartRequired: true })), restart: vi.fn(async () => {}),
   }
+  if (firstReadError) vi.mocked(api.get).mockRejectedValueOnce(firstReadError)
   const onClose = vi.fn()
   const page = <SettingsPage api={api} onClose={onClose} />
   render(showExceptionNotices ? <ExceptionNoticeProvider>{page}</ExceptionNoticeProvider> : page)
@@ -243,6 +244,20 @@ describe('正式设置', () => {
     expect(within(processingSetting).queryByRole('alert')).not.toBeInTheDocument()
     expect(within(processingSetting).queryByRole('button', { name: '重试保存' })).not.toBeInTheDocument()
     expect(vi.mocked(api.saveProcessing).mock.calls[1][0]).toEqual({ ...defaultProcessing, clean: false })
+  })
+
+  it('读取设置失败后仍可切到数据存储，重试成功在原分类恢复目录并移除重试入口', async () => {
+    const { api, user } = setup(false, false, true, new Error('offline'))
+    expect(await screen.findByRole('alert')).toHaveTextContent('无法读取设置')
+    await user.click(screen.getByRole('tab', { name: '数据存储' }))
+    expect(screen.getByRole('button', { name: '打开错误日志目录' })).toBeEnabled()
+    expect(api.getStorage).not.toHaveBeenCalled()
+    await user.click(screen.getByRole('button', { name: '重新读取设置' }))
+    expect(await screen.findByRole('button', { name: '打开保存目录 D:\\Whomi' })).toBeVisible()
+    expect(screen.getByRole('tab', { name: '数据存储', selected: true })).toBeVisible()
+    expect(api.get).toHaveBeenCalledTimes(2)
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '重新读取设置' })).not.toBeInTheDocument()
   })
 
   it('可用键盘打开当前保存目录，打开失败后可在原路径重试', async () => {
