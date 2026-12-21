@@ -18,7 +18,9 @@
   <a href="https://whomi.fun/docs/quick-start"><strong>使用指南</strong></a>
 </p>
 
-在大模型眼中，每一个字、每一个词，都带着各自的含义与情感。人亦是如此，我们意识到的念头只是冰山一角，水面之下，那些看不见、说不清的部分一直都在刻画着我们。Whomi 以[自动人格识别（Automatic Personality Recognition，APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别为研究方向，参考[人格证据链（Chain-of-Personality-Evidence，CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架，按「具体情境 → 当场表现 → 长期特质」的思路分析聊天，并整理成可以描述的人格线索。
+Whomi 是一款本地优先的 Windows 桌面应用。导入聊天记录，选几句话和 AI 一起回看，或从多段对话中观察自己在不同关系里的表达习惯。
+
+[Whomi 1.0.0](docs/releases/1.0.0.md) 采用暖白玻璃界面。聊天原文和 AI 对话可以并排阅读，报告中的引用也能带你回到当时的上下文。下方截图使用[虚构会话和示例回答](scripts/desktop-lab/stories.ts)。
 
 ## 支持的会话平台
 
@@ -35,15 +37,17 @@
 
 ## 个人总览
 
-同一张面孔下往往藏着不同的你——汇总多份报告，让评估更加全面。
+在本机汇总有效的会话洞察报告，看看你在不同关系里有哪些相似或不同的表现。
 
 ![个人总览](docs/readme/screenshots/personal-overview.png)
 
 ## 会话洞察
 
-不靠问卷贴标签，直接从真实聊天里读出你平时没留意的说话习惯与深层动因。
+选择一段会话和日期范围，生成带原文引用的报告。点开引用核对具体情境，再判断模型的解释是否贴切。
 
 ![会话洞察](docs/readme/screenshots/conversation-insights.png)
+
+Whomi 的研究方向是[自动人格识别（APR）](https://eprints.gla.ac.uk/100498/)和可解释人格识别，参考[人格证据链（CoPE）](https://aclanthology.org/2024.emnlp-main.1115/)框架。报告中的人格线索仅供个人回顾。
 
 ## AI 对话
 
@@ -51,17 +55,17 @@
 
 ![AI 对话](docs/readme/screenshots/conversation-question.png)
 
-示例演示与虚构聊天文件见[使用指南](https://whomi.fun/docs/quick-start)。
-
 ## 隐私
 
-聊天记录保存在本机，阅读原文不连接模型。提问和生成洞察时，相关内容会发送给你选择的模型服务；发送前默认将昵称替换为 `U1`、`U2` 等编号，并遮盖手机号、邮箱、证件号等信息，可在「设置 → 消息处理」调整。
+聊天记录保存在本机，导入和阅读无需连接模型。提问和生成洞察时，[相应内容](PRODUCT.md#数据边界)会发送给你选择的模型服务。默认用 `U1`、`U2` 等编号替换发送者昵称，并遮盖能识别的手机号、邮箱、证件号等。正文中的称呼仍可能保留，发送前可在「设置 → 消息处理」调整。
 
 Whomi 只读取你主动导入的聊天文件，请仅导入你有权处理的数据。
 
 ## 快速开始
 
-从[发布页](https://github.com/StarryJia/whomi/releases)下载 Windows 安装包。安装后点侧栏「会话」旁的 **＋** 导入聊天文件，在「设置 → 模型服务」添加模型即可开始。各平台导出方法见[导入指引](https://whomi.fun/docs/import)。
+1. 在 Windows x64 上安装 Whomi。可在[发布页](https://github.com/StarryJia/whomi/releases)查看可用版本。
+2. 点侧栏「会话」旁的 **＋**，先试一段[虚构聊天](docs/getting-started.md#先试一段虚构聊天)，或按[导入指引](https://whomi.fun/docs/import)准备自己的文件。
+3. 打开会话，选择哪位是你。要提问或生成报告，再到「设置 → 模型服务」[配置文本模型](docs/getting-started.md#配置文本模型)。
 
 ## 路线图
 

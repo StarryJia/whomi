@@ -21,7 +21,7 @@ Whomi 暖白玻璃（桌面视觉基线第 2 版）的公共组件与样式。�
 
 ## React 项目
 
-在 Whomi 仓库根运行 `npm run ui:pack`。把生成的 `artifacts/whomi-ui/v2/whomi-ui-1.0.0-rc.2.tgz` 复制到目标项目，在已有 React 19、React DOM 19 和 Ant Design 6.7.4 或兼容的 6.x 项目执行 `npm install ./whomi-ui-1.0.0-rc.2.tgz`。这是本地 ESM 包，含类型声明，未发布到 npm。
+在 Whomi 仓库根运行 `npm run ui:pack`。把生成的 `artifacts/whomi-ui/v2/whomi-ui-1.0.0.tgz` 复制到目标项目，在已有 React 19、React DOM 19 和 Ant Design 6.7.4 或兼容的 6.x 项目执行 `npm install ./whomi-ui-1.0.0.tgz`。这是本地 ESM 包，含类型声明，未发布到 npm。
 
 ```tsx
 import { useState } from 'react'
