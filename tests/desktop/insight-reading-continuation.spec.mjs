@@ -95,7 +95,7 @@ test('失败任务重启后连续补读多页，沿用原断点完成并打开�
     const failed = await task()
     await writeFile(info.outputPath('before-resume.json'), JSON.stringify(failed, null, 2))
     await app.close(); await launch()
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await expect(page.getByText(/已提交分析 1 \/ 8 条/)).toBeVisible()
     await shot('01-restored-failure')
     initialFailure = false

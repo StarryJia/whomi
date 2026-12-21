@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口浏览个人总览、问一问和对话洞察`, async () => {
+for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口浏览个人总览、问一问和会话洞察`, async () => {
   test.setTimeout(90000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-primary-'))
   const evidence = test.info().outputPath('screenshots')
@@ -26,17 +26,20 @@ for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口�
         const sources = await desktopCapturer.getSources({ types: ['window'], thumbnailSize: { width: bounds.width, height: bounds.height } })
         const source = sources.find(item => item.id === window.getMediaSourceId())
         if (!source) throw new Error('Test window capture unavailable')
-        const size = source.thumbnail.getSize()
-        const pixels = source.thumbnail.toBitmap()
-        const sample = offset => {
+        // 渐变画布上不同位置的颜色不同，逐点比对渲染内容与原生窗口。
+        const renderer = await window.webContents.capturePage()
+        const sample = (image, offset) => {
+          const size = image.getSize()
+          const pixels = image.toBitmap()
           const x = Math.round(size.width - offset * size.width / bounds.width)
           const y = Math.round(8 * size.height / bounds.height)
           return [...pixels.subarray((y * size.width + x) * 4, (y * size.width + x) * 4 + 3)]
         }
-        return { png: source.thumbnail.toPNG().toString('base64'), adjacent: sample(160), controls: sample(120) }
+        const colors = image => [160, 120].map(offset => sample(image, offset))
+        return { png: source.thumbnail.toPNG().toString('base64'), native: colors(source.thumbnail), canvas: colors(renderer) }
       })
       await writeFile(join(evidence, `${width}-caption-${name}.png`), Buffer.from(capture.png, 'base64'))
-      expect(capture.controls).toEqual(capture.adjacent)
+      expect(capture.native).toEqual(capture.canvas)
     }
     await app.evaluate(({BrowserWindow}, width) => { const w=BrowserWindow.getAllWindows()[0]; w.setMinimumSize(320,320); w.setSize(width,800) }, width)
     await expect.poll(() => page.evaluate(() => innerWidth)).toBe(width)
@@ -44,7 +47,7 @@ for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口�
     await expect(page.getByText('尚待了解',{exact:true})).toHaveCount(4)
     await expect(page.getByRole('heading',{name:/Spark/})).toBeVisible()
     await snap('overview-empty')
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await expect(page.getByText('暂无洞察报告',{exact:true})).toBeVisible()
     await snap('library-empty')
     await button('问一问').click()
@@ -53,7 +56,7 @@ for (const width of [1280, 360]) test(`全新资料库在 ${width} 像素窗口�
     await expect(page.locator('.clarification-card.blank-card')).toHaveCount(3)
     await expect(page.getByRole('textbox',{name:'我有自己的想法…'})).toBeDisabled()
     await snap('clarification')
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await expect(button('前往会话')).toBeVisible()
     await snapCaption('insights')
     await button('前往会话').click()

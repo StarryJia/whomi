@@ -68,7 +68,7 @@ for (const longName of [false, true]) test(`insight report with a ${longName ? '
     }
     const narrow = Math.min(960, workArea.width)
     await resize(narrow)
-    await page.getByRole('button', { name: '对话洞察', exact: true }).click()
+    await page.getByRole('button', { name: '会话洞察列表', exact: true }).click()
     const report = page.getByRole('button', { name: /虚构报告会话.*会话洞察.*#1/ })
     await report.click()
     const reader = page.locator('.insight-reader-content')

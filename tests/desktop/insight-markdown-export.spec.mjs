@@ -99,7 +99,7 @@ test('合成报告安全阅读、核对原文并导出 Markdown，取消与写�
     await button('个人总览').click()
     await expect(page.getByRole('heading', { name: '个人总览', exact: true })).toBeVisible()
     await expect(save).toHaveCount(0)
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     const row = page.getByRole('button', { name: /合成分工会话.*会话洞察.*#1/ })
     await expect(row).toBeVisible()
     await expect(save).toHaveCount(0)

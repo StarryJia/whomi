@@ -42,6 +42,22 @@ beforeEach(() => {
   HTMLDialogElement.prototype.close = function () { this.removeAttribute('open') }
 })
 
+test('服务商筛选生效时标明条件，重开菜单显示勾选，切回全部后恢复', async () => {
+  const { user } = setup()
+  const trigger = screen.getByRole('button', { name: '筛选服务商' })
+  await user.click(trigger)
+  await user.click(screen.getByRole('menuitemradio', { name: '未配置' }))
+  expect(trigger).toHaveClass('has-filter')
+  expect(trigger).toHaveAccessibleDescription('未配置')
+  expect(screen.queryByRole('button', { name: '示例服务' })).not.toBeInTheDocument()
+  await user.click(trigger)
+  const current = screen.getByRole('menuitemradio', { name: '未配置', checked: true })
+  expect(current.querySelector('svg')).toBeInTheDocument()
+  await user.click(screen.getByRole('menuitemradio', { name: '全部' }))
+  expect(trigger).not.toHaveClass('has-filter')
+  expect(screen.getByRole('button', { name: '示例服务' })).toBeVisible()
+})
+
 test('切换 New API 协议时更新预置路径，保留用户修改的服务器地址', async () => {
   const { user, api } = setup(true, {}, [legacyProvider('new-api', 'New API', 'http://localhost:3000/v1')])
   await user.click(screen.getByRole('button', { name: 'New API更多操作' }))
@@ -110,8 +126,8 @@ test('详情切换协议立即保存，清除旧连接检测并用新配置重�
   await user.click(screen.getByRole('option', { name: 'OpenAI Responses' }))
   await waitFor(() => expect(api.saveProvider).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1', protocol: 'openai-responses' })))
   await waitFor(() => expect(screen.queryByText('连接成功')).not.toBeInTheDocument())
-  expect(screen.getByRole('combobox', { name: '连接协议' })).toHaveTextContent('OpenAI Responses')
-  await user.click(screen.getByRole('button', { name: '添加模型' }))
+  expect(screen.getByRole('combobox', { name: '连接协议' }).closest('.ant-select')).toHaveTextContent('OpenAI Responses')
+  await user.click(screen.getByRole('button', { name: '同步模型' }))
   await waitFor(() => expect(api.syncModels).toHaveBeenCalledWith('p1'))
 })
 
@@ -247,12 +263,17 @@ test('切到其他服务商后仍能刷新原服务商容量并保留列表顺�
   expect(providerOrder()).toEqual(['示例服务', '第二服务商'])
 })
 
-test('目录勾选后确认添加并保留元数据，常驻加号可再次进入目录', async () => {
+test('目录勾选后确认添加并保留元数据，同步模型可再次进入目录', async () => {
   const { api, user } = setup()
-  const opener = screen.getByRole('button', { name: '添加模型' })
+  expect(screen.queryByRole('button', { name: '添加模型' })).not.toBeInTheDocument()
+  const opener = screen.getByRole('button', { name: '同步模型' })
   await user.click(opener)
   const drawer = await screen.findByRole('dialog', { name: '示例服务 模型' })
   await user.click(await within(drawer).findByRole('checkbox', { name: '选择目录模型' }))
+  const refresh = within(drawer).getByRole('button', { name: '刷新模型列表' })
+  await user.click(refresh)
+  await waitFor(() => expect(api.syncModels).toHaveBeenCalledTimes(2))
+  expect(await within(drawer).findByRole('checkbox', { name: '选择目录模型' })).toBeChecked()
   expect(api.saveModel).not.toHaveBeenCalled()
   await user.click(within(drawer).getByRole('button', { name: '添加 1 项' }))
   await waitFor(() => expect(api.saveModel).toHaveBeenCalledWith(expect.objectContaining({ providerId: 'p1', model: 'beta', label: '目录模型', contextWindow: 200000, maxTokens: 32768 })))
@@ -361,6 +382,10 @@ test('Codex 使用账户卡等待浏览器授权，可取消并返回登录起�
   const { user } = setup(false, { getAccountStatus: async () => ({ state: 'disconnected' }), signInAccount, cancelAccountSignIn })
   await user.click(screen.getByRole('button', { name: 'OpenAI Codex' }))
   const signIn = await screen.findByRole('button', { name: '使用 ChatGPT 登录' })
+  const account = screen.getByRole('region', { name: 'ChatGPT 账户' })
+  expect(within(account).getByText('ChatGPT 订阅')).toBeVisible()
+  expect(account.querySelectorAll('.lucide-info')).toHaveLength(1)
+  expect(screen.getByRole('button', { name: '手动添加' })).toBeDisabled()
   await user.hover(screen.getByRole('button', { name: 'ChatGPT 登录说明' }))
   expect(await screen.findByRole('tooltip')).toHaveTextContent('将在浏览器中完成授权')
   expect(screen.getByText('登录后可同步账户模型。')).toBeVisible()
@@ -512,7 +537,7 @@ test('empty added filter does not claim a remote catalog is empty', async () => 
   await user.click(screen.getByRole('button',{name:'同步模型'}))
   await screen.findByRole('checkbox',{name:/选择示例模型/})
   await user.click(screen.getByRole('button',{name:/已添加 0/}))
-  expect(screen.getByText('还没有已添加的模型')).toBeVisible()
+  expect(await screen.findByText('还没有已添加的模型')).toBeVisible()
   await user.click(screen.getByRole('button',{name:'查看全部模型'}))
   expect(screen.getByRole('checkbox',{name:/选择示例模型/})).toBeVisible()
   expect(screen.getByLabelText('搜索模型', {exact:true})).toHaveFocus()

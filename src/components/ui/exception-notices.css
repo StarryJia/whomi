@@ -1,7 +1,7 @@
 .exception-notices {
   position: fixed;
   inset: calc(var(--desktop-titlebar-height, 0px) + 12px) 0 auto;
-  z-index: 90;
+  z-index: 1100;
   width: min(420px, calc(100% - 24px));
   max-height: 45dvh;
   margin: 0 auto;
@@ -28,7 +28,6 @@
 
 .exception-notice {
   min-width: 0;
-  border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
   box-shadow: 0 5px 14px color-mix(in srgb, var(--text) 14%, transparent);
@@ -40,35 +39,30 @@
   align-items: center;
   gap: 8px;
   min-height: 44px;
-  padding: 2px 8px 2px 14px;
 }
 
+.exception-notice .ant-alert { padding: 2px 8px 2px 14px; align-items: flex-start; }
 .exception-notice-symbol { flex: none; color: var(--focus); }
+.exception-notice .ant-alert-title { margin: 0; }
 .exception-notice-title { flex: auto; min-width: 0; overflow-wrap: anywhere; font-size: 14px; font-weight: 600; line-height: 1.5; }
-.exception-notice-control {
+.exception-notice .exception-notice-control {
   display: grid;
   flex: none;
   place-items: center;
   width: 40px;
   height: 40px;
   padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
   color: var(--text-muted);
-  cursor: pointer;
 }
-.exception-notice-control:hover { background: var(--hover); color: var(--text); }
-.exception-notice-control:active { background: var(--pressed); }
 .exception-notice-control:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
-.exception-notice-disclosure {
+.exception-notice .exception-notice-disclosure {
   width: 44px;
   height: 24px;
   margin: 0 auto 4px;
 }
 .exception-notice-disclosure[aria-expanded='true'] svg { transform: rotate(180deg); }
 .exception-notice-detail {
-  margin: 0 14px 6px 40px;
+  margin: 0 6px 6px 26px;
   color: var(--text-muted);
   font-size: 14px;
   line-height: 1.6;
@@ -77,11 +71,12 @@
 }
 
 .insight-notice-body { min-width: 0; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; }
-.exception-notice > .insight-notice-body { padding: 0 14px 12px 40px; }
+.exception-notice .insight-notice-body { padding: 0 6px 12px 26px; }
 .insight-notice-message { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .insight-notice-message[data-expanded='false'] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .insight-notice-body time { display: block; margin-top: 6px; color: var(--text-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.insight-notice-actions { display: flex; flex-wrap: wrap; column-gap: 14px; margin-top: 4px; }
+.insight-notice-actions { margin-top: 8px; }
+.insight-notice-actions [role='status'] { color: var(--text-muted); font-size: var(--whomi-font-size-sm); }
 .insight-notice-link { min-height: 28px; padding: 2px 0; border: 0; background: transparent; color: var(--focus); font: inherit; cursor: pointer; }
 .insight-notice-link:hover { text-decoration: underline; text-underline-offset: 3px; }
 .insight-notice-link:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
@@ -89,7 +84,7 @@
 .insight-notice-body > [role='alert'] { display: block; margin-top: 4px; }
 
 @media (pointer: coarse) {
-  .exception-notice-control { width: 44px; height: 44px; }
-  .exception-notice-disclosure { height: 32px; }
+  .exception-notice .exception-notice-control { width: 44px; height: 44px; }
+  .exception-notice .exception-notice-disclosure { height: 32px; }
   .insight-notice-link { min-height: 44px; }
 }

@@ -50,14 +50,14 @@ test.each(['awaiting_commit', 'committing', 'failed'] as const)('import plus res
   await waitFor(() => expect(localStorage.getItem('whomi:import-job')).toBe('job'))
   if (status === 'awaiting_commit') {
     expect(await screen.findByRole('heading', { name: '选择要导入的会话' })).toBeVisible()
-    expect(screen.getByRole('checkbox', { name: '会话 b' })).toBeVisible()
+    expect(screen.getByRole('checkbox', { name: '会话 b' }).closest('label')).toBeVisible()
     expect(screen.getByRole('button', { name: '导入所选会话' })).toBeDisabled()
   } else if (status === 'committing') {
     expect(await screen.findByRole('heading', { name: '正在保存' })).toBeVisible()
     expect(screen.getByRole('progressbar', { name: '保存进度' })).toHaveAttribute('value', '120')
   } else {
     expect(await screen.findByRole('heading', { name: '保存失败' })).toBeVisible()
-    expect(screen.getByRole('button', { name: '查看错误日志' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '定位本次操作日志' })).toBeVisible()
   }
   expect(screen.getByRole('button', { name: '取消导入' })).toBeVisible()
   expect(api.startImport).toHaveBeenCalledTimes(status === 'awaiting_commit' ? 1 : 2)

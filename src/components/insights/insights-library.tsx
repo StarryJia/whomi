@@ -1,6 +1,11 @@
+import { Alert, Button, ReadingCard } from '../../../packages/whomi-ui'
+import Descriptions from 'antd/es/descriptions'
+import Empty from 'antd/es/empty'
+import Flex from 'antd/es/flex'
+import Skeleton from 'antd/es/skeleton'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowLeft, ChevronDown, Download, FileText, LoaderCircle, Pencil } from 'lucide-react'
+import { ArrowLeft, ChevronDown, Download, FileText, FileWarning, LoaderCircle, Pencil } from 'lucide-react'
 import type { AiApi, AnalysisTask, ResumeAnalysisModel } from '../../shared/ai-contract'
 import { operationFailure, type OperationFailure } from '../../shared/operation-diagnostics'
 import { requiresInsightRestart, type InsightCitation, type InsightReport } from '../../shared/conversation-insights'
@@ -79,35 +84,35 @@ function ReportPage({ task, onBack, rename, onRenameBusy, renderSource, getRepor
     })
   }
   return <section className="insight-reader">
-    <button className="overview-return" type="button" onClick={onBack} disabled={saving}><ArrowLeft aria-hidden="true" />返回</button>
-    <div className="insight-reader-content">
+    <Button type="text" className="overview-return" onClick={onBack} disabled={saving}><ArrowLeft aria-hidden="true" />返回</Button>
+    <ReadingCard className="insight-reader-content">
       <header className="insight-reader-header">
         {editing && rename ? <InsightRenameForm title={title} onCancel={endEdit} onSave={value => rename(task.id, value)}
           onBusy={value => { setSaving(value); onRenameBusy(value) }} /> :
-          <div className="insight-reader-title"><h1 ref={heading} tabIndex={-1}>{title}</h1>
-            {rename && <button ref={edit} className="analysis-link" type="button" onClick={() => setEditing(true)}><Pencil aria-hidden="true" />重命名</button>}
-            {exportReport && <button className="analysis-link" type="button" disabled={!verifiedReport || exporting}
-              onClick={() => void saveMarkdown()}><Download aria-hidden="true" />导出 Markdown</button>}
-          </div>}
-        {exportError && <p className="insight-error" role="alert">导出失败。{exportError}
-          <button type="button" className="analysis-link" onClick={() => void saveMarkdown()}>重试导出</button></p>}
-        <dl className="insight-reader-meta">
-          <div><dt>对话范围</dt><dd>{insightReportRange(task)}</dd></div>
-          <div><dt>生成时间</dt><dd>{insightCompletedAt(task.completedAtMs)}</dd></div>
-          <div><dt>报告编号</dt><dd>{insightTaskNumber(task)}</dd></div>
-        </dl>
+          <Flex className="insight-reader-title" wrap align="center" gap={8}><h1 ref={heading} tabIndex={-1}>{title}</h1>
+            {rename && <Button ref={edit} type="text" onClick={() => setEditing(true)}><Pencil size={16} aria-hidden="true" />重命名</Button>}
+            {exportReport && <Button disabled={!verifiedReport || exporting}
+              onClick={() => void saveMarkdown()}><Download size={16} aria-hidden="true" />导出 Markdown</Button>}
+          </Flex>}
+        {exportError && <Alert type="error" showIcon title={`导出失败。${exportError}`}
+          action={<Button size="small" onClick={() => void saveMarkdown()}>重试导出</Button>} />}
+        <Descriptions className="insight-reader-meta" size="small" column={{ xs: 1, sm: 2, lg: 3 }} colon={false} items={[
+          { key: 'range', label: '对话范围', children: insightReportRange(task) },
+          { key: 'time', label: '生成时间', children: insightCompletedAt(task.completedAtMs) },
+          { key: 'number', label: '报告编号', children: insightTaskNumber(task) },
+        ]} />
       </header>
       {verifiedReport && <InsightArticle report={verifiedReport} conversationId={task.conversationId}
         onOpenCitation={renderSource && openCitation} />}
       {citationErrorAttempt > 0 && <ExceptionNotice key={citationErrorAttempt} title="无法定位这处引用的原文。" />}
-      {(!getReport || typeof detail === 'string') && <div className="insight-error" role="alert">报告读取失败。{typeof detail === 'string' && detail}
-        {getReport && <button className="analysis-link" type="button" onClick={() => {
+      {(!getReport || typeof detail === 'string') && <Alert type="error" showIcon
+        title={`报告读取失败。${typeof detail === 'string' ? detail : ''}`}
+        action={getReport && <Button size="small" onClick={() => {
           setDetail(undefined)
           setReadAttempt(value => value + 1)
-        }}>重新读取报告</button>}
-      </div>}
+        }}>重新读取报告</Button>} />}
       {getReport && !detail && <p role="status">正在读取报告…</p>}
-    </div>
+    </ReadingCard>
     {citation && renderSource?.({ ...citation, onClose: () => setCitation(undefined), returnFocus: sourceTrigger })}
   </section>
 }
@@ -160,31 +165,31 @@ function TaskRow({ task, models, reloadModels, onOpen, onStop, onContinue }: {
   }
   return <li className="insight-task-row" data-insight-task={task.id} onClick={event => {
     const target = event.target
-    if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('button, a, form')) onOpen()
+    if (target instanceof Element && event.currentTarget.contains(target) && !target.closest('button, a, form, [role="button"]')) onOpen()
   }}>
     <div className="insight-task-row-main">
-      <button className="insight-task-link" type="button" data-list-id={task.id} onClick={onOpen} aria-label={`${insightTaskTitle(task)} ${number}`}>
+      <Button type="text" className="insight-task-link" data-list-id={task.id} onClick={onOpen} aria-label={`${insightTaskTitle(task)} ${number}`}>
         <FileText aria-hidden="true" /><span><strong>{insightTaskTitle(task)}</strong><span>{number}</span></span>
-      </button>
+      </Button>
       <div className="insight-task-row-status">
-        {!failed && <InsightRing percentage={insightPercentage(task.analyzedMessages, task.totalMessages)} />}
+        {!failed && <InsightRing size={34} percentage={insightPercentage(task.analyzedMessages, task.totalMessages)} />}
         <div><InsightStatus status={busy ?? (restartRequired ? '需重新生成' : status)} />
-          {restartRequired ? <small>{count}</small> : !failed && <span> · {count}</span>}
+          {restartRequired ? <small>{count}</small> : !failed && <span> {count}</span>}
           {failed && !restartRequired && task.analyzedMessages > 0 && <span>，已保留进度</span>}
           <small>{failed && !restartRequired && count + ' · '}已运行 {insightElapsed(elapsed)} · {insightSpeed(task.analyzedMessages, elapsed)}</small>
         </div>
       </div>
-      {!replacing && <div className="insight-task-row-actions">
-        {start && <button className={active ? 'analysis-secondary insight-pause-button' : 'analysis-primary'} type="button" disabled={!!busy}
-          onClick={() => void run()}>{active ? '暂停' : failed ? '重试' : '继续洞察'}</button>}
-        {!active && start && <button ref={replaceTrigger} type="button" className="analysis-secondary" disabled={!!busy}
-          onClick={() => setReplacing(true)}>更换模型并继续</button>}
-        {restartRequired ? <button type="button" className="analysis-primary" autoFocus={error?.restartRequired} onClick={onOpen}>返回会话</button>
-          : failed && <button type="button" className="analysis-secondary" onClick={onOpen}>返回</button>}
-      </div>}
+      {!replacing && <Flex className="insight-task-row-actions" wrap gap={8}>
+        {start && <Button type={active ? 'default' : 'primary'} disabled={!!busy}
+          onClick={() => void run()}>{active ? '暂停' : failed ? '重试' : '继续洞察'}</Button>}
+        {!active && start && <Button ref={replaceTrigger} disabled={!!busy}
+          onClick={() => setReplacing(true)}>更换模型并继续</Button>}
+        {restartRequired ? <Button type="primary" autoFocus={error?.restartRequired} onClick={onOpen}>返回会话</Button>
+          : failed && <Button onClick={onOpen}>返回</Button>}
+      </Flex>}
     </div>
     <div className="insight-task-row-details">
-      <InsightTaskModel task={task} /><InsightTaskDetails usage={task.usage} range={insightRange(task)} />
+      <InsightTaskModel task={task} replacing={replacing && !active} /><InsightTaskDetails usage={task.usage} range={insightRange(task)} />
     </div>
     {replacing && !active && <InsightResumeModel task={task} models={models} reloadModels={reloadModels} busy={!!busy}
       onCancel={cancelReplacement} onContinue={replacement => void run(replacement)} />}
@@ -323,40 +328,42 @@ export function InsightsLibrary({ tasks, conversations, selectedId, onSelect, on
   }
 
   const empty = groups.size === 0
-  const retryButton = <button className={empty ? 'analysis-primary' : 'analysis-secondary'} type="button" data-insight-retry
+  const retryButton = <Button type={empty ? 'primary' : 'default'} data-insight-retry
     aria-disabled={loading} onClick={() => {
       if (loading) return
       retryPressed.current = true
       retry()
-    }}>重试</button>
+    }}>重试</Button>
 
   return <>
     <ExceptionNoticeScope active={!readingReport}><section className="insights-list" ref={list} hidden={readingReport}>
-      <h1 ref={heading} tabIndex={-1}>对话洞察</h1>
+      <h1 ref={heading} tabIndex={-1}>会话洞察</h1>
       {empty && loading ? <div className="insight-list-loading" aria-busy="true">
         <p role="status"><LoaderCircle aria-hidden="true" />正在读取报告列表…</p>
-        <div className="insight-skeleton" aria-hidden="true"><span /><span /></div>
-        <div className="insight-skeleton" aria-hidden="true"><span /><span /></div>
-      </div> : empty && error ? <div className="insight-list-empty">
-        <FileText aria-hidden="true" /><ExceptionNotice title="报告列表读取失败" detail={error} noticeKey="reports-list" />{retryButton}
-      </div> : empty ? <div className="insight-list-empty">
-        <FileText aria-hidden="true" /><h2>暂无洞察报告</h2><p>在会话中点击会话洞察。</p>
-        <button type="button" className="analysis-primary" onClick={onConversations}>前往会话</button>
-      </div> : <>
+        <Skeleton className="insight-skeleton" title={false} paragraph={{ rows: 2, width: ['40%', '60%'] }} />
+        <Skeleton className="insight-skeleton" title={false} paragraph={{ rows: 2, width: ['40%', '60%'] }} />
+      </div> : empty ? <ReadingCard className="insight-list-empty">
+        <Empty image={error ? <FileWarning aria-hidden="true" /> : <FileText aria-hidden="true" />} description={error
+          ? <ExceptionNotice title="报告列表读取失败" detail={error} noticeKey="reports-list" />
+          : <><h2>暂无洞察报告</h2><p>在会话中点击会话洞察。</p></>}>
+          {error ? retryButton : <Button type="primary" onClick={onConversations}>前往会话</Button>}
+        </Empty>
+      </ReadingCard> : <>
         {error && <p className="insight-list-error"><ExceptionNotice title="报告列表读取失败" detail={error} noticeKey="reports-list" /> {retryButton}</p>}
         {orderedGroups.map(([groupId, group]) => {
           const open = !collapsed.has(groupId)
           const listId = id + '-' + groupId
-          return <section key={groupId} className="insight-group">
-            <h2><button type="button" className="insight-group-toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(groupId)}>
+          return <ReadingCard key={groupId} className="insight-group" size="small" title={
+            <h2><Button type="text" block className="insight-group-toggle" aria-expanded={open} aria-controls={listId} onClick={() => toggle(groupId)}>
               <ChevronDown aria-hidden="true" /><span title={group.title}>{group.title}（{formatInsightNumber(group.tasks.length)}）</span>
-            </button></h2>
+            </Button></h2>
+          }>
             <ExceptionNoticeScope active={open}><ul id={listId} hidden={!open}>{group.tasks.map(task => task.state === 'completed'
               ? <InsightReportRow key={task.id} task={task} conversationTitle={group.title} onOpen={task.reportSummary && (() => locate(task))}
                 onRename={task.reportSummary && rename} onRenameBusy={busy => { setSavingTitle(busy); onRenameBusy(busy) }}
                 disabled={savingTitle} arrange={task.reportSummary && arrange} remove={remove && (() => removeTask(task))} />
               : <TaskRow key={task.id} task={task} models={models} reloadModels={reloadModels} onOpen={() => { if (!savingTitle) onTask(task.conversationId, task.id) }} onContinue={onContinue} onStop={onStop} />)}</ul></ExceptionNoticeScope>
-          </section>
+          </ReadingCard>
         })}
       </>}
     </section></ExceptionNoticeScope>

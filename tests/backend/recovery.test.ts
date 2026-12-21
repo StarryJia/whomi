@@ -95,7 +95,7 @@ test('startup and a restored failure page retain the original expiry and never r
     let dispatch = connect()
     const lookup = async (id: string) => await dispatch('getImportDiagnosticFailure', id) as PersistedImportFailure
     const outstanding = async () => await dispatch('unresolvedImportDiagnostics', null) as StoredImportDiagnostic[]
-    const reporter = () => createJournalImportDiagnostics(journal, async () => '', async id => getSnapshot(store, id), {
+    const reporter = () => createJournalImportDiagnostics(journal, () => {}, async id => getSnapshot(store, id), {
       find: lookup, acknowledge: async receipt => { await dispatch('acknowledgeImportDiagnostic', receipt) },
     })
     const [recent] = await outstanding()
@@ -129,6 +129,24 @@ test('startup and a restored failure page retain the original expiry and never r
     store.close()
     await rm(directory, { recursive: true, force: true })
   }
+})
+test('startup preserves the original completion time of saved and partially saved imports', async () => {
+  const temp = temporaryStore()
+  const store = openStore(temp.path)
+  try {
+    store.writer.exec(`
+      INSERT INTO conversations(id,title,kind,created_at_ms) VALUES(1,'示例会话','direct',0);
+      INSERT INTO import_jobs(id,status,phase,created_at_ms,completed_at_ms) VALUES
+        (1,'completed','completed',0,10),(2,'completed','partially_completed',0,20);
+      INSERT INTO import_results(job_id,candidate_id,conversation_id,status,phase,committed_at_ms) VALUES
+        (1,'a',1,'committed','saved',9),(2,'b',1,'committed','duplicate',19),(2,'c',NULL,'failed','failed',NULL);
+    `)
+    await recoverImports(store)
+    expect(store.reader.prepare('SELECT phase,completed_at_ms FROM import_jobs ORDER BY id').all()).toEqual([
+      { phase: 'completed', completed_at_ms: 10n },
+      { phase: 'partially_completed', completed_at_ms: 20n },
+    ])
+  } finally { store.close(); temp.cleanup() }
 })
 test.each(['beforeCommit','afterCommit','afterFirstTarget'])('recovers an actual child killed at %s without losing committed state',async boundary=> {
   const temp=temporaryStore()

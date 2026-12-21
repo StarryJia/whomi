@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { meetingChat } from './fixtures/pi-insight-model.mjs'
 
-test('洞察失败首屏显示服务原因或未知错误，并可复制和打开每次尝试的日志', async ({}, info) => {
+test('洞察失败首屏显示服务原因或未知错误，并可复制错误和定位每次尝试的日志', async ({}, info) => {
   test.setTimeout(240_000)
   const apiKey = 'only-for-this-desktop-test'
   const chat = meetingChat(8)
@@ -67,7 +67,8 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制和打�
     await app.evaluate(({ dialog, shell }, file) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] })
       globalThis.openedInsightLogs = []
-      shell.openPath = async path => { globalThis.openedInsightLogs.push(path); return '' }
+      shell.openPath = async () => { throw Error('Unexpected attempt to open the log with an editor') }
+      shell.showItemInFolder = path => { globalThis.openedInsightLogs.push(path) }
     }, file)
     await button('导入会话').click()
     await button('选择文件').click()
@@ -85,8 +86,10 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制和打�
       const notice = page.getByRole('region', { name: '异常提醒' })
       const expected = failure.detail ?? failure.expected
       const detail = notice.locator('.insight-notice-message')
-      await expect(detail).toBeVisible({ timeout: 40_000 })
-      await expect.poll(() => detail.textContent()).toBe(expected)
+      // A 503 may take two automatic retries before this attempt's final message appears.
+      await expect(detail).toHaveText(expected, { timeout: 40_000 })
+      await expect(detail).toBeVisible()
+      expect(await detail.textContent()).toBe(expected)
       const task = await page.evaluate(async () => (await window.whomi.ai.listAnalyses())[0])
       expect(task).toMatchObject({ state: 'failed', error: expected, failureAtMs: expect.any(Number), failureOperationId: expect.any(String) })
       await expect(notice.getByRole('alert')).toHaveText('洞察 #' + task.id + ' 生成失败')
@@ -96,7 +99,7 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制和打�
         await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual([960, 640])
       }
       const copy = notice.getByRole('button', { name: '复制错误' })
-      const open = notice.getByRole('button', { name: '打开本次操作日志' })
+      const open = notice.getByRole('button', { name: '定位本次操作日志' })
       for (const element of [detail, copy, open]) await expect(element).toBeInViewport()
       if (expected.length > 180) {
         expect(await detail.evaluate(node => node.scrollHeight > node.clientHeight)).toBe(true)
@@ -105,8 +108,16 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制和打�
         await notice.getByRole('button', { name: '收起', exact: true }).click()
       }
       assertPrivate(await notice.innerText())
+      if (index === 1) {
+        await open.focus()
+        await page.keyboard.press('Tab')
+        await expect(copy).toBeFocused()
+      } else await copy.hover()
+      await expect(notice.getByRole('tooltip').filter({ hasText: '复制错误' })).toBeInViewport({ ratio: 1 })
+      await page.screenshot({ path: info.outputPath('copy-hint-' + (index + 1) + '.png'), animations: 'disabled' })
       await copy.click()
       await expect(notice.getByRole('button', { name: '已复制' })).toBeVisible()
+      await expect(notice.getByRole('status')).toHaveText('已复制')
       // Windows 剪贴板会把多行纯文本的换行符规范为 \r\n。
       expect((await app.evaluate(({ clipboard }) => clipboard.readText())).replaceAll('\r\n', '\n')).toBe(expected)
       await expect.poll(async () => (await activeJournal(logs)).some(r => r.opId === task.failureOperationId && r.event === 'op.end')).toBe(true)
@@ -126,6 +137,7 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制和打�
       await page.screenshot({ path: info.outputPath('failure-' + (index + 1) + '.png'), animations: 'disabled' })
       attempts.push({ id: task.id, operationId: task.failureOperationId, path })
       await notice.getByRole('button', { name: '关闭提醒' }).click()
+      await expect(detail).toHaveCount(0)
     }
     expect(new Set(attempts.map(item => item.id)).size).toBe(1)
     expect(new Set(attempts.map(item => item.operationId)).size).toBe(cases.length)
@@ -139,7 +151,7 @@ test('洞察失败首屏显示服务原因或未知错误，并可复制和打�
     await button('重试').click()
     const notice = page.getByRole('region', { name: '异常提醒' })
     await expect(notice).toContainText('模型配置已更新')
-    await notice.getByRole('button', { name: '打开本次操作日志' }).click()
+    await notice.getByRole('button', { name: '定位本次操作日志' }).click()
     await expect.poll(() => app.evaluate(() => globalThis.openedInsightLogs)).toHaveLength(cases.length + 1)
     const path = await app.evaluate(() => globalThis.openedInsightLogs.at(-1))
     const id = basename(path, '.jsonl').slice('operation-'.length)

@@ -1,0 +1,412 @@
+/* Bridge desktop layout tokens and business controls to the shared palette. */
+.whomi-ui {
+  --canvas: var(--whomi-canvas);
+  --surface: var(--whomi-surface);
+  --text: var(--whomi-text);
+  --text-muted: var(--whomi-text-muted);
+  --line: var(--whomi-line);
+  --hover: var(--whomi-hover);
+  --pressed: var(--whomi-pressed);
+  --selected: var(--whomi-selected);
+  --focus: var(--whomi-focus);
+  --space-1: var(--whomi-space-1);
+  --space-2: var(--whomi-space-2);
+  --space-3: var(--whomi-space-3);
+  --space-4: var(--whomi-space-4);
+  --space-6: var(--whomi-space-6);
+  --space-8: var(--whomi-space-8);
+  --radius-control: var(--whomi-radius-card);
+  --duration-sidebar: var(--whomi-duration-panel);
+  --ease-sidebar: var(--whomi-ease);
+  --selection-surface: #ffd6c4;
+  --whomi-sidebar-inset: 10px;
+  --whomi-message-bg: var(--whomi-solid-bg, #ffffffeb);
+  --whomi-message-shadow: var(--whomi-solid-edge, 0 1px 4px #54414e10, 0 4px 10px #54414e07);
+  --whomi-highlight: #ffede3;
+  --whomi-ai-bg: var(--whomi-solid-bg, linear-gradient(#ffffffa1, white 26%, white 74%, #f4f4fcdb));
+  --whomi-ai-overlay: var(--whomi-solid-bg, linear-gradient(165deg, #ffe7dc, #fff 20%, #fff 80%, #e9eaf8));
+}
+
+.whomi-ui .app-shell.w-canvas {
+  color: var(--text);
+  background-size: 100vw 100vh;
+  background-attachment: fixed;
+}
+.whomi-ui :is(.ms-provider, .conversation-item, .cherry-model-name):focus-visible {
+  outline: var(--whomi-outline);
+  outline-offset: 1px;
+}
+.whomi-ui .skip-link:focus { top: calc(var(--desktop-titlebar-height, 0px) + 6px); }
+.whomi-ui .app-shell .sidebar-backdrop { background: var(--whomi-scrim); }
+.whomi-ui .sidebar button[data-drop-over] { box-shadow: inset 0 -2px var(--focus); }
+.whomi-ui .tooltip { border-radius: var(--whomi-radius-input); box-shadow: var(--whomi-message-shadow); }
+
+/* Native dialogs keep their focus trap and share the same material as drawers. */
+.whomi-ui .reader-modal-overlay { background: var(--whomi-scrim); }
+.whomi-ui .reader-modal-card.ant-card {
+  max-height: calc(100dvh - var(--desktop-titlebar-height, 0px) - 32px);
+  scrollbar-width: thin;
+}
+.whomi-ui .reader-modal-card .ant-card-head { border-color: var(--line); }
+.whomi-ui .reader-modal-footer .ant-btn { min-width: 72px; }
+.whomi-ui .exception-notice {
+  color: var(--text);
+  border-radius: var(--whomi-radius-sheet);
+  background: var(--whomi-sheet-bg);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui .exception-notice .ant-alert {
+  background: transparent;
+  border-radius: inherit;
+  border-color: var(--whomi-solid-line, #c44c3233);
+}
+.whomi-ui .exception-notice-symbol { color: var(--whomi-error); }
+.whomi-ui .exception-notice .exception-notice-control { border-radius: var(--whomi-radius-button); }
+
+/* Ant Sider owns the inner surface and the draggable separator sits in the inset. */
+.whomi-ui .app-shell .sidebar {
+  border: var(--whomi-sidebar-inset) solid transparent;
+  border-radius: calc(var(--whomi-radius-sidebar) + var(--whomi-sidebar-inset));
+  background: none;
+}
+.whomi-ui .sidebar .ant-layout-sider-children {
+  border-radius: var(--whomi-radius-sidebar);
+  background: var(--whomi-sidebar-bg);
+  backdrop-filter: var(--whomi-sidebar-blur);
+  box-shadow: var(--whomi-sidebar-shadow);
+}
+.whomi-ui .sidebar :is(.sidebar-navigation, .sidebar-header, .sidebar-footer) { padding-inline: var(--space-2); }
+.whomi-ui .sidebar .sidebar-footer { border: 0; }
+.whomi-ui .sidebar .pane-divider-navigation { right: calc(-1 * var(--whomi-sidebar-inset)); }
+.whomi-ui .sidebar .brand-link { mix-blend-mode: multiply; }
+.whomi-ui .sidebar :is(.brand-symbol, .brand-wordmark) { mix-blend-mode: normal; filter: contrast(1.03); }
+.whomi-ui .sidebar .brand-link:hover { background: var(--surface); box-shadow: 0 1px 8px #39263e24; }
+.whomi-ui .sidebar :is(.header-toggle, .brand-expand) { border-radius: 50%; }
+.whomi-ui .sidebar :is(.primary-menu.ant-menu, .primary-menu .ant-menu-item) { background: transparent; }
+.whomi-ui .sidebar :is(.ant-menu .ant-menu-item, .nav-control.ant-btn) { border-radius: var(--whomi-radius-sidebar); }
+.whomi-ui .sidebar .nav-control.ant-btn { gap: 0; }
+.whomi-ui .sidebar .control-label { font-weight: 500; }
+.whomi-ui .sidebar .nav-control[aria-current=page] {
+  --sidebar-icon-selected: var(--whomi-nav-icon);
+  --sidebar-icon-inverse: var(--whomi-solid-focus, white);
+}
+.whomi-ui .sidebar .nav-control[aria-current=page] .control-label { color: var(--whomi-nav-ink); font-weight: 600; }
+.whomi-ui .sidebar .nav-control[aria-current=page] .control-icon { color: var(--whomi-nav-icon); }
+.whomi-ui .sidebar .primary-menu .ant-menu-item:hover { background: transparent; }
+.whomi-ui .sidebar .nav-control.ant-btn:hover:not([aria-current], [aria-disabled=true], :active),
+.whomi-ui .sidebar .conversation-item:hover:not([aria-current], :active) { background: var(--whomi-nav-hover); }
+.whomi-ui .sidebar .conversation-menu-wide { gap: var(--space-2); }
+.whomi-ui .sidebar .conversation-menu-wide .conversation-tool {
+  background: var(--whomi-solid-bg, #fff9);
+  box-shadow: var(--whomi-reflection);
+  border-radius: 50%;
+}
+.whomi-ui .conversation-item { padding-inline: 7px var(--space-3); }
+.whomi-ui .conversation-avatar, .whomi-ui .conversation-item .ant-avatar.conversation-avatar {
+  background: linear-gradient(160deg, #aaa9b3, #747582);
+  color: var(--surface);
+  font-weight: 600;
+}
+.whomi-ui :is(.message-self, .conversation-item[aria-current=true]) .conversation-avatar {
+  background: #ffdfd1;
+  color: #9b3008;
+}
+
+.whomi-ui .app-shell:not(.sidebar-open) .sidebar {
+  --rail-gutter: calc((var(--sidebar-collapsed) - 2 * var(--whomi-sidebar-inset) - var(--control-size)) / 2);
+  & :is(.sidebar-navigation, .sidebar-header, .sidebar-footer) {
+    padding-inline: var(--rail-gutter);
+  }
+  & .control-label { display: none; }
+  & .conversation-drawer-inner {
+    margin-inline: calc(-1 * var(--rail-gutter));
+    scrollbar-gutter: stable both-edges;
+  }
+  & .conversation-list { max-width: var(--control-size); margin-inline: auto; }
+  & .conversation-list-error { padding-inline: 0; }
+  & .conversation-drawer-inner .w-icon-button {
+    display: flex;
+    margin: 6px auto;
+    width: 40px;
+    height: 40px;
+    padding: 0;
+  }
+  & :is(.nav-control.ant-btn, .brand-expand, .conversation-item) {
+    justify-content: center;
+    padding-inline: 0;
+    gap: 0;
+  }
+  & .conversation-item { position: relative; }
+  & .list-item-pin {
+    position: absolute;
+    right: 1px;
+    bottom: 1px;
+    padding: 1px;
+    border-radius: 50%;
+    background: var(--whomi-surface);
+  }
+}
+
+/* Both the button and icon must fit inside the 44px Ant menu row. */
+.whomi-ui .sidebar .primary-menu :is(.nav-control.ant-btn, .control-icon) {
+  height: 44px;
+  min-height: 44px;
+}
+
+/* Original messages and the adjacent AI conversation. */
+.whomi-ui .conversation-workspace {
+  --conversation-selection: #ffebe1;
+  --selection-surface: #ffede4;
+  --conversation-soft-accent: var(--selection-surface);
+}
+.whomi-ui .conversation-reader { background: var(--whomi-solid-bg, linear-gradient(90deg, transparent, #fffaf764 60px)); }
+.whomi-ui .reader-header { padding-inline: 14px; border: 0; background: transparent; }
+.whomi-ui .reader-heading-row { gap: var(--space-3); }
+.whomi-ui .reader-header h1 { padding-inline-start: var(--space-2); font-size: var(--whomi-font-size-reader); font-weight: 700; }
+.whomi-ui .reader-actions { padding: 1px var(--space-1); gap: 2px; }
+.whomi-ui .reader-actions .ant-btn { gap: 6px; font-weight: 500; }
+.whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled) {
+  padding-inline: 10px;
+  min-height: 38px;
+  font-size: var(--whomi-font-size-sm);
+}
+.whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled, [aria-pressed=true], [aria-expanded=true]) {
+  background: none;
+  box-shadow: none;
+}
+.whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled, [aria-pressed=true], [aria-expanded=true]):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.whomi-ui .reader-scroll { padding-block-start: var(--space-3); }
+.whomi-ui .reader-selecting .message:not(.message-selected):hover::before { background: var(--hover); }
+.whomi-ui .message-meta { gap: var(--space-2); margin-bottom: var(--space-1); }
+.whomi-ui .message-text {
+  line-height: var(--whomi-line-height);
+  padding: var(--space-2) 14px;
+  background: var(--whomi-message-bg);
+  border-radius: var(--whomi-radius-bubble);
+  box-shadow: var(--whomi-message-shadow);
+}
+.whomi-ui .message-self .message-text { background: var(--whomi-bubble-self); color: var(--whomi-bubble-text); }
+.whomi-ui .message-selected .message-text { box-shadow: 0 0 0 1.5px var(--whomi-accent); }
+.whomi-ui .conversation-ai-panel { border: 0; background: var(--whomi-ai-bg); }
+.whomi-ui .conversation-ai-header { border: 0; padding: var(--space-1) 7px; margin: 7px var(--space-4) var(--space-3); }
+.whomi-ui .conversation-ai-header h2 { font-size: var(--whomi-font-size-lg); font-weight: 650; }
+.whomi-ui .conversation-thread-list {
+  background: var(--whomi-solid-bg, #f8f8fb);
+  border-radius: 0 var(--whomi-radius-button) var(--whomi-radius-button) 0;
+  box-shadow: var(--whomi-sheet-shadow);
+}
+.whomi-ui .conversation-thread-list > button.w-list-item {
+  min-height: 40px;
+  padding-inline: var(--space-3);
+  border-radius: var(--whomi-radius-button);
+}
+.whomi-ui .conversation-thread-list > button:focus-visible { outline: var(--whomi-outline); outline-offset: -2px; }
+.whomi-ui .conversation-chat-empty .ant-empty-image { border-radius: 50%; background: var(--whomi-highlight); }
+.whomi-ui .message-user .message-content-container { background: var(--whomi-highlight); border-radius: 21px; }
+.whomi-ui .message-header > div:first-child { background: #fff0e7; color: var(--focus); border-radius: 50%; }
+.whomi-ui .conversation-answer-text.markdown { line-height: var(--whomi-line-height-reading); color: var(--text); }
+.whomi-ui .conversation-reference-chip.ant-btn { padding-inline: 9px; border: 0; }
+.whomi-ui .conversation-reference-chip.ant-btn.ant-btn-default:not(:disabled) {
+  background: #ffdfce;
+  color: var(--focus);
+  box-shadow: none;
+}
+.whomi-ui .conversation-reference-chip.ant-btn.ant-btn-default:is(:hover, [aria-expanded=true]):not(:disabled) {
+  background: var(--whomi-accent);
+  color: var(--whomi-on-accent);
+}
+.whomi-ui .conversation-popover:has(.conversation-reference-list) {
+  --text-muted: #4f4e56;
+  animation: none;
+  background: var(--whomi-solid-bg, linear-gradient(145deg, #fff, #f7f7fffa));
+  box-shadow: var(--whomi-sheet-shadow), inset 0 0 0 1px #ffffffe6;
+}
+.whomi-ui .conversation-reference-jump .conversation-reference-summary { color: var(--text-muted); }
+
+/* Cherry composer, model picker and contextual actions. */
+.whomi-ui [data-composer-inputbar] {
+  border-radius: 25px;
+  background: var(--whomi-glass);
+  box-shadow: var(--whomi-reflection);
+  border-color: transparent;
+}
+.whomi-ui [data-composer-inputbar]:focus-within {
+  border-color: var(--whomi-accent);
+  box-shadow: var(--whomi-ring), var(--whomi-reflection);
+}
+.whomi-ui .cherry-model-trigger:not(:disabled) {
+  color: #55545a;
+  font-weight: 500;
+  background: #4340560d;
+  border-radius: var(--whomi-radius-item);
+}
+.whomi-ui .cherry-model-trigger:is(:hover, [data-state=open]) { color: var(--focus); background: var(--selected); }
+.whomi-ui [data-ui="chat.composer.action.send"] { --primary: var(--whomi-action-icon); }
+@media (prefers-reduced-motion: no-preference) {
+  .whomi-ui [data-ui="chat.composer.action.send"]:hover[aria-disabled=false] { transform: scale(1.08); }
+}
+.whomi-ui :is(.cherry-context-menu, .cherry-model-selector, .cherry-skill-menu) {
+  background: var(--whomi-sheet-bg);
+  box-shadow: var(--whomi-sheet-shadow);
+  border: 0;
+  border-radius: var(--whomi-radius-sheet);
+  backdrop-filter: var(--whomi-blur);
+}
+.whomi-ui :is(.cherry-menu-item, .cherry-model-row.ant-btn, .cherry-skill-option) {
+  border-radius: var(--whomi-radius-item);
+  padding-inline: var(--space-3);
+  min-height: 34px;
+}
+.whomi-ui :is(.cherry-menu-item[data-highlighted], .cherry-model-row.is-active, .cherry-skill-option[data-highlighted]) {
+  color: var(--focus);
+  background: var(--selected);
+}
+
+/* Settings and provider editing. Keep the title bar usable above the sheet. */
+.whomi-ui .cherry-panel.ant-drawer-right { top: 0; }
+.whomi-ui .cherry-panel.ant-drawer-right > .ant-drawer-content-wrapper {
+  top: var(--desktop-titlebar-height, 0px);
+}
+.whomi-ui :is(.settings-page, .sp-header, .ms-workspace, .cherry-settings .ms-detail),
+.whomi-ui .sp-navigation.ant-tabs > .ant-tabs-nav { background: transparent; }
+.whomi-ui .sp-heading-row h1, .whomi-ui .personal-overview h1 { font-size: var(--whomi-font-size-title); }
+.whomi-ui .sp-navigation.ant-tabs > .ant-tabs-nav { padding-block: var(--space-3) var(--space-4); }
+.whomi-ui .cherry-settings .ms-provider-list.w-glass {
+  margin: 6px 0 var(--space-3);
+  border: 0;
+  background: var(--whomi-solid-bg, #ffffff97);
+}
+.whomi-ui .cherry-settings .ms-provider { border-radius: var(--whomi-radius-button); padding-inline: 10px 13px; }
+.whomi-ui .cherry-settings .ms-provider:has(.cherry-provider-more) { padding-inline-end: 34px; }
+.whomi-ui .cherry-settings .ms-provider:has(.cherry-provider-more) .cherry-enabled-dot { position: absolute; right: 14px; }
+.whomi-ui .ms-list-heading .ms-icon.has-filter { color: var(--whomi-focus); background: var(--whomi-selected); }
+.whomi-ui .cherry-context-menu .cherry-menu-item[role="menuitemradio"] { justify-content: space-between; }
+.whomi-ui .cherry-context-menu .cherry-menu-item[role="menuitemradio"][data-state="checked"] {
+  background: var(--whomi-selected);
+  font-weight: 600;
+}
+.whomi-ui .cherry-menu-item[role="menuitemradio"] [data-state="checked"] { display: flex; color: var(--whomi-focus); }
+.whomi-ui .cherry-settings .ms-provider.is-selected { background: var(--surface); color: var(--focus); box-shadow: var(--whomi-reflection); }
+.whomi-ui .cherry-settings .ms-provider.is-selected .ms-provider-copy strong { font-weight: 600; }
+.whomi-ui .cherry-settings .ms-provider.is-selected:focus-visible { outline-offset: -3px; }
+.whomi-ui .cherry-settings .ms-detail { padding-top: var(--space-3); }
+.whomi-ui .cherry-settings .ms-detail .ant-card-body { padding: 18px var(--whomi-space-5); }
+.whomi-ui .cherry-settings .ms-model-row:hover { background: var(--hover); }
+.whomi-ui .cherry-settings .cherry-model-name strong { font-weight: 500; }
+.whomi-ui .cherry-settings .cherry-model-group { padding-inline: 0; }
+.whomi-ui .settings-key { border-radius: var(--whomi-radius-input); border-color: var(--whomi-field-border); }
+.whomi-ui .settings-key:focus-within { border-color: var(--whomi-accent); box-shadow: var(--whomi-ring); }
+.whomi-ui .ms-search.ant-input-affix-wrapper { border-radius: var(--whomi-radius-button); background: var(--whomi-solid-bg, #ffffffab); }
+.whomi-ui .ms-model-row { border-radius: 12px; }
+.whomi-ui .ms-modal-footer { background: transparent; }
+
+/* Personal overview. */
+.whomi-ui .overview-start.ant-alert {
+  border-radius: var(--whomi-radius-item);
+  background: var(--whomi-solid-bg, linear-gradient(110deg, #ffefe3, #fff8f0));
+  border: 1px solid var(--whomi-solid-line, #de653a1f);
+}
+.whomi-ui .personal-overview .overview-source-row {
+  border-radius: var(--whomi-radius-item);
+  background: var(--whomi-solid-canvas, #52506409);
+}
+.whomi-ui .overview-spark-article h4 { letter-spacing: -.015em; }
+.whomi-ui .overview-feedback .ant-input { padding: var(--space-3); }
+.whomi-ui .overview-return.ant-btn {
+  margin-left: 0;
+  padding-inline: var(--space-4);
+  color: var(--focus);
+  background: var(--whomi-glass);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui .personal-overview h1 { padding-left: 0; border: 0; font-weight: 700; }
+.whomi-ui .personal-overview .ant-card-head { border: 0; padding-top: var(--space-2); }
+.whomi-ui .personal-overview .ant-card-body { padding-block-start: var(--space-1); }
+.whomi-ui .overview-preference-result:not(.is-unknown), .whomi-ui .overview-type {
+  background: var(--whomi-highlight);
+  border-radius: var(--whomi-radius-sheet);
+  padding: 5px 13px;
+  font-size: var(--whomi-font-size-base);
+  justify-self: start;
+}
+.whomi-ui .overview-type { font-size: var(--whomi-font-size-heading); font-weight: 700; letter-spacing: .03em; }
+.whomi-ui .relationship-observations > div {
+  border-radius: var(--whomi-radius-item);
+  background: #52506409;
+  margin-block: var(--space-2);
+  padding-inline: 6px;
+  border: 0;
+}
+.whomi-ui .relationship-observations div:has(> .overview-memory-link):hover { background: var(--hover); }
+.whomi-ui .relationship-observations .overview-memory-link { border: 0; }
+.whomi-ui .overview-insight-sources { padding-left: 10px; }
+.whomi-ui .overview-insight-sources .ant-btn { min-height: 26px; font-size: var(--whomi-font-size-sm); }
+.whomi-ui .overview-memory-link.ant-btn { padding-bottom: 3px; }
+.whomi-ui .overview-memory-link.ant-btn:hover { background: transparent; }
+.whomi-ui .overview-memory-type b { font-weight: 650; }
+
+/* The question, answer cards and composer share one reading column. */
+.whomi-ui .clarification-page h1 { font-size: var(--whomi-font-size-title); font-weight: 700; }
+.whomi-ui .clarification-question { background: transparent; }
+.whomi-ui .clarification-empty .blank-card {
+  border: 0;
+  border-radius: var(--whomi-radius-input);
+  box-shadow: var(--whomi-reflection);
+  background: var(--whomi-glass);
+  backdrop-filter: var(--whomi-blur);
+}
+.whomi-ui .clarification-empty .blank-card:nth-child(2) {
+  background: var(--whomi-nav-bg);
+  box-shadow: var(--whomi-nav-shadow);
+}
+.whomi-ui .clarification-cards .clarification-card.ant-btn {
+  border-radius: var(--whomi-radius-sheet);
+  white-space: normal;
+}
+.whomi-ui .clarification-cards .clarification-card.ant-btn:is([aria-current=true], .is-submitting) {
+  background: var(--whomi-nav-bg);
+  box-shadow: var(--whomi-nav-shadow);
+  color: var(--whomi-nav-ink);
+}
+.whomi-ui .clarification-cards .clarification-card:is([aria-current=true], .is-submitting) > span { color: inherit; }
+.whomi-ui .clarification-composer {
+  padding: var(--space-4);
+  border-color: transparent;
+  border-radius: var(--whomi-radius-card);
+  background: var(--whomi-reading-bg);
+  box-shadow: var(--whomi-reflection);
+}
+.whomi-ui .clarification-composer:focus-within {
+  border-color: var(--whomi-accent);
+  box-shadow: var(--whomi-ring), var(--whomi-reflection);
+}
+.whomi-ui .clarification-composer textarea.ant-input { box-shadow: none; background: transparent; }
+.whomi-ui .clarification-receipt { background: var(--whomi-reading-bg); border-radius: var(--whomi-radius-card); }
+
+@container (max-width: 330px) {
+  .whomi-ui .reader-actions { border-radius: 19px; justify-content: center; }
+  .whomi-ui .reader-actions .ant-btn.ant-btn-default:not(:disabled) { padding-inline: 6px; }
+}
+@media (max-width: 1000px) {
+  .whomi-ui .conversation-ai-panel { background: var(--whomi-ai-overlay); }
+}
+@media (max-width: 640px) {
+  .whomi-ui .conversation-ai-header { margin-inline: var(--space-2); }
+  .whomi-ui .conversation-ai-header h2 { font-size: var(--whomi-font-size-base); }
+  .whomi-ui .conversation-ai-header .conversation-icon-button { width: 35px; }
+  .whomi-ui :is(.personal-overview, .clarification-page) h1 { font-size: 22px; }
+  .whomi-ui .overview-return.ant-btn { padding-inline: 9px; }
+  .whomi-ui .cherry-settings .ms-detail .ant-card-body { padding: var(--space-3); }
+  .whomi-ui .app-shell.sidebar-open .ant-layout-sider-children {
+    background: var(--whomi-solid-bg, linear-gradient(white 70px, #faf9f8f2 140px));
+  }
+}
+@media (forced-colors: active) {
+  .whomi-ui :is(.message-selected .message-text, .ms-provider.is-selected, .sidebar [aria-current], .reader-actions [aria-expanded=true], [data-composer-inputbar]:focus-within) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

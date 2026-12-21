@@ -1,7 +1,8 @@
+import { ActionRow, Button, ReadingCard } from '../../../packages/whomi-ui'
 import { useEffect, useState } from 'react'
 import { ExternalLink, FileText, FolderOpen } from 'lucide-react'
 import type { SettingsApi, StorageChoice, StorageLocation } from '../../shared/settings-contract'
-import { SettingHelp } from './setting-help'
+import { CategoryHelp, SettingHelp } from './setting-help'
 import { Modal } from './common'
 import { presentDiagnosticFailure } from '../../shared/failure-presentation'
 import { ExceptionNotice } from '../ui/exception-notices'
@@ -63,23 +64,27 @@ export function StorageSettings({ api, canManageData, onBusy, onRestartRequired 
     finally { setPending(null) }
   }
   async function restart() { setPending('restart'); setError(''); try { await api.restart() } catch (cause) { setError(presentDiagnosticFailure(cause)); setPending(null) } }
-  return <div className="settings-storage mp-page"><header className="mp-page-heading"><div className="setting-name"><h1 tabIndex={-1}>数据存储</h1><SettingHelp name="数据存储">选择会话记录和分析数据的保存位置。</SettingHelp></div></header>
-    {canManageData && (!location ? <div className="mp-content-section">{error ? <><ExceptionNotice title="无法读取保存目录" detail={error} className="ms-error" /><button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取目录</button></> : <p role="status">正在读取保存目录…</p>}</div> : <section className="mp-content-section">
+  return <div className="settings-storage mp-page"><header className="mp-page-heading"><h2 tabIndex={-1}>数据存储</h2><CategoryHelp name="数据存储" /></header>
+    {canManageData && (!location ? <div className="mp-content-section">{error ? <><ExceptionNotice title="无法读取保存目录" detail={error} className="ms-error" /><Button className="ms-button" onClick={() => setAttempt(value => value + 1)}>重新读取目录</Button></> : <p role="status">正在读取保存目录…</p>}</div> : <ReadingCard className="mp-content-section">
       <div className="setting-name"><h2>{location.restartRequired && !moveFailed ? '新的保存目录' : '当前保存目录'}</h2>{!location.restartRequired && <SettingHelp name="当前保存目录">迁移到空目录后，原目录会保留为备份。</SettingHelp>}</div>
       <p className="settings-path"><button type="button" className="settings-directory-link" aria-label={`打开保存目录 ${location.path}`}
         title="打开保存目录" aria-disabled={busy} onClick={() => void openDirectory()}>{location.path}</button></p>
-      {location.restartRequired ? <><p role="status">{moveFailed ? '请重启 Whomi 继续使用。' : '数据已迁移，请重启 Whomi 继续使用。'}</p><button className="ms-button ms-primary" disabled={busy} onClick={() => void restart()}>{pending === 'restart' ? '正在重启…' : '立即重启'}</button></> : <><button className="ms-button" disabled={busy} onClick={() => void choose()}><FolderOpen size={17} />选择保存目录</button></>}
+      {location.restartRequired ? <><p role="status">{moveFailed ? '请重启 Whomi 继续使用。' : '数据已迁移，请重启 Whomi 继续使用。'}</p><Button type="primary" className="ms-button" disabled={busy} onClick={() => void restart()}>{pending === 'restart' ? '正在重启…' : '立即重启'}</Button></> : <><Button className="ms-button" disabled={busy} onClick={() => void choose()}><FolderOpen size={17} />选择保存目录</Button></>}
       {error && !choice && <ExceptionNotice title="保存目录操作失败" detail={error} className="ms-error" />}
-    </section>)}
-    <div className="settings-log-action">
-      <div className="settings-log-links">
-        <button type="button" className="ms-text-button" disabled={busy} onClick={() => void openLogs()}><FolderOpen size={16} aria-hidden="true" />打开错误日志目录</button>
-        {openBootLog && <button type="button" className="ms-text-button" disabled={busy} onClick={() => void openLogs(true)}><FileText size={16} aria-hidden="true" />打开本次运行日志</button>}
-        <span className="setting-name"><a className="ms-text-button" href="https://github.com/StarryJia/whomi/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true" />创建问题工单</a><SettingHelp name="创建问题工单">日志保存在 logs/whomi.jsonl。点击「打开本次操作日志」或「打开本次运行日志」，将导出的 .jsonl 文件附到工单。</SettingHelp></span>
-      </div>
+    </ReadingCard>)}
+    <ReadingCard className="mp-content-section settings-log-action" role="group" aria-labelledby="storage-logs-title">
+      <div className="setting-name"><h2 id="storage-logs-title">运行日志</h2></div>
+      <ActionRow className="settings-log-links">
+        <Button disabled={busy} onClick={() => void openLogs()}><FolderOpen size={16} aria-hidden="true" />打开错误日志目录</Button>
+        {openBootLog && <Button disabled={busy} onClick={() => void openLogs(true)}><FileText size={16} aria-hidden="true" />定位本次运行日志</Button>}
+      </ActionRow>
       {logError && <ExceptionNotice title={logError} noticeKey="error-log-open" className="ms-error" />}
       {missedRecords > 0 && <p role="status" className="ms-hint">本次运行有 {missedRecords} 条错误日志未保存。</p>}
-    </div>
-    {choice && <Modal title="迁移数据" help="原目录会保留为备份。完成后需要重启 Whomi。" onClose={() => { if (!busy) { setChoice(null); setError(''); setMoveFailed(false) } }} busy={busy}><div className="ms-modal-body"><p>将已有会话和分析数据迁移到：</p><p className="settings-path">{choice.path}</p>{busy && <p role="status">正在迁移，请保持应用打开…</p>}{error && <ExceptionNotice title="数据迁移失败" detail={error} className="ms-error" />}</div><footer className="ms-modal-footer"><button className="ms-button" disabled={busy} onClick={() => { setChoice(null); setError(''); setMoveFailed(false) }}>取消</button>{moveFailed && <button className="ms-button" disabled={busy} onClick={() => void choose()}>重新选择</button>}<button className="ms-button ms-primary" disabled={busy} onClick={() => void relocate()}>{busy ? '正在迁移…' : moveFailed ? '重试迁移' : '确认迁移'}</button></footer></Modal>}
+    </ReadingCard>
+    <span className="setting-name settings-issue-link">
+      <Button type="link" className="ms-text-button" href="https://github.com/StarryJia/whomi/issues/new?template=bug_report.md" target="_blank" rel="noopener noreferrer"><ExternalLink size={16} aria-hidden="true" />创建问题工单</Button>
+      <SettingHelp name="创建问题工单">日志保存在 logs/whomi.jsonl。点击「定位本次操作日志」或「定位本次运行日志」，文件资源管理器会选中导出的 .jsonl 文件。核对后可将它附到工单。</SettingHelp>
+    </span>
+    {choice && <Modal title="迁移数据" help="原目录会保留为备份。完成后需要重启 Whomi。" onClose={() => { if (!busy) { setChoice(null); setError(''); setMoveFailed(false) } }} busy={busy}><div className="ms-modal-body"><p>将已有会话和分析数据迁移到：</p><p className="settings-path">{choice.path}</p>{busy && <p role="status">正在迁移，请保持应用打开…</p>}{error && <ExceptionNotice title="数据迁移失败" detail={error} className="ms-error" />}</div><footer className="ms-modal-footer"><Button className="ms-button" disabled={busy} onClick={() => { setChoice(null); setError(''); setMoveFailed(false) }}>取消</Button>{moveFailed && <Button className="ms-button" disabled={busy} onClick={() => void choose()}>重新选择</Button>}<Button type="primary" className="ms-button" disabled={busy} onClick={() => void relocate()}>{busy ? '正在迁移…' : moveFailed ? '重试迁移' : '确认迁移'}</Button></footer></Modal>}
   </div>
 }

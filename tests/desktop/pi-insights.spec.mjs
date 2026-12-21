@@ -107,7 +107,7 @@ for (const { count, overloadOnPage } of [{ count: 8 }, { count: 4600 }, { count:
         await launch()
         const reopened = await task()
         expect(reopened).toMatchObject({ id: paused.id, state: 'stopped', analyzedMessages: paused.analyzedMessages, usage: paused.usage })
-        await btn('对话洞察').click()
+        await btn('会话洞察列表').click()
         await btn('继续洞察').click()
       }
       await expect.poll(async () => {

@@ -1,5 +1,10 @@
+import Progress from 'antd/es/progress'
+import Collapse from 'antd/es/collapse'
+import Descriptions from 'antd/es/descriptions'
+import Tag from 'antd/es/tag'
+import { Check, Copy, FolderOpen } from 'lucide-react'
+import { ActionRow, Button, IconButton, Tooltip } from '../../../packages/whomi-ui'
 import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, CircleAlert, Pause } from 'lucide-react'
 import type { AnalysisTask, AnalysisUsage } from '../../shared/ai-contract'
 import type { OperationFailure } from '../../shared/operation-diagnostics'
 import { presentDiagnosticFailure, UNKNOWN_ERROR_MESSAGE } from '../../shared/failure-presentation'
@@ -84,17 +89,23 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
     catch (cause) { setError(presentDiagnosticFailure(cause)) }
     finally { setOpening(false) }
   }
+  const copied = copyState === 'copied'
+  const copyLabel = copied ? '已复制' : '复制错误'
   return <div className="insight-notice-body">
     <p ref={body} id={bodyId} className="insight-notice-message" data-expanded={expanded}>{text}</p>
-    {long && <button className="insight-notice-link" type="button" aria-expanded={expanded} aria-controls={bodyId}
-      onClick={() => setExpanded(value => !value)}>{expanded ? '收起' : '展开全文'}</button>}
+    {long && <Button type="link" size="small" className="insight-notice-link" aria-expanded={expanded} aria-controls={bodyId}
+      onClick={() => setExpanded(value => !value)}>{expanded ? '收起' : '展开全文'}</Button>}
     {time && Number.isFinite(time.getTime()) && <time dateTime={time.toISOString()}>{time.toLocaleString('zh-CN', { hour12: false })}</time>}
-    <div className="insight-notice-actions">
-      <button type="button" className="insight-notice-link" disabled={copyState === 'pending'} aria-live="polite" onClick={() => void copy()}>
-        {copyState === 'copied' ? '已复制' : '复制错误'}
-      </button>
-      {operationId && <button type="button" className="insight-notice-link" disabled={!open || opening} onClick={() => void openLog()}>打开本次操作日志</button>}
-    </div>
+    <ActionRow className="insight-notice-actions" role="group" aria-label="错误操作">
+      {operationId && <Button icon={<FolderOpen size={16} aria-hidden="true" />} disabled={!open || opening}
+        onClick={() => void openLog()}>定位本次操作日志</Button>}
+      <Tooltip title={copied ? null : copyLabel} placement="right" trigger={['hover', 'focus']} styles={{ root: { pointerEvents: 'none' } }}
+        getPopupContainer={node => node.closest<HTMLElement>('[data-exception-notices]') ?? document.body}>
+        <IconButton type="default" aria-label={copyLabel} disabled={copyState === 'pending'}
+          icon={copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />} onClick={() => void copy()} />
+      </Tooltip>
+      {copied && <span role="status">已复制</span>}
+    </ActionRow>
     {copyState === 'failed' && <span role="alert">复制失败，可选中正文手动复制。</span>}
     {error && <span role="alert">{error}</span>}
   </div>
@@ -153,49 +164,41 @@ export function insightPercentage(count?: number, total?: number) {
   return known(count) && known(total) && total > 0 ? Math.min(100, count / total * 100) : undefined
 }
 
-export function InsightRing({ percentage }: { percentage?: number }) {
-  return <svg className="memory-coverage-ring" viewBox="0 0 24 24" aria-hidden="true">
-    <circle className="memory-ring-track" cx="12" cy="12" r="9" />
-    <circle className="memory-ring-value" cx="12" cy="12" r="9" pathLength="100" strokeDasharray={`${percentage ?? 0} 100`} transform="rotate(-90 12 12)" />
-  </svg>
+export function InsightRing({ percentage, size }: { percentage?: number; size: number }) {
+  return <Progress className="memory-coverage-ring" type="circle" size={size} showInfo={false} aria-hidden="true"
+    percent={percentage ?? 0} strokeColor="var(--focus)" strokeWidth={10} status="normal" />
 }
 
 export function InsightStatus({ status }: { status: '排队中' | '生成中' | '已暂停' | '生成失败' | '已完成' | '正在暂停' | '正在重试' | '正在继续' | '已停止' | '需重新生成' }) {
-  return <span className="insight-status" data-status={status} role="status">
-    {status === '已暂停' ? <Pause aria-hidden="true" /> : status === '生成失败' || status === '需重新生成' ? <CircleAlert aria-hidden="true" />
-      : status === '已完成' ? <Check aria-hidden="true" /> : <span className="insight-status-dot" aria-hidden="true" />}
-    {status}
-  </span>
+  const color = status === '生成失败' || status === '需重新生成' ? 'error'
+    : status === '已完成' ? 'success' : status === '已暂停' || status === '已停止' ? 'warning'
+      : status === '排队中' ? 'default' : 'processing'
+  return <Tag className="insight-status" variant="filled" color={color} role="status">{status}</Tag>
 }
 
 export function InsightTaskDetails({ usage, range, outputSpeed }: { usage?: AnalysisUsage; range?: string; outputSpeed?: number }) {
-  const [open, setOpen] = useState(false)
-  const id = useId()
   const cacheRead = usage?.cacheReadTokens
   const cacheWrite = usage?.cacheWriteTokens
   const input = usage?.totalInputTokens ?? (known(usage?.inputTokens) ? usage.inputTokens + (cacheRead ?? 0) + (cacheWrite ?? 0) : undefined)
   const computed = known(usage?.outputTokens) && known(usage.durationMs) && usage.durationMs > 0
     ? usage.outputTokens * 1000 / usage.durationMs : outputSpeed ?? usage?.outputTokensPerSecond
-  return <div className="insight-task-details">
-    <button type="button" className="insight-details-toggle" aria-expanded={open} aria-controls={id} onClick={() => setOpen(value => !value)}>
-      详情<ChevronDown aria-hidden="true" />
-    </button>
-    <div id={id} hidden={!open}>
-      <dl className="insight-usage" role="group" aria-label="分析用量">
-        {range && <div className="insight-detail-wide"><dt>分析范围</dt><dd>{range}</dd></div>}
-        <div><dt>输入 token</dt><dd>{known(input) ? formatInsightNumber(input) : '—'}</dd></div>
-        <div><dt>输出 token</dt><dd>{known(usage?.outputTokens) ? formatInsightNumber(usage.outputTokens) : '—'}</dd></div>
-        <div className="insight-detail-wide"><dt>平均输出速度</dt><dd>{known(computed) ? formatInsightNumber(computed) + ' token/秒' : '—'}</dd></div>
-        <div><dt>缓存读取</dt><dd>{known(cacheRead) ? formatInsightNumber(cacheRead) + ' token' : '—'}</dd></div>
-        <div><dt>缓存写入</dt><dd>{known(cacheWrite) ? formatInsightNumber(cacheWrite) + ' token' : '—'}</dd></div>
-      </dl>
-    </div>
-  </div>
+  return <Collapse className="insight-task-details" size="small" expandIconPlacement="end" items={[{
+    key: 'usage',
+    label: '详情',
+    children: <Descriptions className="insight-usage" role="group" aria-label="分析用量" size="small" column={2} colon={false} items={[
+      ...(range ? [{ key: 'range', label: '分析范围', children: range, span: 2 }] : []),
+      { key: 'input', label: '输入 token', children: known(input) ? formatInsightNumber(input) : '—' },
+      { key: 'output', label: '输出 token', children: known(usage?.outputTokens) ? formatInsightNumber(usage.outputTokens) : '—' },
+      { key: 'speed', label: '平均输出速度', children: known(computed) ? formatInsightNumber(computed) + ' token/秒' : '—', span: 2 },
+      { key: 'read', label: '缓存读取', children: known(cacheRead) ? formatInsightNumber(cacheRead) + ' token' : '—' },
+      { key: 'write', label: '缓存写入', children: known(cacheWrite) ? formatInsightNumber(cacheWrite) + ' token' : '—' },
+    ]} />,
+  }]} />
 }
 
-export function InsightTaskModel({ task, model }: { task?: AnalysisTask; model?: string }) {
-  return <dl className="insight-task-model">
-    <div><dt>分析模型</dt><dd>{task?.modelIdentity?.label || task?.modelId || model || '—'}</dd></div>
-    <div><dt>思考强度</dt><dd>{task ? thinkingLevelLabel(task.thinkingLevel) : '—'}</dd></div>
-  </dl>
+export function InsightTaskModel({ task, model, replacing }: { task?: AnalysisTask; model?: string; replacing?: boolean }) {
+  return <Descriptions className="insight-task-model" column={{ xs: 1, sm: 2 }} size="small" colon={false} items={[
+    { key: 'model', label: replacing ? '已用模型' : '分析模型', children: task?.modelIdentity?.label || task?.modelId || model || '—' },
+    { key: 'thinking', label: '思考强度', children: task ? thinkingLevelLabel(task.thinkingLevel) : '—' },
+  ]} />
 }

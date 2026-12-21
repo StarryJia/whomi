@@ -7,7 +7,10 @@ import { ImportFailure, issue } from './limits'
 import { isOperationId } from '../../../src/shared/operation-diagnostics'
 export function setJobState(store: Store, jobId: string, phase: ImportJobState) {
   const status = phase === 'partially_completed' ? 'completed' : terminalImportStates.has(phase) ? phase : phase === 'preparing' ? 'pending':'running'
-  store.writer.prepare('UPDATE import_jobs SET status=?,phase=?,completed_at_ms=? WHERE id=?').run(status,phase,terminalImportStates.has(phase) ? Date.now():null,BigInt(jobId))
+  // 启动恢复会按已保存的结果复核作业，状态未变时保留原完成时间。
+  store.writer.prepare(`UPDATE import_jobs SET status=@status,phase=@phase,completed_at_ms=@endedAt
+    WHERE id=@id AND (@status!='completed' OR status!=@status OR phase!=@phase OR completed_at_ms IS NULL)`)
+    .run({ id: BigInt(jobId), status, phase, endedAt: terminalImportStates.has(phase) ? Date.now() : null })
 }
 export function saveResult(store: Store, jobId: string, c: Candidate, phase: ImportResultState, code?: string) {
   const status=phase === 'saved' || phase === 'duplicate' ? 'committed' : phase === 'committing' ? 'running' : phase === 'failed' || phase === 'blocked' ? 'failed' : phase === 'cancelled' ? 'cancelled':'pending'

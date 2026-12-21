@@ -63,7 +63,8 @@ test('files selected from a failed import and from storage are standalone issue 
     await app.evaluate(({ shell, dialog, ipcMain }, paths) => {
       globalThis.operationOpened = []
       globalThis.operationLinks = []
-      shell.openPath = async path => { globalThis.operationOpened.push(path); return '' }
+      shell.openPath = async path => { globalThis.operationOpened.push({ directory: path }); return '' }
+      shell.showItemInFolder = path => { globalThis.operationOpened.push({ selected: path }) }
       shell.openExternal = async url => { globalThis.operationLinks.push(url) }
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.shift()] })
       const original = ipcMain._invokeHandlers.get('whomi:call')
@@ -109,10 +110,10 @@ test('files selected from a failed import and from storage are standalone issue 
     await choose('选择文件夹', 2)
     const failure = page.getByRole('region', { name: '导入失败' })
     await expect(failure.getByRole('button')).toHaveCount(2)
-    await button('查看错误日志').click()
+    await button('定位本次操作日志').click()
     const opens = () => app.evaluate(() => globalThis.operationOpened)
     await expect.poll(opens).toHaveLength(1)
-    const [failurePath] = await opens()
+    const [{ selected: failurePath }] = await opens()
     const failedId = basename(failurePath, '.jsonl').slice('operation-'.length)
     expect(failurePath).toBe(join(logs, 'exports', 'operation-' + failedId + '.jsonl'))
     const failed = await operationSlice(failurePath, failedId, 'failed')
@@ -127,12 +128,27 @@ test('files selected from a failed import and from storage are standalone issue 
     expect(JSON.stringify(failed).replaceAll('\\\\', '\\')).not.toContain(directory)
     await page.screenshot({ path: info.outputPath('failure-operation.png') })
     await button('设置').click()
-    await button('数据存储').click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
+    await expect(button('选择保存目录')).toBeVisible()
+    const storageShot = name => page.screenshot({
+      path: info.outputPath(name), animations: 'disabled',
+      mask: [page.locator('.settings-directory-link')], maskColor: '#e4e8ef',
+    })
+    const notice = page.getByRole('region', { name: '异常提醒' })
+    await expect(notice).toContainText('导入遇到问题')
+    await storageShot('storage-with-notice.png')
+    await notice.getByRole('button', { name: '关闭提醒' }).click()
+    await expect(notice).toBeHidden()
+    await storageShot('storage-settings-wide.png')
+    const logsGroup = page.getByRole('group', { name: '运行日志', exact: true })
+    await expect(logsGroup.getByRole('button', { name: '打开错误日志目录' })).toBeVisible()
+    await expect(logsGroup.getByRole('button', { name: '定位本次运行日志' })).toBeVisible()
+    await expect(logsGroup.getByRole('link', { name: '创建问题工单' })).toHaveCount(0)
     await button('打开错误日志目录').click()
-    await expect.poll(opens).toEqual([failurePath, logs])
-    await button('打开本次运行日志').click()
+    await expect.poll(opens).toEqual([{ selected: failurePath }, { directory: logs }])
+    await button('定位本次运行日志').click()
     await expect.poll(opens).toHaveLength(3)
-    const bootPath = (await opens())[2]
+    const bootPath = (await opens())[2].selected
     const [manifest, ...boot] = await jsonlRecords(bootPath)
     expect(manifest).toMatchObject({ scope: 'boot', event: 'export.manifest', outcome: 'running', complete: false, missing: ['app.shutdown'] })
     expect(bootPath).toBe(join(logs, 'exports', 'boot-' + manifest.bootId + '.jsonl'))
@@ -140,7 +156,7 @@ test('files selected from a failed import and from storage are standalone issue 
     const bound = saved.find(row => row.event === 'op.bind')
     await page.evaluate(({ taskId, opId }) => window.whomi.importDiagnostics.open(taskId, opId), bound)
     const savedPath = join(logs, 'exports', 'operation-' + savedId + '.jsonl')
-    await expect.poll(opens).toEqual([failurePath, logs, bootPath, savedPath])
+    await expect.poll(opens).toEqual([{ selected: failurePath }, { directory: logs }, { selected: bootPath }, { selected: savedPath }])
     const success = await operationSlice(savedPath, savedId, 'success')
     expect(success.every(row => !row.opId || row.opId === savedId)).toBe(true)
     await app.evaluate(({ BrowserWindow }) => {
@@ -151,7 +167,7 @@ test('files selected from a failed import and from storage are standalone issue 
     await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(400)
     await page.getByRole('link', { name: '创建问题工单' }).scrollIntoViewIfNeeded()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
-    await page.screenshot({ path: info.outputPath('storage-issue-link-narrow.png') })
+    await storageShot('storage-issue-link-narrow.png')
     await page.locator('.settings-log-action').screenshot({ path: info.outputPath('storage-log-actions.png') })
     await page.getByRole('link', { name: '创建问题工单' }).click()
     await expect.poll(() => app.evaluate(() => globalThis.operationLinks)).toEqual(['https://github.com/StarryJia/whomi/issues/new?template=bug_report.md'])

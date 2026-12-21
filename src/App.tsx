@@ -1,3 +1,8 @@
+import Layout from 'antd/es/layout'
+import Menu from 'antd/es/menu'
+import Divider from 'antd/es/divider'
+import { WhomiProvider } from '../packages/whomi-ui'
+import Button from './components/ui/button'
 import { presentDiagnosticFailure } from './shared/failure-presentation'
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactElement } from 'react'
 import {
@@ -54,10 +59,10 @@ function UnavailableDestination({ label, icon }: { label: string; icon: ReactEle
         </>
       }
     >
-      <button className="nav-control" type="button" aria-label={label} aria-disabled="true">
+      <Button className="nav-control" type="text" aria-label={label} aria-disabled="true">
         <span className="control-icon">{icon}</span>
         <span className="control-label" aria-hidden="true">{label}</span>
-      </button>
+      </Button>
     </Tooltip>
   )
 }
@@ -99,14 +104,15 @@ function HomeShell({ conversations, overview, saveFeedback,
   const previewing = preview || !!conversations
   const [fromImport, setFromImport] = useState(false)
   const { open, isMobile, toggle, closeMobile } = useSidebar()
-  const navPane = usePaneDivider('navigation', open && !isMobile)
-  const sidebarRef = useRef<HTMLElement>(null)
+  const sidebarRef = useRef<HTMLDivElement>(null)
+  const navPane = usePaneDivider('navigation', open && !isMobile, sidebarRef)
   const toggleRef = useRef<HTMLButtonElement>(null)
   const restoreToggleFocus = useRef(false)
   const mainRef = useRef<HTMLElement>(null)
   const brandImageRef = useRef<HTMLImageElement>(null)
   const greetingRef = useRef<HTMLButtonElement>(null)
   const overviewTitleRef = useRef<HTMLHeadingElement>(null)
+  const overviewPosition = useRef<{ triggerId: string; scrollTop: number } | null>(null)
   const clarificationTitleRef = useRef<HTMLHeadingElement>(null)
   const [view, setView] = useState<'cover' | 'overview' | 'import' | 'conversation' | 'clarification' | 'library'>(preview && previewConversationId ? 'conversation' : 'cover')
   const [selectedReportId, setSelectedReportId] = useState<string>()
@@ -300,10 +306,27 @@ function HomeShell({ conversations, overview, saveFeedback,
     })
   }
 
+  function rememberOverview(triggerId: string) {
+    overviewPosition.current = { triggerId, scrollTop: document.documentElement.scrollTop }
+  }
+
   function enterOverview() {
+    overviewPosition.current = null
+    returnToOverview()
+  }
+
+  function returnToOverview() {
+    const position = overviewPosition.current
+    overviewPosition.current = null
     setView('overview')
     closeMobile()
-    requestAnimationFrame(() => overviewTitleRef.current?.focus())
+    requestAnimationFrame(() => {
+      const trigger = position && document.getElementById(position.triggerId)
+      if (!position || !trigger) return overviewTitleRef.current?.focus()
+      document.documentElement.scrollTop = position.scrollTop
+      trigger.focus({ preventScroll: true })
+      trigger.scrollIntoView({ block: 'nearest' })
+    })
   }
 
   function returnToCover() {
@@ -319,7 +342,7 @@ function HomeShell({ conversations, overview, saveFeedback,
   function openImport() {
     setView('import')
     closeMobile()
-    requestAnimationFrame(() => mainRef.current?.querySelector<HTMLButtonElement>('.import-dropzone')?.focus())
+    requestAnimationFrame(() => mainRef.current?.querySelector<HTMLButtonElement>('.import-dropzone, [data-import-result]')?.focus())
   }
 
   async function handleDeleteConversation(id: string) {
@@ -399,7 +422,8 @@ function HomeShell({ conversations, overview, saveFeedback,
     requestAnimationFrame(() => clarificationTitleRef.current?.focus())
   }
 
-  function openLibrary(id?: string) {
+  function openLibrary(id?: string, triggerId?: string) {
+    if (triggerId) rememberOverview(triggerId)
     reportOrigin.current = id && (view === 'overview' || view === 'conversation') ? view : 'library'
     setSelectedReportId(id)
     setView('library')
@@ -409,7 +433,7 @@ function HomeShell({ conversations, overview, saveFeedback,
   function returnFromReport() {
     if (renameBusy.current) return
     setSelectedReportId(undefined)
-    if (reportOrigin.current === 'overview') enterOverview()
+    if (reportOrigin.current === 'overview') returnToOverview()
     if (reportOrigin.current === 'conversation') {
       setView('conversation')
       requestAnimationFrame(() => mainRef.current?.querySelector<HTMLButtonElement>('.conversation-analysis-trigger')?.focus({ preventScroll: true }))
@@ -453,18 +477,18 @@ function HomeShell({ conversations, overview, saveFeedback,
       retry={() => { refreshReports(); if (reader.listError) void reader.refresh() }} data={overview ?? { materialStatus: validReports.length ? 'ready' : reader.conversations.length ? 'unanalysed' : 'none', discoveries: [], preferences }}
       conversationTitle={(activeSummary ?? reader.conversations[0])?.title}
       onOpenConversation={reader.conversations[0] ? () => openConversation(activeSummary?.id ?? reader.conversations[0].id, {origin:'overview'}) : undefined}
-      onOpenReport={validReports[0] ? () => openLibrary(validReports[0].id) : undefined}
+      onOpenReport={validReports[0] ? trigger => openLibrary(validReports[0].id, trigger) : undefined}
       hasRelationshipObservations={contributions.length > 0}
       headingRef={overviewTitleRef} onReturnToCover={returnToCover} onImport={openImport}
-      onOpenSource={openSource} isSourceAvailable={sourceAvailable}
+      onOpenSource={(reference, trigger) => { rememberOverview(trigger); openSource(reference) }} isSourceAvailable={sourceAvailable}
       feedback={feedback}>
       <RelationshipObservations observations={contributions} onRead={openLibrary} />
     </PersonalOverview>
-    {!concealed && reportsLoaded && reportsError && <p><ExceptionNotice title="报告列表读取失败" detail={reportsError} noticeKey="reports-list" /> <button type="button" onClick={refreshReports}>重试</button></p>}
+    {!concealed && reportsLoaded && reportsError && <p><ExceptionNotice title="报告列表读取失败" detail={reportsError} noticeKey="reports-list" /> <Button type="link" onClick={refreshReports}>重试</Button></p>}
   </>
 
   return (
-    <div style={navPane.style} className={clsx('app-shell', navPane.dragging && 'pane-resizing', open && 'sidebar-open', introActive && 'startup-running', window.whomi && !preview && 'desktop-shell')}>
+    <Layout hasSider style={navPane.style} className={clsx('app-shell w-canvas', navPane.dragging && 'pane-resizing', open && 'sidebar-open', introActive && 'startup-running', window.whomi && !preview && 'desktop-shell')}>
       {window.whomi && !preview && (settingsOpen || view !== 'conversation') && <div className="desktop-drag-strip" aria-hidden="true" />}
       <a className="skip-link" href="#main-content" inert={mobileDialog || introActive}>跳到主要内容</a>
       {mobileDialog && (
@@ -476,7 +500,9 @@ function HomeShell({ conversations, overview, saveFeedback,
           onClick={dismissMobile}
         />
       )}
-      <aside
+      <Layout.Sider
+        theme="light"
+        width="var(--sidebar-width)"
         ref={sidebarRef}
         id="app-sidebar"
         className="sidebar"
@@ -488,24 +514,24 @@ function HomeShell({ conversations, overview, saveFeedback,
         {open && !isMobile && navPane.divider}
         <header className="sidebar-header">
           {open ? <>
-            <Tooltip content="返回首页" side="bottom">
+            <Tooltip content="返回首页" trailingWidth={48 + 4}>
             <a className="brand-link" href="#main-content" aria-label="Whomi 首页" aria-disabled={settingsLocked || undefined} onClick={goHome}>
               <span className="brand-symbol" aria-hidden="true"><img ref={brandImageRef} src={symbol} alt="" width="1254" height="1254" /></span>
               <span className="brand-wordmark" aria-hidden="true"><img src={wordmark} alt="" width="1774" height="887" /></span>
             </a>
             </Tooltip>
             <Tooltip content="收起侧栏">
-              <button
+              <Button
                 ref={toggleRef}
                 className="header-toggle"
-                type="button"
+                type="text"
                 aria-label="收起侧栏"
                 aria-expanded="true"
                 aria-controls="app-sidebar"
                 onClick={toggleSidebar}
               >
                 <PanelLeftClose aria-hidden="true" />
-              </button>
+              </Button>
             </Tooltip>
           </> : (
             <Tooltip content="展开侧栏">
@@ -525,25 +551,27 @@ function HomeShell({ conversations, overview, saveFeedback,
           )}
         </header>
         <nav className="sidebar-navigation" aria-label="主导航" inert={settingsLocked}>
-          <Tooltip content="个人总览">
-            <button className="nav-control" type="button" aria-label="个人总览" aria-current={!settingsOpen && view === 'overview' ? 'page' : undefined} onClick={() => navigateFromSidebar(enterOverview)}>
-              <span className="control-icon"><OverviewIcon className="sidebar-icon" aria-hidden="true" /></span>
-              <span className="control-label" aria-hidden="true">个人总览</span>
-            </button>
-          </Tooltip>
-          <Tooltip content="对话洞察">
-            <button className="nav-control" type="button" aria-label="对话洞察" aria-current={!settingsOpen && view === 'library' ? 'page' : undefined} onClick={() => navigateFromSidebar(() => openLibrary())}>
-              <span className="control-icon"><InsightsIcon className="sidebar-icon" aria-hidden="true" /></span>
-              <span className="control-label" aria-hidden="true">对话洞察</span>
-            </button>
-          </Tooltip>
-          <Tooltip content="问一问">
-            <button className="nav-control" type="button" aria-label="问一问" aria-current={!settingsOpen && view === 'clarification' ? 'page' : undefined} onClick={() => navigateFromSidebar(openClarification)}>
-              <span className="control-icon"><AskIcon className="sidebar-icon" aria-hidden="true" /></span>
-              <span className="control-label" aria-hidden="true">问一问</span>
-            </button>
-          </Tooltip>
-          <UnavailableDestination label="心事屋" icon={<HeartRoomIcon className="sidebar-icon" aria-hidden="true" />} />
+          <Menu className="primary-menu" role="list" tabIndex={-1} selectedKeys={settingsOpen ? [] : [view]}
+            onFocus={event => {
+              // 菜单用方向键聚焦列表项，实际操作和提示由其中的按钮承接。
+              if (event.target instanceof HTMLLIElement) event.target.querySelector('button')?.focus()
+            }}
+            items={[
+              { key: 'overview', label: '个人总览', Icon: OverviewIcon, action: enterOverview },
+              { key: 'library', label: '会话洞察', Icon: InsightsIcon, action: () => openLibrary() },
+              { key: 'clarification', label: '问一问', Icon: AskIcon, action: openClarification },
+              { key: 'heart', label: '心事屋', Icon: HeartRoomIcon, action: undefined },
+            ].map(({ key, label, Icon, action }) => ({
+              key, role: 'none', title: '',
+              label: action ? <Tooltip content={label}>
+                <Button className="nav-control w-nav-item" type="text" aria-label={key === 'library' ? '会话洞察列表' : label}
+                  aria-current={!settingsOpen && view === key ? 'page' : undefined} onClick={() => navigateFromSidebar(action)}>
+                  <span className="control-icon"><Icon className="sidebar-icon" aria-hidden="true" /></span>
+                  <span className="control-label" aria-hidden="true">{label}</span>
+                </Button>
+              </Tooltip> : <UnavailableDestination label={label} icon={<Icon className="sidebar-icon" aria-hidden="true" />} />,
+            }))} />
+          <Divider className="navigation-divider" />
           <ConversationNavigation wide={open} conversations={reader.conversations} activeId={!settingsOpen && view === 'conversation' ? activeId : undefined}
             openRequest={conversationNavigationRequest}
             arrange={api?.arrangeConversation && (async change => {
@@ -561,17 +589,17 @@ function HomeShell({ conversations, overview, saveFeedback,
             error={reader.listError} onLoadMore={() => { void reader.loadMore() }} onRefresh={() => { void reader.refresh() }} />
         </nav>
         <footer className="sidebar-footer">
-          {api?.settings ? <button ref={settingsEntry} className="nav-control" type="button" aria-label="设置" aria-current={settingsOpen ? 'page' : undefined} onClick={() => {
+          {api?.settings ? <Button ref={settingsEntry} className="nav-control w-nav-item" type="text" aria-label="设置" aria-current={settingsOpen ? 'page' : undefined} onClick={() => {
             if (renameBusy.current) return
             closeMobile()
             setSettingsOpen(true)
           }}>
             <span className="control-icon"><Settings aria-hidden="true" /></span><span className="control-label" aria-hidden="true">设置</span>
-          </button> : <UnavailableDestination label="设置" icon={<Settings aria-hidden="true" />} />}
+          </Button> : <UnavailableDestination label="设置" icon={<Settings aria-hidden="true" />} />}
         </footer>
-      </aside>
+      </Layout.Sider>
       {/* 设置返回时复用原阅读器的草稿、引用和滚动位置。 */}
-      <main id={settingsOpen ? undefined : 'main-content'} hidden={settingsOpen} ref={mainRef} className={clsx('home', view === 'cover' && 'cover-home', (view === 'overview' || view === 'clarification' || view === 'library') && 'overview-home', view === 'library' && 'insights-home', view === 'conversation' && 'reading-home')} tabIndex={-1} inert={settingsOpen || mobileDialog || introActive}>
+      <Layout.Content id={settingsOpen ? undefined : 'main-content'} hidden={settingsOpen} ref={mainRef} className={clsx('home', view === 'cover' && 'cover-home', (view === 'overview' || view === 'clarification' || view === 'library') && 'overview-home', view === 'library' && 'insights-home', view === 'conversation' && 'reading-home')} tabIndex={-1} inert={settingsOpen || mobileDialog || introActive}>
         <ExceptionNoticeScope active={!settingsOpen && !mobileDialog && !introActive}>
         {view === 'cover' ? <HelloCover key={epigraph.zh} epigraph={epigraph} buttonRef={greetingRef} onEnter={enterOverview}>{revealing => overviewContent(!revealing)}</HelloCover>
           : view === 'library' ? <InsightsLibrary tasks={tasks} selectedId={selectedReportId} onSelect={id => { reportOrigin.current = 'library'; setSelectedReportId(id) }}
@@ -617,28 +645,30 @@ function HomeShell({ conversations, overview, saveFeedback,
           sourceStartTimeMs={activeSummary?.firstSentAtMs} sourceEndTimeMs={activeSummary?.lastSentAtMs}
           onLocateMessageId={id => reader.locate({ conversationId: activeId, messageId: id }, { preserveOnFailure: true })}
           onBefore={reader.loadBefore} onAfter={reader.loadAfter} onRetry={() => { void reader.open(activeId) }}
-          onReturn={source ? (sourceOrigin === 'clarification' ? openClarification : enterOverview) : insightEntry ? (insightEntry.origin === 'library' ? () => openLibrary() : enterOverview) : fromImport ? openImport : undefined}
-          returnLabel={insightEntry?.origin === 'library' ? '返回对话洞察' : fromImport ? '返回导入结果' : sourceOrigin === 'clarification' ? '返回问一问' : '返回个人总览'}
+          onReturn={source ? (sourceOrigin === 'clarification' ? openClarification : returnToOverview) : insightEntry ? (insightEntry.origin === 'library' ? () => openLibrary() : enterOverview) : fromImport ? openImport : undefined}
+          returnLabel={insightEntry?.origin === 'library' ? '返回会话洞察' : fromImport ? '返回导入结果' : sourceOrigin === 'clarification' ? '返回问一问' : '返回个人总览'}
           api={api} onConfigureModels={api?.settings ? onReturn => { settingsReturn.current = onReturn; closeMobile(); setSettingsOpen(true) } : undefined} onOpenReport={openLibrary} onSelfChanged={() => {
             setTasks(entries => entries.map(entry => entry.conversationId === activeId ? { ...entry, valid: false } : entry))
             refreshReports()
             void reader.open(activeId)
           }} /></ExceptionNoticeScope></div>}
         </ExceptionNoticeScope>
-      </main>
-      {settingsOpen && api?.settings && <main id="main-content" className="settings-home" tabIndex={-1} inert={mobileDialog}>
+      </Layout.Content>
+      {settingsOpen && api?.settings && <Layout.Content id="main-content" className="settings-home" tabIndex={-1} inert={mobileDialog}>
         <SettingsPage api={api.settings} leaveRef={settingsLeave} onLockChange={setSettingsLocked}
           onChanged={() => { settingsChanged.current = true }} onClose={() => closeSettings()} />
-      </main>}
+      </Layout.Content>}
       {introActive && <StartupIntro targetRef={brandImageRef} onComplete={finishIntro} />}
-    </div>
+    </Layout>
   )
 }
 
 export default function App(props: AppProps) {
   return (
-    <TooltipProvider delayDuration={350} skipDelayDuration={120}>
-      <ExceptionNoticeProvider><SidebarProvider><HomeShell {...props} /></SidebarProvider></ExceptionNoticeProvider>
-    </TooltipProvider>
+    <WhomiProvider>
+      <TooltipProvider delayDuration={350} skipDelayDuration={120}>
+        <ExceptionNoticeProvider><SidebarProvider><HomeShell {...props} /></SidebarProvider></ExceptionNoticeProvider>
+      </TooltipProvider>
+    </WhomiProvider>
   )
 }

@@ -137,10 +137,10 @@ it('会话标题相同时显示来源，同一来源的同名会话也可以区�
   localStorage.setItem('whomi:import-job', 'job')
   render(<FileImport api={api} />)
 
-  expect(await screen.findByRole('checkbox', { name: '聊天 十月/result.json · 1 / 2' })).toBeVisible()
-  expect(screen.getByRole('checkbox', { name: '聊天 十月/result.json · 2 / 2' })).toBeVisible()
+  expect((await screen.findByRole('checkbox', { name: '聊天 十月/result.json · 1 / 2' })).closest('label')).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: '聊天 十月/result.json · 2 / 2' }).closest('label')).toBeVisible()
   const november = screen.getByRole('checkbox', { name: '聊天 十一月/result.json' })
-  expect(screen.getByRole('checkbox', { name: '独立标题' })).toBeVisible()
+  expect(screen.getByRole('checkbox', { name: '独立标题' }).closest('label')).toBeVisible()
   expect(screen.queryByText('普通资料.txt')).not.toBeInTheDocument()
   await userEvent.click(november)
   await userEvent.click(screen.getByRole('button', { name: '导入所选会话' }))
@@ -206,14 +206,14 @@ it.each([
   await act(async () => { pending.resolve('job') })
   expect(screen.queryByText('已取消导入')).not.toBeInTheDocument()
 })
-it('保存失败结束进度，只保留查看日志和取消导入', async () => {
+it('保存失败结束进度，只保留定位日志和取消导入', async () => {
   const { api } = fakeImportApi(), original = vi.mocked(api.startImport).getMockImplementation()!
   vi.mocked(api.startImport).mockImplementationOnce(original).mockRejectedValueOnce({ code: 'WRITE_FAILED', action: '请释放磁盘空间后重试。' })
   render(<FileImport api={api} />)
   await userEvent.click(screen.getByRole('button', { name: '选择文件' }))
   expect(await screen.findByRole('heading', { name: '保存失败' })).toBeVisible()
   const workspace = within(screen.getByRole('region', { name: '文件导入' }))
-  expect(workspace.getAllByRole('button').map(button => button.textContent)).toEqual(['查看错误日志', '取消导入'])
+  expect(workspace.getAllByRole('button').map(button => button.textContent)).toEqual(['定位本次操作日志', '取消导入'])
   expect(workspace.queryByRole('progressbar')).not.toBeInTheDocument()
   await userEvent.click(workspace.getByRole('button', { name: '取消导入' }))
   expect(await screen.findByRole('button', { name: '选择文件' })).toBeVisible()
@@ -379,7 +379,7 @@ it('没有可导入会话时隐藏未识别文件并提供日志和取消操作'
   await userEvent.click(screen.getByRole('button', { name: '选择文件' }))
   expect(await screen.findByRole('heading', { name: '没有可导入的会话' })).toBeVisible()
   expect(screen.queryByText('invalid.json')).not.toBeInTheDocument()
-  expect(screen.getByRole('button', { name: '查看错误日志' })).toBeVisible()
+  expect(screen.getByRole('button', { name: '定位本次操作日志' })).toBeVisible()
   expect(screen.getByRole('button', { name: '取消导入' })).toBeVisible()
 })
 it('拖入真实文件自动开始，阻止窗口导航到文件', async () => {

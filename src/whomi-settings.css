@@ -1,0 +1,125 @@
+/* Settings categories share the title and reading column. The provider workspace
+   keeps its own two-pane layout and drawer metrics in whomi-desktop.css. */
+.whomi-ui .sp-main :is(.mp-page, .aw-page, .prompt-settings) {
+  padding-block-start: var(--whomi-space-3);
+}
+.whomi-ui :is(.mp-page-heading h2, .aw-page-heading h1, .prompt-settings > h2) {
+  font-size: var(--whomi-font-size-heading);
+  font-weight: 600;
+  line-height: 1.4;
+}
+.whomi-ui :is(.settings-storage .setting-name h2, .aw-debug h2, .codex-quota h3) {
+  font-size: var(--whomi-font-size-lg);
+  font-weight: 600;
+}
+.whomi-ui :is(.mp-group, .aw-about, .settings-storage .mp-content-section) { margin-block-start: var(--whomi-space-4); }
+.whomi-ui .prompt-settings > h2 { margin-block-end: var(--whomi-space-4); }
+@container settings (width > 520px) {
+  .whomi-ui :is(.mp-page-heading, .aw-page-heading, .prompt-settings > h2) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .whomi-ui .sp-main :is(.mp-group:first-of-type, .aw-about, .settings-storage .mp-content-section:first-of-type) {
+    margin-block-start: 0;
+  }
+}
+.whomi-ui .mp-group .ant-card-head { border-color: var(--whomi-line); }
+.whomi-ui .mp-setting-detail { padding-inline-end: 0; }
+.whomi-ui .mp-number-field {
+  border-color: var(--whomi-field-border);
+  border-radius: var(--whomi-radius-input);
+}
+.whomi-ui .mp-number-field:focus-within {
+  border-color: var(--whomi-accent);
+  box-shadow: var(--whomi-ring);
+}
+.whomi-ui .mp-number-field:has(input[aria-invalid=true]) { border-color: var(--whomi-error); }
+.whomi-ui .mp-error { color: var(--whomi-error); }
+.whomi-ui .mp-rule-item { flex-wrap: wrap; }
+.whomi-ui .mp-rule-group-heading .ms-check { font-weight: 500; }
+.whomi-ui .mp-rule-group-heading .mp-icon-button[aria-expanded=true] { color: var(--whomi-focus); }
+.whomi-ui .mp-rule-items { padding-inline-end: 0; }
+
+/* Keep the scrim continuous while the editing surface clears the window controls. */
+.whomi-ui .prompt-drawer.ant-drawer-right { top: 0; }
+.whomi-ui .prompt-drawer.ant-drawer-right > .ant-drawer-content-wrapper {
+  top: var(--desktop-titlebar-height, 0px);
+}
+.whomi-ui .prompt-editor-body textarea.ant-input {
+  color: var(--whomi-text);
+  line-height: var(--whomi-line-height-reading);
+  caret-color: var(--whomi-focus);
+}
+.whomi-ui .prompt-editor-footer { flex-wrap: wrap; }
+.whomi-ui .prompt-list .is-editing .prompt-name { color: var(--whomi-focus); font-weight: 600; }
+.whomi-ui .settings-directory-link { line-height: var(--whomi-line-height-reading); }
+.whomi-ui .aw-identity :is(.aw-symbol, .aw-wordmark img) { filter: contrast(1.03); }
+.whomi-ui .aw-information-row {
+  border-radius: var(--whomi-radius-input);
+  margin-block: var(--whomi-space-1);
+  padding-inline: var(--whomi-space-3);
+}
+.whomi-ui .aw-debug-content dd { min-width: 0; }
+
+/* Login, quota and local usage stay in the existing provider column. */
+.whomi-ui :is(.account-login-card, .codex-usage).w-reading {
+  padding: var(--whomi-space-5);
+  margin-block: var(--whomi-space-4);
+  color: var(--whomi-text);
+}
+.whomi-ui .account-login-card p { color: var(--whomi-text-muted); }
+.whomi-ui .account-device-code code {
+  border-radius: var(--whomi-radius-input);
+  padding: var(--whomi-space-2) var(--whomi-space-3);
+  background: var(--whomi-selected);
+  overflow-wrap: anywhere;
+}
+.whomi-ui .account-device-code a { color: var(--whomi-focus); }
+.whomi-ui .codex-local-usage { border-block-end: 0; }
+.whomi-ui .codex-local-usage:not([open]) summary { padding-bottom: 0; }
+.whomi-ui .codex-local-content dl > div { min-width: 0; overflow-wrap: anywhere; }
+@media (forced-colors: none) {
+  .whomi-ui .codex-quota-track > span { background: var(--whomi-action-bg); }
+}
+
+/* Capacity presets use one toolbar and a single selected segment. */
+.whomi-ui .cherry-presets.w-toolbar {
+  gap: 2px;
+  padding: var(--whomi-space-1);
+  width: fit-content;
+  max-width: 100%;
+}
+.whomi-ui .cherry-presets .ant-btn[aria-pressed=false]:enabled {
+  background: transparent;
+  box-shadow: none;
+}
+.whomi-ui .cherry-presets .ant-btn[aria-pressed=false]:enabled:hover { background: var(--whomi-hover); }
+.whomi-ui .cherry-sync-filters .w-nav-item { padding-inline: var(--whomi-space-3); }
+.whomi-ui .cherry-sync-row { border-radius: var(--whomi-radius-item); }
+.whomi-ui .cherry-sync-choice[data-selected=true] {
+  --text-muted: var(--whomi-solid-bg, var(--whomi-text-muted));
+  background: var(--whomi-list-bg);
+  color: var(--whomi-nav-ink);
+  box-shadow: var(--whomi-list-shadow);
+}
+.whomi-ui .cherry-catalog-capacity { max-width: 45%; overflow-wrap: anywhere; }
+.whomi-ui .custom-avatar-library.w-sheet { margin-block-start: var(--whomi-space-1); }
+.whomi-ui .custom-avatar-library button { border-radius: var(--whomi-radius-input); }
+.whomi-ui .custom-avatar-library button:active { background: var(--whomi-pressed); }
+.whomi-ui .ms-dialog :is(.ms-modal-header, .ms-modal-footer) { border-color: var(--whomi-line); }
+.whomi-ui .setting-help { border-radius: 50%; }
+.whomi-ui :is(.setting-help, .settings-directory-link, .aw-information-row, .codex-usage summary,
+    .codex-usage a, .custom-avatar-library button, .cherry-sync-checkbox, .custom-endpoint-more):focus-visible {
+  outline: var(--whomi-outline);
+  outline-offset: 1px;
+}
+@container settings (max-width: 520px) {
+  .whomi-ui :is(.account-login-card, .codex-usage, .aw-page .ant-card-body, .settings-storage .ant-card-body) {
+    padding-inline: var(--whomi-space-3);
+  }
+  .whomi-ui .aw-information-row { padding-inline: var(--whomi-space-1); }
+}

@@ -23,7 +23,7 @@ test('storage controls open and choose the displayed directory before and after 
       }
     })
     await page.getByRole('button', { name: '设置', exact: true }).click()
-    await page.getByRole('button', { name: '数据存储', exact: true }).click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     return page
   }
   const calls = () => app.evaluate(() => globalThis.storageCalls)
@@ -132,7 +132,7 @@ test('settings persist real models, process outbound chat, preserve drafts and m
     await expect(page.getByText('连接成功', { exact: true })).toBeVisible({ timeout: 15000 })
     expect(JSON.stringify(requests)).not.toMatch(/13800138000|example@example\.com|设置后保留的草稿/)
     await page.screenshot({ path: join(evidence, '02-provider-models.png') })
-    await page.getByRole('button', { name: '消息处理', exact: true }).click()
+    await page.getByRole('tab', { name: '消息处理', exact: true }).click()
     await page.getByRole('switch', { name: '智能去噪', exact: true }).click()
     await expect.poll(() => page.evaluate(async () => (await window.whomi.settings.get()).processing.denoise)).toBe(true)
     await page.screenshot({ path: join(evidence, '03-message-processing.png'), fullPage: true })
@@ -140,7 +140,7 @@ test('settings persist real models, process outbound chat, preserve drafts and m
     await page.screenshot({ path: join(evidence, '04-narrow-processing.png') })
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     expect(await page.locator('.sp-sidebar').evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
-    await page.getByRole('button', { name: '关于 Whomi', exact: true }).click()
+    await page.getByRole('tab', { name: '关于 Whomi', exact: true }).click()
     await app.evaluate(({ shell }) => { globalThis.__openedLinks = []; shell.openExternal = async url => { globalThis.__openedLinks.push(url) } })
     await page.getByRole('link', { name: /项目仓库/ }).click()
     await expect.poll(() => app.evaluate(() => globalThis.__openedLinks)).toEqual(['https://github.com/StarryJia/whomi'])
@@ -160,7 +160,7 @@ test('settings persist real models, process outbound chat, preserve drafts and m
     await page.screenshot({ path: join(evidence, '08-about-diagnostics.png') })
     await app.evaluate(({ BrowserWindow }) => { const window = BrowserWindow.getAllWindows()[0]; window.setMinimumSize(320, 320); window.setSize(360, 800) })
     await page.getByRole('button', { name: '分类', exact: true }).click()
-    await page.getByRole('button', { name: '模型服务', exact: true }).click()
+    await page.getByRole('tab', { name: '模型服务', exact: true }).click()
     await page.getByRole('button', { name: '本地合成验收', exact: true }).click()
     await expect(page.getByLabel('接口地址', { exact: true })).toBeVisible()
     await page.screenshot({ path: join(evidence, '09-narrow-model.png') })
@@ -189,27 +189,36 @@ test('settings persist real models, process outbound chat, preserve drafts and m
         JSON.parse(typeof content === 'string' ? content : content.map(part => part.text).join('')))
     }
     const first = userMaterials(requests.at(-1))
-    expect(first).toHaveLength(1)
-    expect(first[0]).toMatchObject({
+    expect(first).toEqual([{
       question: '问示例甲，password="[密码]"',
-      references: [{ id: '1', senderName: 'U1', text: '示例甲的电话 [手机号]，邮箱 [邮箱]，密码：[密码]，明早见' }],
-    })
+      references: [{
+        senderName: 'U1', text: '示例甲的电话 [手机号]，邮箱 [邮箱]，密码：[密码]，明早见',
+        kind: 'text', isSelf: true, sentAtMs: null,
+      }],
+    }])
+    for (const field of ['id', 'sourceIds', 'memberId']) expect(first[0].references[0]).not.toHaveProperty(field)
     expect(JSON.stringify(requests.at(-1))).not.toMatch(/13800138000|example@example\.com|Cedar!42|Blue Bird 42!/)
     await writeFile(test.info().outputPath('first-request.json'), JSON.stringify(requests.at(-1), null, 2))
     expect((await page.evaluate(() => window.whomi.settings.get())).selectedModels).toEqual({ conversation: chatId, analysis: analysisId })
     await page.getByRole('button', { name: '设置', exact: true }).click()
-    await page.getByRole('button', { name: '数据存储', exact: true }).click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     const logs = await app.evaluate(({ app }, directory) => {
       const { dirname, join } = process.getBuiltinModule('node:path')
       return join(app.isPackaged ? dirname(process.execPath) : directory, 'logs')
     }, directory)
-    await app.evaluate(({ shell }) => { globalThis.openedSettingsLogs = []; shell.openPath = async path => { globalThis.openedSettingsLogs.push(path); return '' } })
+    await app.evaluate(({ shell }) => {
+      globalThis.openedSettingsLogs = []
+      shell.openPath = async path => { globalThis.openedSettingsLogs.push(path); return '' }
+      shell.showItemInFolder = path => { globalThis.selectedSettingsLog = path }
+    })
     await page.getByRole('button', { name: '打开错误日志目录', exact: true }).click()
     const opened = () => app.evaluate(() => globalThis.openedSettingsLogs)
     await expect.poll(opened).toEqual([logs])
-    await page.getByRole('button', { name: '打开本次运行日志', exact: true }).click()
-    await expect.poll(opened).toHaveLength(2)
-    const bootPath = (await opened())[1]
+    await page.getByRole('button', { name: '定位本次运行日志', exact: true }).click()
+    const selected = () => app.evaluate(() => globalThis.selectedSettingsLog)
+    await expect.poll(selected).toBeTruthy()
+    expect(await opened()).toEqual([logs])
+    const bootPath = await selected()
     const [manifest, ...exported] = await jsonlRecords(bootPath)
     expect(manifest).toMatchObject({ event: 'export.manifest', scope: 'boot', boots: [manifest.bootId] })
     expect(bootPath).toBe(join(logs, 'exports', 'boot-' + manifest.bootId + '.jsonl'))

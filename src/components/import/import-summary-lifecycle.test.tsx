@@ -33,14 +33,14 @@ test.each([
 
   expect(await screen.findByRole('heading', { name: title })).toBeVisible()
   const workspace = within(screen.getByRole('region', { name: '文件导入' }))
-  expect(workspace.getAllByRole('button').map(button => button.textContent)).toEqual(['查看错误日志', '取消导入'])
+  expect(workspace.getAllByRole('button').map(button => button.textContent)).toEqual(['定位本次操作日志', '取消导入'])
   expect(workspace.queryByText('导入完成')).not.toBeInTheDocument()
   expect(onSaved).not.toHaveBeenCalled()
   if (phase === 'statistics') {
     await user.click(screen.getByRole('button', { name: '展开详情' }))
     expect(screen.getByText('消息数、成员数和起止时间未能保存。请查看错误日志。')).toBeVisible()
   }
-  await user.click(workspace.getByRole('button', { name: '查看错误日志' }))
+  await user.click(workspace.getByRole('button', { name: '定位本次操作日志' }))
   expect(diagnostics.report).toHaveBeenCalledExactlyOnceWith({ phase, code, jobId: 'job' })
   expect(diagnostics.open).toHaveBeenCalledExactlyOnceWith('job')
   expect(diagnostics.report.mock.invocationCallOrder[0]).toBeLessThan(diagnostics.open.mock.invocationCallOrder[0])
@@ -51,36 +51,36 @@ test.each([
   expect(onCancelled).toHaveBeenCalledOnce()
 })
 
-test('日志无法打开时更新同一张异常卡片，仍可取消导入', async () => {
+test('日志无法定位时更新同一张异常卡片，仍可取消导入', async () => {
   const { diagnostics, user } = setup(saved('a', '7', { summaryFailed: true }))
   diagnostics.open.mockRejectedValueOnce({ code: 'IMPORT_LOG_NOT_FOUND', action: '找不到本次错误日志。' })
   await user.click(screen.getByRole('button', { name: '选择文件' }))
   await user.click(await screen.findByRole('button', { name: '展开详情' }))
-  await user.click(screen.getByRole('button', { name: '查看错误日志' }))
+  await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
   expect(await screen.findByText(/找不到本次错误日志/)).toBeVisible()
   expect(screen.getAllByRole('alert')).toHaveLength(1)
   expect(screen.getByRole('button', { name: '取消导入' })).toBeEnabled()
 })
 
-test('写入错误日志失败后，可以通过查看入口再写入并打开', async () => {
+test('写入错误日志失败后，可以通过定位入口再写入并定位', async () => {
   const { diagnostics, user } = setup(saved('a', '7', { summaryFailed: true }))
   diagnostics.report.mockRejectedValueOnce(new Error('disk unavailable'))
   await user.click(screen.getByRole('button', { name: '选择文件' }))
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('错误日志不可用'))
 
-  await user.click(screen.getByRole('button', { name: '查看错误日志' }))
+  await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
   expect(diagnostics.report).toHaveBeenCalledTimes(2)
   expect(diagnostics.open).toHaveBeenCalledExactlyOnceWith('job')
   await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('导入遇到问题'))
 })
 
-test('安装日志目录只读时可从任务打开已有记录，找不到时提示检查写入权限', async () => {
+test('安装日志目录只读时可从任务定位已有记录，找不到时提示检查写入权限', async () => {
   const { diagnostics, user } = setup(saved('a', '7', { summaryFailed: true }))
   const action = '请检查日志目录的写入权限。'
   diagnostics.report.mockRejectedValue({ code: 'IMPORT_LOG_WRITE_FAILED', action })
   await user.click(screen.getByRole('button', { name: '选择文件' }))
   await screen.findByRole('heading', { name: '会话统计更新失败' })
-  const open = screen.getByRole('button', { name: '查看错误日志' })
+  const open = screen.getByRole('button', { name: '定位本次操作日志' })
   await user.click(open)
   expect(diagnostics.open).toHaveBeenCalledExactlyOnceWith('job')
   diagnostics.open.mockRejectedValueOnce({ code: 'IMPORT_LOG_MISSING', action: '找不到错误日志。' })
@@ -99,19 +99,19 @@ test('取消导入失败保留任务和日志入口，再次取消确认后返�
   expect(localStorage.getItem('whomi:import-job')).toBe('job')
   expect(onCancelled).not.toHaveBeenCalled()
 
-  await user.click(screen.getByRole('button', { name: '查看错误日志' }))
+  await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
   expect(diagnostics.open).toHaveBeenLastCalledWith('job')
   await user.click(screen.getByRole('button', { name: '取消导入' }))
   await waitFor(() => expect(onCancelled).toHaveBeenCalledOnce())
   expect(screen.getByRole('button', { name: '选择文件' })).toBeVisible()
 })
 
-test('来源窗口失败时打开本次无任务编号的日志，取消无需调用后台任务', async () => {
+test('来源窗口失败时定位本次无任务编号的日志，取消无需调用后台任务', async () => {
   const { api, diagnostics, user } = setup(saved('a', '7'))
   vi.mocked(api.chooseSources).mockRejectedValueOnce(new Error('raw path details'))
   await user.click(screen.getByRole('button', { name: '选择文件' }))
   expect(await screen.findByRole('heading', { name: '无法打开选择窗口' })).toBeVisible()
-  await user.click(screen.getByRole('button', { name: '查看错误日志' }))
+  await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
   expect(diagnostics.report).toHaveBeenCalledExactlyOnceWith({ phase: 'source', code: 'PICKER_FAILED' })
   expect(diagnostics.open).toHaveBeenCalledExactlyOnceWith(null)
   expect(screen.queryByText(/raw path/)).not.toBeInTheDocument()
@@ -120,12 +120,12 @@ test('来源窗口失败时打开本次无任务编号的日志，取消无需�
   expect(api.cancelImport).not.toHaveBeenCalled()
 })
 
-test('已经接受来源但准备失败时，打开本次操作编号对应的原文件', async () => {
+test('已经接受来源但准备失败时，定位本次操作编号对应的原文件', async () => {
   const { api, diagnostics, user } = setup(saved('a', '7'))
   const operationId = '74cb26ee-4e43-45fb-a446-dbe6c19abc5a'
   vi.mocked(api.prepareImport).mockRejectedValueOnce({ code: 'IMPORT_BUSY', action: '请完成当前导入。', operationId })
   await user.click(screen.getByRole('button', { name: '选择文件' }))
-  await user.click(await screen.findByRole('button', { name: '查看错误日志' }))
+  await user.click(await screen.findByRole('button', { name: '定位本次操作日志' }))
   expect(diagnostics.open).toHaveBeenCalledExactlyOnceWith(null, operationId)
 })
 
@@ -141,7 +141,7 @@ test('取消有编号的失败任务后直接重新选择文件，选择窗口�
   expect(await screen.findByRole('heading', { name: '无法打开选择窗口' })).toBeVisible()
 
   expect(diagnostics.report).toHaveBeenLastCalledWith({ phase: 'source', code: 'PICKER_FAILED' })
-  await user.click(screen.getByRole('button', { name: '查看错误日志' }))
+  await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
   expect(diagnostics.open).toHaveBeenCalledExactlyOnceWith(null)
   await user.click(screen.getByRole('button', { name: '取消导入' }))
   expect(await screen.findByRole('button', { name: '选择文件' })).toHaveFocus()

@@ -4,6 +4,15 @@ import { mkdtemp, mkdir, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 
+function luminance(rgb) {
+  expect(rgb).toMatch(/^rgb\(/)
+  const [r, g, b] = rgb.match(/\d+/g).map(channel => {
+    const value = Number(channel) / 255
+    return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4
+  })
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
 test('Cherry settings menus, auto-save, sync recovery and capacity drawers work in the desktop window', async ({}, info) => {
   test.setTimeout(90000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-cherry-settings-'))
@@ -28,12 +37,30 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await expect(page.getByRole('button', { name: '设置', exact: true })).toBeVisible()
     const baseUrl = `http://127.0.0.1:${server.address().port}/v1`
     const state = await page.evaluate(async baseUrl => {
-      const provider = await window.whomi.settings.saveProvider({ name: '本地示例服务', baseUrl, apiKey: 'synthetic-only', enabled: true })
+      const provider = await window.whomi.settings.saveProvider({ name: '本地示例服务 · 较长的服务商名称用于核对菜单位置', baseUrl, apiKey: 'synthetic-only', enabled: true })
       const model = await window.whomi.settings.saveModel({ providerId: provider.id, model: 'long-model', label: '这是用于核对真实桌面窄窗口布局的较长模型名称 Example Long Model', contextWindow: null, maxTokens: 16384, enabled: true })
       return { provider, model }
     }, baseUrl)
     await page.getByRole('button', { name: '设置', exact: true }).click()
-    const row = page.getByRole('button', { name: '本地示例服务', exact: true })
+    const row = page.getByRole('button', { name: state.provider.name, exact: true })
+    const filter = page.getByRole('button', { name: '筛选服务商' })
+    await filter.click()
+    const enabled = page.getByRole('menuitemradio', { name: '已启用' })
+    await enabled.click()
+    await expect(filter).toHaveClass(/has-filter/)
+    await filter.click()
+    await expect(enabled).toBeChecked()
+    await expect(enabled.locator('svg')).toBeVisible()
+    await page.getByRole('menuitemradio', { name: '全部' }).click()
+    await expect(filter).not.toHaveClass(/has-filter/)
+    const checkMenuPosition = async () => {
+      await row.hover()
+      const more = row.getByRole('button', { name: state.provider.name + '更多操作' })
+      await expect(more).toHaveCSS('opacity', '1')
+      const nameBox = await row.locator('.ms-provider-copy').boundingBox()
+      expect(nameBox.x + nameBox.width).toBeLessThanOrEqual((await more.boundingBox()).x)
+    }
+    await checkMenuPosition()
     await row.click({ button: 'right' })
     await expect(page.getByRole('menuitem', { name: '编辑', exact: true })).toBeVisible()
     await page.screenshot({ path: join(evidence, '01-provider-context-menu.png') })
@@ -49,7 +76,7 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await address.fill(baseUrl.replace('/v1', '/v2')); await address.press('Tab')
     await expect.poll(() => page.evaluate(async () => (await window.whomi.settings.get()).providers[0].baseUrl)).toBe(baseUrl.replace('/v1', '/v2'))
     await page.getByRole('button', { name: '同步模型', exact: true }).click()
-    const catalog = page.getByRole('dialog', { name: '本地示例服务 模型', exact: true })
+    const catalog = page.getByRole('dialog', { name: state.provider.name + ' 模型', exact: true })
     await expect(catalog.getByRole('button', { name: '重试同步', exact: true })).toBeVisible()
     await page.screenshot({ path: join(evidence, '02-sync-failed-retry.png') })
     failCatalog = false
@@ -83,7 +110,8 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await expect(inputLimit).toHaveValue('10000')
     await page.screenshot({ path: join(evidence, 'synced-model-after-rename.png'), animations: 'disabled' })
     await synced.getByRole('button', { name: '关闭编辑模型', exact: true }).click()
-    const catalogOpener = page.getByRole('button', { name: '添加模型', exact: true })
+    await expect(page.getByRole('button', { name: '添加模型', exact: true })).toHaveCount(0)
+    const catalogOpener = page.getByRole('button', { name: '同步模型', exact: true })
     await catalogOpener.click()
     await expect(catalog.getByRole('checkbox', { name: '选择目录示例模型', exact: true })).not.toBeChecked()
     await catalog.getByRole('button', { name: '全选', exact: true }).click()
@@ -91,6 +119,22 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await expect(catalog.getByRole('button', { name: '添加 1 项', exact: true })).toBeEnabled()
     expect((await page.evaluate(() => window.whomi.settings.get())).models.map(model => model.model)).toEqual(['long-model'])
     await page.screenshot({ path: join(evidence, '03-selection-before-confirm.png') })
+    const selected = catalog.locator('.cherry-sync-choice[data-selected=true]')
+    const media = await page.context().newCDPSession(page)
+    for (const [name, value] of [['prefers-reduced-transparency', 'reduce'], ['prefers-contrast', 'more']]) {
+      await media.send('Emulation.setEmulatedMedia', { features: [{ name, value }] })
+      await expect.poll(() => page.evaluate(query => matchMedia(query).matches, `(${name}: ${value})`)).toBe(true)
+      await expect(selected).toHaveCSS('background-image', 'none')
+      await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
+      const background = luminance(await selected.evaluate(row => getComputedStyle(row).backgroundColor))
+      for (const field of [selected.getByText('catalog-model', { exact: true }), selected.getByText(/上下文 .* token/)]) {
+        await expect(field).toBeInViewport()
+        const text = luminance(await field.evaluate(node => getComputedStyle(node).color))
+        const contrast = (Math.max(text, background) + 0.05) / (Math.min(text, background) + 0.05)
+        expect.soft(contrast, name + ' ' + await field.innerText()).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    await media.detach()
     await catalog.getByRole('button', { name: '添加 1 项', exact: true }).click()
     await expect(catalog).not.toBeVisible()
     await expect(catalogOpener).toBeFocused()
@@ -102,7 +146,7 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await page.screenshot({ path: join(evidence, '04-reopened-catalog.png') })
     await catalog.getByRole('button', { name: '移除已有模型', exact: true }).click()
     await expect.poll(() => page.evaluate(async () => (await window.whomi.settings.get()).models.length)).toBe(1)
-    await catalog.getByRole('button', { name: '关闭本地示例服务 模型', exact: true }).click()
+    await catalog.getByRole('button', { name: '关闭' + state.provider.name + ' 模型', exact: true }).click()
     await page.getByRole('button', { name: '编辑目录示例模型', exact: true }).click()
     const editor = page.getByRole('dialog', { name: '编辑模型', exact: true })
     await editor.getByRole('button', { name: '上下文长度: 256K (262144)', exact: true }).click()
@@ -118,6 +162,15 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await catalogOpener.click()
     await expect(catalog.getByRole('checkbox', { name: '选择暂不添加的模型', exact: true })).toBeVisible()
     expect(await catalog.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    const refresh = catalog.getByRole('button', { name: '刷新模型列表', exact: true })
+    const tip = page.getByRole('tooltip').filter({ hasText: '刷新模型列表' })
+    await refresh.hover()
+    await expect(tip).toBeVisible()
+    await catalog.getByRole('textbox', { name: '搜索模型', exact: true }).click()
+    await expect(tip).toBeHidden()
+    await page.keyboard.press('Tab')
+    await expect(refresh).toBeFocused()
+    await expect(tip).toBeVisible()
     await catalog.getByRole('button', { name: '全选', exact: true }).click()
     await page.screenshot({ path: join(evidence, '07-narrow-catalog-selection.png') })
     await catalog.getByRole('button', { name: '取消', exact: true }).click()
@@ -133,5 +186,6 @@ test('Cherry settings menus, auto-save, sync recovery and capacity drawers work 
     await page.screenshot({ path: join(evidence, '08-models-minimum-desktop.png') })
     await page.getByRole('switch', { name: '启用服务商', exact: true }).click()
     await expect.poll(() => page.evaluate(async () => (await window.whomi.settings.get()).providers[0].enabled)).toBe(false)
+    await checkMenuPosition()
   } finally { releaseCatalog.resolve(); await app?.close(); server.closeAllConnections(); await new Promise(resolve => server.close(resolve)) }
 })

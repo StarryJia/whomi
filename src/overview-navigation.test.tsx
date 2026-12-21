@@ -84,14 +84,18 @@ describe('总览导航与原文范围', () => {
     await user.click(screen.getByRole('button', { name: '说说看法' }))
     const field = screen.getByRole('textbox')
     await user.type(field, '这只发生在熟悉的朋友之间。')
+    document.documentElement.scrollTop = 610
     await user.click(screen.getByRole('button', { name: /答辩前的准备/ }))
     const reader = screen.getByRole('region', { name: '聊天记录' })
     expect(within(reader).getByText('下周答辩，最近有点紧张。')).toBeInTheDocument()
     expect(within(reader).getByText('好，周三见。')).toBeInTheDocument()
     expect(reader.querySelectorAll('.message-source')).toHaveLength(3)
     await waitFor(() => expect(within(reader).getByText('你想先一起过一遍提纲吗？').closest('li')).toHaveFocus())
+    document.documentElement.scrollTop = 0
     await user.click(screen.getByRole('button', { name: '返回个人总览' }))
-    await waitFor(() => expect(screen.getByRole('heading', { name: '个人总览' })).toHaveFocus())
+    await waitFor(() => expect(screen.getByRole('button', { name: /答辩前的准备/ })).toHaveFocus())
+    expect(document.documentElement.scrollTop).toBe(610)
+    document.documentElement.scrollTop = 0
     expect(screen.getByRole('textbox')).toHaveValue('这只发生在熟悉的朋友之间。')
     await user.click(screen.getByRole('link', { name: 'Whomi 首页' }))
     expect(screen.queryByText('你会把关心放进具体安排里')).not.toBeInTheDocument()

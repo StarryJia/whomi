@@ -1,3 +1,4 @@
+import Button from '../ui/button'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { ExceptionNotice } from '../ui/exception-notices'
@@ -24,8 +25,8 @@ export function AnswerActions({ text, available }: { text: string; available: bo
   }
   if (!available || !text.trim()) return null
   return <div className="conversation-answer-actions">
-    <button type="button" aria-label={state === 'copied' ? '已复制' : '复制回答'} title={state === 'copied' ? '已复制' : '复制回答'}
-      disabled={state === 'copying'} onClick={() => { void copy() }}>{state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</button>
+    <Button type="text" aria-label={state === 'copied' ? '已复制' : '复制回答'} title={state === 'copied' ? '已复制' : '复制回答'}
+      disabled={state === 'copying'} onClick={() => { void copy() }}>{state === 'copied' ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}</Button>
     {state === 'copied' && <span role="status" className="visually-hidden">已复制</span>}
     {state === 'failed' && <ExceptionNotice title="复制失败，请重试。" />}
   </div>

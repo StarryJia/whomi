@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN" class="whomi-ui">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; connect-src 'none'; frame-src 'self' about:; img-src data: blob:; font-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'">
+<title>Whomi UI · 组件与网页示例</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #f5f7f9; font: 14px 'Segoe UI','Microsoft YaHei UI',sans-serif }
+iframe { display: block; border: 0; width: 100%; height: calc(100dvh - 56px) }
+[hidden] { display: none !important }
+footer { display: grid; place-items: center; height: 56px; border-top: 1px solid #24143e12; background: #fcfbfdf5; app-region: drag }
+nav { display: flex; padding: 3px; gap: 2px; app-region: no-drag }
+</style>
+<body>
+<iframe hidden id="gallery" title="Whomi 组件库" sandbox="allow-scripts allow-forms"></iframe>
+<iframe hidden id="web" title="网页示例" sandbox="allow-scripts"></iframe>
+<footer>
+  <nav class="w-toolbar" aria-label="切换体验">
+    <button type="button" class="w-button w-nav-item" data-page="gallery">组件库</button>
+    <button type="button" class="w-button w-nav-item" data-page="web">网页示例</button>
+  </nav>
+</footer>
+<script>
+const pages = /*documents*/
+const buttons = document.querySelectorAll('nav button')
+function show(page) {
+  for (const button of buttons) {
+    const frame = document.getElementById(button.dataset.page)
+    const active = frame.id === page
+    frame.hidden = !active
+    button.setAttribute('aria-pressed', String(active))
+    if (active && !frame.hasAttribute('srcdoc')) frame.srcdoc = pages[page]
+  }
+  history.replaceState(null, '', '#page=' + page)
+}
+for (const button of buttons) button.onclick = () => show(button.dataset.page)
+show(location.hash === '#page=web' ? 'web' : 'gallery')
+</script>
+</body>
+</html>

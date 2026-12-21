@@ -24,6 +24,42 @@ test('shows compact actual windows and explicit Codex identity while local recor
   expect(screen.getByText(/部分请求未返回完整用量/)).toBeVisible()
 })
 
+test('both refresh tools explain themselves on focus, and a failed local read offers a text retry', async () => {
+  const { api, user } = setup()
+  const refresh = await screen.findByRole('button', { name: '刷新额度' })
+  expect(refresh).toHaveTextContent(/^$/)
+  act(() => refresh.focus())
+  expect(await screen.findByRole('tooltip')).toHaveTextContent('刷新额度')
+  await user.click(screen.getByText('本机使用记录', { exact: true }))
+  await screen.findByText('1,234')
+  const local = screen.getByRole('button', { name: '刷新本机用量' })
+  expect(local).toHaveTextContent(/^$/)
+  act(() => local.focus())
+  await screen.findByText('刷新本机用量', { selector: '[role="tooltip"]' })
+  api.getAccountUsage.mockRejectedValueOnce(new Error('读取失败'))
+  await user.keyboard('{Enter}')
+  const retry = await screen.findByRole('button', { name: '重读本机用量' })
+  expect(retry).toHaveTextContent('重读本机用量')
+  expect(screen.getByText('1,234')).toBeVisible()
+  await user.click(retry)
+  expect(await screen.findByRole('button', { name: '刷新本机用量' })).toBeEnabled()
+  expect(api.getAccountUsage).toHaveBeenCalledTimes(3)
+})
+
+test('disconnecting keeps the last quota visible without showing a refresh in progress', async () => {
+  let finish!: (value: CodexQuotaState) => void
+  const get = vi.fn().mockResolvedValueOnce(ready).mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const { user } = setup(get)
+  await user.click(await screen.findByRole('button', { name: '断开' }))
+  expect(get).toHaveBeenLastCalledWith('whomi-a', 'disconnect')
+  expect(screen.getByRole('button', { name: '正在断开' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: '刷新额度' })).toBeDisabled()
+  expect(screen.queryByRole('button', { name: '正在刷新' })).not.toBeInTheDocument()
+  expect(screen.getByRole('meter')).toBeVisible()
+  await act(async () => finish({ state: 'disconnected' }))
+  expect(screen.getByRole('button', { name: '连接本机 Codex 用量' })).toBeEnabled()
+})
+
 test('a small positive remainder is never displayed as exhausted', async () => {
   setup(vi.fn().mockResolvedValue({ ...ready, windows: [{ seconds: 18000, remainingPercent: 0.04, resetsAt: null }] }))
   expect(await screen.findByRole('meter', { name: '5 小时额度' })).toHaveAttribute('aria-valuenow', '0.04')

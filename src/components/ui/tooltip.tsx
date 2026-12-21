@@ -8,10 +8,13 @@ export function Tooltip({
   children,
   content,
   side = 'right',
+  trailingWidth = 0,
 }: {
   children: ReactElement
   content: ReactNode
   side?: 'top' | 'right' | 'bottom' | 'left'
+  /** Reserve adjacent actions before placing the hint. */
+  trailingWidth?: number
 }) {
   return (
     <TooltipPrimitive.Root>
@@ -20,7 +23,7 @@ export function Tooltip({
         <TooltipPrimitive.Content
           className="tooltip"
           side={side}
-          sideOffset={12}
+          sideOffset={12 + trailingWidth}
           collisionPadding={12}
         >
           {content}

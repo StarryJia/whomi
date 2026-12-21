@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import App from '../../App'
@@ -56,7 +56,7 @@ it('从任务行任意内容打开指定任务，详情和任务控制按钮单�
   expect(row.getByRole('button', { name: '暂停' })).toBeDisabled()
   await act(async () => finishPause())
   await user.click(row.getByRole('button', { name: '详情' }))
-  expect(row.getByRole('group', { name: '分析用量' })).toBeVisible()
+  await waitFor(() => expect(row.getByRole('group', { name: '分析用量' })).toBeVisible())
   await user.click(within(pausedRow).getByRole('button', { name: '继续洞察' }))
   await user.click(within(failedRow).getByRole('button', { name: '重试' }))
   expect(onContinue.mock.calls).toEqual([['25'], ['26']])
@@ -115,7 +115,7 @@ it.each([
     readInsightCitation, onEvent: () => () => {},
   } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   await user.click(await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ }))
   expect(screen.queryByRole('button', { name: '你和 ta 一起核对了时间。' })).toBeNull()
   const citation = screen.getByRole('button', { name: '那次改期' })
@@ -138,7 +138,7 @@ it('管理正常读取后可浏览同名报告并在原位改名，失败保留�
   const listAnalyses = vi.fn(async () => [completed, { ...completed, id: '23' }])
   const api = { ai: { listAnalyses, getReport: async () => report, renameAnalysis, onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const row = await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ })
   expect(screen.getByRole('button', { name: /小林.*会话洞察.*#23/ })).toBeVisible()
   expect(screen.queryByRole('button', { name: /新建报告|开始洞察/ })).toBeNull()
@@ -178,7 +178,7 @@ it.each([
   }
   const api = { ai: { listAnalyses: async () => [reportWithTwoDays], onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const row = await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ })
   expect(row).toHaveTextContent('对话范围 2026.10.03—2026.10.04')
   await user.click(row)
@@ -192,7 +192,7 @@ it('打开短报告再返回时恢复列表原有滚动位置、分组和行焦�
     onEvent: () => () => {},
   } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const row = await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ })
   const group = screen.getByRole('button', { name: '小陈（1）' })
   await user.click(group)
@@ -220,7 +220,7 @@ it('列表从无数据读取失败后重试，只有成功返回空结果才显�
     .mockImplementationOnce(() => new Promise((_resolve, reject) => { fail = reject }))
   const api = { ai: { listAnalyses, onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   expect(screen.getByRole('status')).toHaveTextContent('正在读取报告列表')
   expect(screen.queryByText('暂无洞察报告')).toBeNull()
   await act(async () => fail(new Error('网络不可用')))
@@ -270,7 +270,7 @@ it('删除后迟到的报告事件和列表结果都不会恢复已删除的报�
   const deleteAnalysis = vi.fn(async () => {})
   const api = { ai: { listAnalyses, deleteAnalysis, onEvent: (listener: typeof publish) => { publish = listener; return () => {} } } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   await act(async () => publish({ kind: 'analysis', snapshot: { ...completed, eventSequence: 2, state: 'running', reportSummary: undefined } }))
   await act(async () => resolveList([completed, { ...completed, id: '23' }]))
   await act(async () => publish({ kind: 'analysis', snapshot: completed }))
@@ -308,7 +308,7 @@ it.each(['报告', '会话'])('原文读取期间删除%s后退出到列表，�
     },
   } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   await user.click(await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ }))
   const citation = screen.getByRole('button', { name: '那次改期' })
   await user.click(citation)
@@ -324,7 +324,7 @@ it.each(['报告', '会话'])('原文读取期间删除%s后退出到列表，�
   expect(restored).not.toHaveBeenCalled()
   expect(screen.queryByRole('dialog')).toBeNull()
   expect(screen.queryByRole('alert')).toBeNull()
-  expect(screen.getByRole('heading', { name: '对话洞察' })).toHaveFocus()
+  expect(screen.getByRole('heading', { name: '会话洞察' })).toHaveFocus()
   if (target === '报告') expect(screen.getByRole('button', { name: /小林.*会话洞察.*#23/ })).toBeVisible()
   else expect(screen.getByRole('heading', { name: '暂无洞察报告' })).toBeVisible()
 })
@@ -341,7 +341,7 @@ it.each(['下一行', '页面标题'])('删除通知先于请求回执时聚焦%
     onEvent: (listener: typeof publish) => { publish = listener; return () => {} },
   } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   fireEvent.contextMenu(await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ }))
   await user.click(await screen.findByRole('menuitem', { name: '删除' }))
   await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: '确认删除' }))
@@ -353,7 +353,7 @@ it.each(['下一行', '页面标题'])('删除通知先于请求回执时聚焦%
   expect(screen.queryByRole('dialog')).toBeNull()
   const destination = target === '下一行'
     ? screen.getByRole('button', { name: /小林.*会话洞察.*#22/ })
-    : screen.getByRole('heading', { name: '对话洞察' })
+    : screen.getByRole('heading', { name: '会话洞察' })
   expect(destination).toHaveFocus()
   await act(async () => finishDelete())
   expect(destination).toHaveFocus()
@@ -432,14 +432,14 @@ it('洞察异常首屏显示正文，原会话保留进度和恢复操作', asyn
   expect(screen.getByRole('button', { name: '再次洞察' })).toBeVisible()
 })
 
-it('同一任务连续失败时，从提醒打开各自的操作日志，打开失败可原位重试', async () => {
+it('同一任务连续失败时，从提醒定位各自的操作日志，定位失败可原位重试', async () => {
   const user = userEvent.setup()
   const firstId = '29aabf7e-983a-4eb9-8205-68d91dc2d566'
   const secondId = 'c8995227-0e57-47f7-9906-83e97ce81a14'
   const resumeId = 'a13228fd-b21f-4c03-bd16-16292fd0b0a8'
   const resume = vi.fn().mockRejectedValue({ code: 'MODEL_CHANGED', action: '模型配置已更新，请从会话重新开始洞察。',
     operationId: resumeId, failureAtMs: Date.UTC(2026, 10, 24, 4, 32, 57) })
-  const openInsightLog = vi.fn().mockRejectedValueOnce({ code: 'LOG_OPEN_FAILED', action: '请检查默认文本查看应用后重试。' }).mockResolvedValue(undefined)
+  const openInsightLog = vi.fn().mockRejectedValueOnce({ code: 'ERROR_LOG_OPEN_FAILED', action: '无法定位日志，请检查日志目录权限后重试。' }).mockResolvedValue(undefined)
   vi.stubGlobal('whomi', { operationDiagnostics: { openInsightLog } })
   const failed: AnalysisTask = { ...completed, state: 'failed', reportSummary: undefined, error: '模型拒绝了本次参数。' }
   const library = (failureOperationId: string) => <ExceptionNoticeProvider>
@@ -448,18 +448,18 @@ it('同一任务连续失败时，从提醒打开各自的操作日志，打开�
   </ExceptionNoticeProvider>
   try {
     const view = render(library(firstId))
-    const open = screen.getByRole('button', { name: '打开本次操作日志' })
+    const open = screen.getByRole('button', { name: '定位本次操作日志' })
     await user.click(open)
-    expect(screen.getByText('请检查默认文本查看应用后重试。')).toBeVisible()
+    expect(screen.getByText('无法定位日志，请检查日志目录权限后重试。')).toBeVisible()
     await user.click(open)
-    expect(screen.queryByText('请检查默认文本查看应用后重试。')).toBeNull()
+    expect(screen.queryByText('无法定位日志，请检查日志目录权限后重试。')).toBeNull()
     await user.click(screen.getByRole('button', { name: '关闭提醒' }))
     view.rerender(library(secondId))
-    await user.click(screen.getByRole('button', { name: '打开本次操作日志' }))
+    await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
     await user.click(screen.getByRole('button', { name: '关闭提醒' }))
     await user.click(screen.getByRole('button', { name: '重试' }))
     expect(screen.getByText('模型配置已更新，请从会话重新开始洞察。')).toBeVisible()
-    await user.click(screen.getByRole('button', { name: '打开本次操作日志' }))
+    await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
     expect(openInsightLog.mock.calls).toEqual([[firstId], [firstId], [secondId], [resumeId]])
   } finally { vi.unstubAllGlobals() }
 })
@@ -471,7 +471,7 @@ it('同一次洞察失败关闭后可折叠和重访列表，任务重试后的�
   const api = { ai: { listAnalyses: async () => [failed],
     onEvent: (listener: typeof publish) => { publish = listener; return () => {} } } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  const openLibrary = () => user.click(screen.getByRole('button', { name: '对话洞察' }))
+  const openLibrary = () => user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   const notices = () => screen.queryByRole('region', { name: '异常提醒' })
   await openLibrary()
   const first = within(await screen.findByRole('region', { name: '异常提醒' }))
@@ -510,7 +510,7 @@ it('列表原位改名保存期间阻止取消和打开另一份报告，回执�
   const renameAnalysis = vi.fn(() => new Promise<AnalysisTask>(resolve => { finish = resolve }))
   const api = { ai: { listAnalyses: async () => [completed, { ...completed, id: '23' }], renameAnalysis, onEvent: () => () => {} } } as unknown as DesktopApi
   render(<App preview conversations={[]} importApi={api} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   fireEvent.contextMenu(await screen.findByRole('button', { name: /小林.*会话洞察.*#24/ }))
   await user.click(await screen.findByRole('menuitem', { name: '重命名' }))
   const input = screen.getByRole('textbox', { name: '报告名称' })
@@ -577,7 +577,7 @@ it.each([
   const api = { ai: { listAnalyses: async () => [paused], continueAnalysis: resume, onEvent: () => () => {} } } as unknown as DesktopApi
   const adapter: ConversationAiAdapter = { ...baseAdapter, analyze: vi.fn(), models, continueAnalysis: resume, watchAnalysis: async (_id, publish) => publish(paused) }
   render(<App conversations={[{ id: '1', title: '小林', messages: [] }]} importApi={api} conversationAiAdapter={adapter} />)
-  await user.click(screen.getByRole('button', { name: '对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '会话洞察列表' }))
   if (!known) {
     await user.click(screen.getByRole('button', { name: '更换模型并继续' }))
     await user.click(screen.getByRole('button', { name: '确认并继续' }))
@@ -600,7 +600,7 @@ it.each([
   expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
   expect(resume).toHaveBeenCalledTimes(known ? 0 : 1)
   expect(adapter.analyze).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('button', { name: '返回对话洞察' }))
+  await user.click(screen.getByRole('button', { name: '返回会话洞察' }))
   expect(await screen.findByText('需重新生成')).toBeVisible()
   expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
 })
@@ -629,11 +629,15 @@ it('失败洞察换服务商保留任务编号，取消不提交，切换失败�
   render(<InsightsLibrary tasks={[paused]} models={models} conversations={[]} loading={false} error="" retry={() => {}}
     onSelect={() => {}} onReturn={() => {}} onTask={() => {}} onConversations={() => {}} onRenameBusy={() => {}} onContinue={onContinue} />)
   await user.click(screen.getByRole('button', { name: '更换模型并继续' }))
+  expect(screen.getByText('已用模型')).toBeVisible()
+  expect(screen.getByText('接续模型')).toBeVisible()
   await user.click(screen.getByRole('combobox', { name: '接续模型' }))
   await user.click(screen.getByRole('option', { name: /新模型/ }))
   expect(screen.getByText('新服务商')).toBeVisible()
   await user.click(screen.getByRole('button', { name: '取消' }))
   expect(onContinue).not.toHaveBeenCalled()
+  expect(screen.getByText('分析模型')).toBeVisible()
+  expect(screen.queryByText('已用模型')).not.toBeInTheDocument()
   expect(screen.getByText(/6 \/ 12 条/)).toBeVisible()
   await user.click(screen.getByRole('button', { name: '更换模型并继续' }))
   await user.click(screen.getByRole('combobox', { name: '接续模型' }))
@@ -693,6 +697,8 @@ it('会话浮窗可在原模型失效后换模型接续，取消不更改默认�
     adapter={adapter} openAnalysisOnEntry initialAnalysisTaskId={paused.id}>{({ analysisControl }) => analysisControl}</ConversationWorkspace>)
   await user.click(await screen.findByRole('button', { name: '继续洞察' }))
   await user.click(screen.getByRole('button', { name: '更换模型并继续' }))
+  expect(screen.getByText('已用模型')).toBeVisible()
+  expect(screen.getByText('接续模型')).toBeVisible()
   await user.click(screen.getByRole('button', { name: '取消' }))
   expect(selectModel).not.toHaveBeenCalled()
   await user.click(screen.getByRole('button', { name: '更换模型并继续' }))

@@ -111,7 +111,7 @@ else {
   app.whenReady().then(async () => {
     const requestData: DataHost['request'] = <T>(method: string, args: unknown, opId?: string) =>
       dataHost!.request<T>(method, args, opId ?? operationContext.getStore()?.opId)
-    const importDiagnostics = createJournalImportDiagnostics(journal, path => shell.openPath(path),
+    const importDiagnostics = createJournalImportDiagnostics(journal, path => shell.showItemInFolder(path),
       jobId => requestData('getImport', [jobId]), {
         find: jobId => requestData('getImportDiagnosticFailure', jobId),
         acknowledge: receipt => requestData('acknowledgeImportDiagnostic', receipt),
@@ -398,7 +398,8 @@ else {
             throw new BoundaryError('DIAGNOSTIC_NOT_FOUND', '找不到这次洞察的日志。')
           }
           const path = method === 'openBootLog' ? await journal.exportBoot(journal.bootId) : await journal.exportOperation(value)
-          if (await shell.openPath(path)) throw new BoundaryError('ERROR_LOG_OPEN_FAILED', '无法打开日志。请检查默认文本查看应用后重试。')
+          try { shell.showItemInFolder(path) }
+          catch { throw new BoundaryError('ERROR_LOG_OPEN_FAILED', '无法定位日志，请检查日志目录权限后重试。') }
           return { ok: true }
         } catch (error) {
           ipcRejected(log, operationDiagnosticsChannel, method, 'renderer.main', serializableError(error).code, error)

@@ -6,7 +6,7 @@ export type PromptValues = Record<PromptId, string>
 export const maxPromptLength = 20000
 export const promptCatalog: readonly { id: PromptId; name: string; purpose: string; feature: string }[] = [
   { id: 'dialogue', name: 'AI 对话', purpose: '引导回答的语气、交流方式和理解经历的角度。', feature: 'AI 对话' },
-  { id: 'insight', name: '洞察偏好', purpose: '自定义洞察报告的篇幅、语气或关注重点。', feature: '对话洞察' },
+  { id: 'insight', name: '洞察偏好', purpose: '自定义洞察报告的篇幅、语气或关注重点。', feature: '会话洞察' },
 ]
 export function validatePrompt(id: unknown, value: unknown): asserts id is PromptId {
   if (!promptIds.includes(id as PromptId)) throw new BoundaryError('INVALID_ARGUMENT', '请重新选择提示词。')

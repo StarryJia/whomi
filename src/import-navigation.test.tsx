@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import App from './App'
 import { candidate, deferred, fakeImportApi, saved, snapshot } from './test/import-api'
 
-it('关闭来源选择失败提醒后，重访仍能重试打开日志或取消', async () => {
+it('关闭来源选择失败提醒后，重访仍能重试定位日志或取消', async () => {
   const user = userEvent.setup()
   const { api } = fakeImportApi()
   api.importDiagnostics = { report: vi.fn(async () => {}), open: vi.fn(async () => {}) }
@@ -19,15 +19,15 @@ it('关闭来源选择失败提醒后，重访仍能重试打开日志或取消'
   await user.click(screen.getByRole('button', { name: '导入会话' }))
   expect(screen.queryByRole('region', { name: '异常提醒' })).toBeNull()
   vi.mocked(api.importDiagnostics.open).mockRejectedValueOnce({
-    code: 'IMPORT_LOG_OPEN_FAILED', action: '请检查默认文本查看应用后重试。',
+    code: 'IMPORT_LOG_OPEN_FAILED', action: '无法定位日志，请检查日志目录权限后重试。',
   })
-  await user.click(await screen.findByRole('button', { name: '查看错误日志' }))
+  await user.click(await screen.findByRole('button', { name: '定位本次操作日志' }))
   expect(api.importDiagnostics.open).toHaveBeenCalledExactlyOnceWith(null)
   const failure = screen.getByRole('region', { name: '导入失败' })
-  expect(await within(failure).findByText('请检查默认文本查看应用后重试。')).toBeVisible()
-  await user.click(within(failure).getByRole('button', { name: '查看错误日志' }))
+  expect(await within(failure).findByText('无法定位日志，请检查日志目录权限后重试。')).toBeVisible()
+  await user.click(within(failure).getByRole('button', { name: '定位本次操作日志' }))
   expect(api.importDiagnostics.open).toHaveBeenNthCalledWith(2, null)
-  expect(within(failure).queryByText('请检查默认文本查看应用后重试。')).toBeNull()
+  expect(within(failure).queryByText('无法定位日志，请检查日志目录权限后重试。')).toBeNull()
   expect(api.importDiagnostics.report).toHaveBeenCalledTimes(1)
   await user.click(screen.getByRole('button', { name: '取消导入' }))
   expect(await screen.findByRole('button', { name: '选择文件' })).toBeEnabled()
@@ -55,7 +55,7 @@ it('关闭有编号导入的提醒后，切页仍可查看原任务的日志并�
   expect(screen.getByRole('heading', { name: '保存失败' })).toBeVisible()
   expect(localStorage.getItem('whomi:import-job')).toBe('job')
   expect(api.cancelImport).not.toHaveBeenCalled()
-  await user.click(screen.getByRole('button', { name: '查看错误日志' }))
+  await user.click(screen.getByRole('button', { name: '定位本次操作日志' }))
   expect(api.importDiagnostics.open).toHaveBeenCalledExactlyOnceWith('job')
   await user.click(screen.getByRole('button', { name: '取消导入' }))
   expect(api.cancelImport).toHaveBeenCalledExactlyOnceWith('job')
@@ -131,7 +131,7 @@ it('恢复存储不可写时，侧栏导入仍保留当前待确认会话', asyn
   await screen.findByRole('checkbox', { name: '会话 a' })
   await user.click(screen.getByRole('button', { name: '个人总览' }))
   await openImport()
-  expect(await screen.findByRole('checkbox', { name: '会话 b' })).toBeVisible()
+  expect((await screen.findByRole('checkbox', { name: '会话 b' })).closest('label')).toBeVisible()
   expect(api.prepareImport).toHaveBeenCalledTimes(1)
 })
 

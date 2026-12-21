@@ -1,7 +1,8 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, it, vi } from 'vitest'
 import type { MemberView } from '../shared/desktop-api'
+import { deferred } from '../test/import-api'
 import { ConversationReader } from './conversations'
 
 const members: MemberView[] = [
@@ -58,6 +59,34 @@ it('原文工具栏直接选择本人，取消和原生关闭后恢复入口焦�
   await user.click(within(await prompt()).getByRole('button', { name: '取消' }))
   expect(button).toHaveFocus()
   expect(api.confirmSelf).not.toHaveBeenCalled()
+})
+
+it.each(['重开前返回', '重开后返回', '重开后失败'])('取消读取后从会话洞察重新选择本人，忽略旧请求（%s）', async timing => {
+  const user = userEvent.setup()
+  const previous = deferred<void>()
+  const listMembers = vi.fn(async () => members).mockResolvedValueOnce(members).mockImplementationOnce(async () => {
+    await previous.promise
+    if (timing === '重开后失败') throw new Error('已取消的成员读取失败')
+    return [{ ...members[0], confirmedSelf: true }]
+  })
+  const confirmSelf = vi.fn()
+  render(<ConversationReader api={{ listMembers, confirmSelf }} conversation={conversation} />)
+  await user.click(within(await prompt()).getByRole('button', { name: '取消' }))
+  await user.click(screen.getByRole('button', { name: '选择本人' }))
+  expect(await prompt()).toHaveTextContent('正在读取成员')
+  await user.click(within(await prompt()).getByRole('button', { name: '取消' }))
+  if (timing === '重开前返回') await act(async () => previous.resolve())
+
+  await user.click(screen.getByRole('button', { name: '会话洞察' }))
+  const dialog = within(await prompt())
+  expect(listMembers).toHaveBeenCalledTimes(3)
+  await user.click(dialog.getByRole('radio', { name: '小松' }))
+  if (timing !== '重开前返回') await act(async () => previous.resolve())
+  expect(dialog.queryByRole('alert')).toBeNull()
+  expect(dialog.getAllByRole('radio')).toHaveLength(2)
+  expect(dialog.getByRole('radio', { name: '小松' })).toBeChecked()
+  await user.click(dialog.getByRole('button', { name: '设为本人' }))
+  expect(confirmSelf).toHaveBeenCalledExactlyOnceWith('1', '2')
 })
 
 it('成员读取失败可重试，来源推测仍需用户确认', async () => {

@@ -222,7 +222,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     expect(await page.evaluate(id => window.whomi.ai.getAnalysis(id), second.id)).toMatchObject({
       state: 'stopped', analyzedMessages: 12, elapsedMs: stopped.elapsedMs,
     })
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await page.getByRole('button', { name: new RegExp(syntheticInsightReportTitle + ' #' + task.id) }).click()
     await button('你一开始就给了三个办法').click()
     const citation = page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')
@@ -292,7 +292,7 @@ test('空库导入后保留一份报告与另一项暂停任务，重启回查�
     expect(members.some(member => member.confirmedSelf)).toBe(false)
     const models = await page.evaluate(() => window.whomi.ai.listModels())
     expect(models.filter(model => model.enabled)).toHaveLength(0)
-    await button('对话洞察').click()
+    await button('会话洞察列表').click()
     await page.getByRole('button', { name: new RegExp('会话洞察 #' + second.id + '$') }).click()
     await button('你先听 ta 讲完').click()
     const reopened = page.getByRole('region', { name: '引用聊天记录' }).locator('[data-citation=true]')

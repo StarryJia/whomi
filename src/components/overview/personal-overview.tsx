@@ -1,5 +1,14 @@
+import Alert from 'antd/es/alert'
+import { ReadingCard } from '../../../packages/whomi-ui'
+import Descriptions from 'antd/es/descriptions'
+import Empty from 'antd/es/empty'
+import Flex from 'antd/es/flex'
+import Form from 'antd/es/form'
+import Spin from 'antd/es/spin'
+import TextArea, { type TextAreaRef } from 'antd/es/input/TextArea'
+import Button from '../ui/button'
 import { useEffect, useId, useRef, type RefObject, type ReactNode } from 'react'
-import { ArrowLeft, ArrowRight, ChevronRight, FileInput, MessageSquare, Sparkles, ThumbsDown, ThumbsUp } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ChevronRight, FileInput, MessageSquare, ThumbsDown, ThumbsUp } from 'lucide-react'
 import type { OverviewData, PreferenceEstimate, SourceReference, SparkDiscovery, SparkScene } from './types'
 import type { useOverviewFeedback } from './use-overview-feedback'
 import { dimensionKeys, type InsightDimensions } from '../../shared/conversation-insights'
@@ -19,9 +28,9 @@ interface PersonalOverviewProps {
   hasRelationshipObservations?: boolean
   conversationTitle?: string
   onOpenConversation?: () => void
-  onOpenReport?: () => void
+  onOpenReport?: (triggerId: string) => void
   onImport: () => void
-  onOpenSource: (source: SourceReference) => void
+  onOpenSource: (source: SourceReference, triggerId: string) => void
   isSourceAvailable: (source: SourceReference) => boolean
   feedback: ReturnType<typeof useOverviewFeedback>
 }
@@ -56,23 +65,23 @@ function contextualScenes(discovery: SparkDiscovery) {
       source.conversationId && source.messageId)))
 }
 
-function SourceRow({ source, onOpen, available }: { source: SourceReference; onOpen: (source: SourceReference) => void; available: boolean }) {
-  return <button type="button" className="overview-source-row" aria-disabled={!available}
-    onClick={() => { if (available) onOpen(source) }}>
+function SourceRow({ id, source, onOpen, available }: { id: string; source: SourceReference; onOpen: PersonalOverviewProps['onOpenSource']; available: boolean }) {
+  return <Button type="text" className="overview-source-row" id={id} aria-disabled={!available}
+    onClick={() => { if (available) onOpen(source, id) }}>
     <MessageSquare aria-hidden="true" />
     <strong>{source.title}</strong>
     <span className="overview-source-context">{source.context}</span>
     {!available && <span className="overview-source-unavailable">原文暂不可用</span>}
     <ChevronRight className="overview-source-arrow" aria-hidden="true" />
-  </button>
+  </Button>
 }
 
 function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvailable }: {
   discovery: SparkDiscovery; scenes: readonly SparkScene[]; feedback: ReturnType<typeof useOverviewFeedback>
-  onOpenSource: (source: SourceReference) => void; isSourceAvailable: (source: SourceReference) => boolean
+  onOpenSource: PersonalOverviewProps['onOpenSource']; isSourceAvailable: (source: SourceReference) => boolean
 }) {
   const id = useId()
-  const commentRef = useRef<HTMLTextAreaElement>(null)
+  const commentRef = useRef<TextAreaRef>(null)
   const entry = feedback.get(discovery.id)
   const sources = discovery.sources.filter((source) => scenes.some((scene) => scene.sourceIds.includes(source.id)))
   const unavailableSource = sources.some((source) => source.unavailable || !isSourceAvailable(source))
@@ -83,34 +92,35 @@ function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvail
     <div className="overview-spark-scenes">
       {scenes.map((scene, index) => <div key={`${scene.title}-${index}`} className="overview-spark-scene" role="group" aria-label={scene.title}>
         <h4>{scene.title}</h4>
-        <dl>
-          <div><dt>当时的背景</dt><dd>{scene.context}</dd></div>
-          <div><dt>你们的交流</dt><dd>{scene.interaction}</dd></div>
-          <div><dt>你的回应</dt><dd>{scene.behavior}</dd></div>
-        </dl>
+        <Descriptions column={1} colon={false} items={[
+          { key: 'context', label: '当时的背景', children: scene.context },
+          { key: 'interaction', label: '你们的交流', children: scene.interaction },
+          { key: 'behavior', label: '你的回应', children: scene.behavior },
+        ]} />
       </div>)}
     </div>
     <p className="overview-spark-observation">{discovery.observation}</p>
     {discovery.qualification && <p className="overview-spark-qualification">{discovery.qualification}</p>}
     <div className="overview-spark-sources" role="group" aria-label="相关原文">
       <h4>相关原文</h4>
-      {sources.map((source) => <SourceRow key={source.id} source={source} onOpen={onOpenSource}
+      {sources.map((source) => <SourceRow key={source.id} id={`overview-source-${discovery.id}-${source.id}`} source={source} onOpen={onOpenSource}
         available={!source.unavailable && isSourceAvailable(source)} />)}
       {unavailableSource && <p className="overview-source-notice">原文暂不可用，这条观察仍待核对。</p>}
     </div>
-    <form className="overview-feedback" onSubmit={(event) => { event.preventDefault(); void feedback.submit(discovery.id) }}>
-      <div className="overview-feedback-actions" role="group" aria-label="对这条发现的看法">
-        <button type="button" aria-pressed={entry.draft.vote === 'agree'} onClick={() => feedback.toggleVote(discovery.id, 'agree')}>
+    <Form className="overview-feedback" layout="vertical" onFinish={() => { void feedback.submit(discovery.id) }}>
+      <Flex className="overview-feedback-actions" wrap gap={12} role="group" aria-label="对这条发现的看法">
+        <Button color={entry.draft.vote === 'agree' ? 'primary' : 'default'} variant="outlined" aria-pressed={entry.draft.vote === 'agree'} onClick={() => feedback.toggleVote(discovery.id, 'agree')}>
           <ThumbsUp aria-hidden="true" />赞同
-        </button>
-        <button type="button" aria-pressed={entry.draft.vote === 'disagree'} onClick={() => feedback.toggleVote(discovery.id, 'disagree')}>
+        </Button>
+        <Button color={entry.draft.vote === 'disagree' ? 'primary' : 'default'} variant="outlined" aria-pressed={entry.draft.vote === 'disagree'} onClick={() => feedback.toggleVote(discovery.id, 'disagree')}>
           <ThumbsDown aria-hidden="true" />不赞同
-        </button>
-        <button type="button" onClick={() => commentRef.current?.focus()}><MessageSquare aria-hidden="true" />说说看法</button>
-      </div>
-      <label htmlFor={`${id}-comment`}>我的补充</label>
-      <textarea ref={commentRef} id={`${id}-comment`} rows={2} value={entry.draft.comment} placeholder="说说你的看法，也可以补充当时的情境。"
-        onChange={(event) => feedback.setComment(discovery.id, event.target.value)} />
+        </Button>
+        <Button onClick={() => commentRef.current?.focus()}><MessageSquare aria-hidden="true" />说说看法</Button>
+      </Flex>
+      <Form.Item label="我的补充" htmlFor={`${id}-comment`}>
+        <TextArea ref={commentRef} id={`${id}-comment`} rows={2} value={entry.draft.comment} placeholder="说说你的看法，也可以补充当时的情境。"
+          onChange={(event) => feedback.setComment(discovery.id, event.target.value)} />
+      </Form.Item>
       <div className="overview-feedback-footer">
         <div className="overview-feedback-state" role="status" aria-live="polite">
           {!feedback.canSave && <span>暂时无法保存，草稿仅保留在本次浏览中。</span>}
@@ -123,12 +133,12 @@ function SparkArticle({ discovery, scenes, feedback, onOpenSource, isSourceAvail
           {entry.receipt?.analysis === 'pending' && <span className="overview-feedback-analysis">待后续分析</span>}
         </div>
         <div className="overview-feedback-submit">
-          {entry.error && <button type="button" disabled={entry.submitting || !feedback.canSave}
-            onClick={() => { void feedback.retry(discovery.id) }}>重试上次提交</button>}
-          <button type="submit" disabled={entry.submitting || !feedback.canSave || !entry.isDirty}>提交反馈</button>
+          {entry.error && <Button disabled={entry.submitting || !feedback.canSave}
+            onClick={() => { void feedback.retry(discovery.id) }}>重试上次提交</Button>}
+          <Button type="primary" htmlType="submit" disabled={entry.submitting || !feedback.canSave || !entry.isDirty}>提交反馈</Button>
         </div>
       </div>
-    </form>
+    </Form>
   </article>
 }
 
@@ -149,33 +159,46 @@ export function PersonalOverview({ data, concealed = false, status = 'ready', re
   const noRecords = !data || data.materialStatus === 'none'
   const noAnalysis = data?.materialStatus === 'unanalysed'
   return <div className="personal-overview">
-    <button type="button" className="overview-return" aria-label="返回封面" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</button>
-    <h1 ref={headingRef} tabIndex={-1}>个人总览</h1>
-    <section className="overview-personality" aria-labelledby="overview-personality-title">
-      <div className="overview-personality-header"><h2 id="overview-personality-title">你的人格倾向</h2>
-        {!concealed && status === 'ready' && hasKnownPreferences && <div className="overview-estimate"><span className="overview-estimate-label">当前推测</span>
-          <strong className="overview-type" aria-label="当前推测类型">{summary}</strong></div>}
-      </div>
+    <Flex className="overview-header" align="center" gap={12}>
+      <Button type="text" className="overview-return" aria-label="返回封面" onClick={onReturnToCover}><ArrowLeft aria-hidden="true" />返回</Button>
+      <h1 ref={headingRef} tabIndex={-1}>个人总览</h1>
+    </Flex>
+    <ReadingCard className="overview-personality" role="region" aria-labelledby="overview-personality-title"
+      title={<Flex wrap align="center" justify="space-between" gap={8}>
+        <h2 id="overview-personality-title">你的人格倾向</h2>
+        {!concealed && status === 'ready' && hasKnownPreferences && <Flex align="center" gap={10}>
+          <span className="overview-estimate-label">当前推测</span>
+          <strong className="overview-type" aria-label="当前推测类型">{summary}</strong>
+        </Flex>}
+      </Flex>}>
       {concealed ? <div className="overview-preferences">{dimensionKeys.map(axis => <div key={axis} className="overview-preference-row">
         <strong>{personalityDimensions[axis].name}</strong><span className="overview-masked-value" aria-hidden="true" /></div>)}</div>
-      : status !== 'ready' ? <div className="overview-start" role={status === 'loading' ? 'status' : undefined}>
-        {status === 'loading' ? '正在读取个人总览…' : <>{readingError !== null && <ExceptionNotice {...(readingError ?? { title: '读取总览失败。' })} />} <button className="page-secondary" type="button" onClick={retry}>重试</button></>}
-      </div> : <>{noRecords || noAnalysis ? <div className="overview-start">
-        <p>{noRecords ? '导入一段聊天，回看自己在不同关系里的习惯。' : conversationTitle ? <>从「{conversationTitle}」开始，生成第一份会话洞察。</> : '选择一段聊天，生成第一份会话洞察。'}</p>
-        {(noRecords || onOpenConversation) && <button type="button" className="page-primary" onClick={noRecords ? onImport : onOpenConversation}>
-          {noRecords ? <FileInput aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}{noRecords ? '导入聊天记录' : '打开会话整理'}</button>}
-      </div> : data?.materialStatus === 'partial' && <p className="overview-material-note">当前观察仅来自已分析的部分记录。</p>}
-      <div className="overview-preferences">
-        {dimensionKeys.map(axis => <PreferenceRow key={axis} axis={axis} estimate={data?.preferences?.[personalityDimensions[axis].id] ?? unknownEstimate} />)}
-      </div>
-      {!noRecords && onOpenReport && !hasRelationshipObservations && <button className="overview-return" type="button" onClick={onOpenReport}>查看对话洞察<ChevronRight aria-hidden="true" /></button>}
-      {children}</>}
-      </section>
-      <section className="overview-sparks" aria-labelledby="overview-sparks-title">
-        <div className="overview-sparks-header"><h2 id="overview-sparks-title"><span>Spark</span> · 不一样的自己</h2><div aria-hidden="true" /></div>
-        {!concealed && status === 'ready' && (visibleDiscoveries.length ? visibleDiscoveries.map(({ discovery, scenes }) => <SparkArticle key={discovery.id}
+      : status !== 'ready' ? <Flex wrap align="center" justify="center" gap={12} role={status === 'loading' ? 'status' : undefined}>
+        {status === 'loading' ? <><Spin /><span>正在读取个人总览…</span></> : <>
+          {readingError !== null && <ExceptionNotice {...(readingError ?? { title: '读取总览失败。' })} />}
+          <Button onClick={retry}>重试</Button>
+        </>}
+      </Flex> : <>
+        {noRecords || noAnalysis ? <Alert className="overview-start" variant="filled" role="note"
+          title={noRecords ? '导入一段聊天，回看自己在不同关系里的习惯。' : conversationTitle ? <>从「{conversationTitle}」开始，生成第一份会话洞察。</> : '选择一段聊天，生成第一份会话洞察。'}
+          action={(noRecords || onOpenConversation) && <Button type="primary" onClick={noRecords ? onImport : onOpenConversation}
+            icon={noRecords ? <FileInput size={17} aria-hidden="true" /> : <ArrowRight size={17} aria-hidden="true" />}>
+            {noRecords ? '导入聊天记录' : '打开会话整理'}
+          </Button>} /> : data?.materialStatus === 'partial' && <p className="overview-material-note">当前观察仅来自已分析的部分记录。</p>}
+        <div className="overview-preferences">
+          {dimensionKeys.map(axis => <PreferenceRow key={axis} axis={axis} estimate={data?.preferences?.[personalityDimensions[axis].id] ?? unknownEstimate} />)}
+        </div>
+        {!noRecords && onOpenReport && !hasRelationshipObservations && <Button className="overview-return" id="overview-report" type="link"
+          onClick={event => onOpenReport(event.currentTarget.id)}>查看会话洞察<ChevronRight aria-hidden="true" /></Button>}
+        {children}
+      </>}
+    </ReadingCard>
+    <ReadingCard className="overview-sparks" role="region" aria-labelledby="overview-sparks-title"
+      title={<h2 id="overview-sparks-title"><span>Spark</span> · 不一样的自己</h2>}>
+      {!concealed && status === 'ready' && (visibleDiscoveries.length
+        ? visibleDiscoveries.map(({ discovery, scenes }) => <SparkArticle key={discovery.id}
           discovery={discovery} scenes={scenes} feedback={feedback} onOpenSource={onOpenSource} isSourceAvailable={isSourceAvailable} />)
-          : <div className="overview-spark-empty"><Sparkles className="spark-mark" aria-hidden="true" /><p>还没有可查看的发现。<small>这里收藏有聊天片段作为依据的观察。</small></p></div>)}
-      </section>
+        : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有可查看的发现。" />)}
+    </ReadingCard>
   </div>
 }

@@ -1,3 +1,5 @@
+import Alert from 'antd/es/alert'
+import Button from './button'
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { ChevronDown, CircleAlert, X } from 'lucide-react'
@@ -70,15 +72,18 @@ function ExceptionNoticeCard({ notice, dismiss }: { notice: Notice; dismiss: () 
   const detailId = useId()
   const [expanded, setExpanded] = useState(false)
   return <li className="exception-notice">
-    <div className="exception-notice-header">
-      <CircleAlert className="exception-notice-symbol" aria-hidden="true" size={18} />
-      <span className="exception-notice-title" role="alert">{notice.title}</span>
-      <button type="button" className="exception-notice-control" aria-label="关闭提醒" onClick={dismiss}><X aria-hidden="true" size={16} /></button>
-    </div>
-    {notice.body}
-    {notice.detail && <p id={detailId} className="exception-notice-detail" hidden={!expanded}>{notice.detail}</p>}
-    {notice.detail && <button type="button" className="exception-notice-control exception-notice-disclosure" aria-label={expanded ? '收起详情' : '展开详情'}
-      aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}><ChevronDown aria-hidden="true" size={14} /></button>}
+    <Alert role="presentation" type="error"
+      title={<div className="exception-notice-header">
+        <CircleAlert className="exception-notice-symbol" aria-hidden="true" size={18} />
+        <span className="exception-notice-title" role="alert">{notice.title}</span>
+        <Button type="text" className="exception-notice-control" aria-label="关闭提醒" onClick={dismiss}><X aria-hidden="true" size={16} /></Button>
+      </div>}
+      description={notice.body || notice.detail ? <>
+        {notice.body}
+        {notice.detail && <p id={detailId} className="exception-notice-detail" hidden={!expanded}>{notice.detail}</p>}
+        {notice.detail && <Button type="text" className="exception-notice-control exception-notice-disclosure" aria-label={expanded ? '收起详情' : '展开详情'}
+          aria-expanded={expanded} aria-controls={detailId} onClick={() => setExpanded(value => !value)}><ChevronDown aria-hidden="true" size={14} /></Button>}
+      </> : undefined} />
   </li>
 }
 
@@ -157,7 +162,8 @@ export function ExceptionNoticeProvider({ children }: { children: ReactNode }) {
     if (!state.dismissed.has(notice.key) && !notices.has(notice.key)) notices.set(notice.key, notice)
   }
   const layer = layers.at(-1)
-  const viewport = notices.size ? <ExceptionNoticeViewport layer={layer} notices={[...notices.values()]} dismiss={dismiss} /> : null
+  const overlay = layer?.hasAttribute('data-inline-notices') ? undefined : layer
+  const viewport = notices.size ? <ExceptionNoticeViewport layer={overlay} notices={[...notices.values()]} dismiss={dismiss} /> : null
   return <ExceptionNotices.Provider value={context}>
     {children}
     {layer ? createPortal(viewport, layer) : viewport}

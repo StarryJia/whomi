@@ -227,23 +227,25 @@ describe('data location authorization', () => {
     const install = join(root, 'Whomi'), second = join(root, 'second')
     await Promise.all([mkdir(install), mkdir(second)])
     const openPath = vi.fn(async (_path: string) => '')
+    const revealFile = vi.fn((_path: string) => {})
     const receipts = { find: async () => undefined, acknowledge: async () => {} }
     const getImport = async () => { throw new BoundaryError('IMPORT_NOT_FOUND') }
     let { journal } = journalFixture(install)
     try {
       await service.relocateStorage(1, (await service.issueChoice(1, first)).token)
-      const imports = createJournalImportDiagnostics(journal, openPath, getImport, receipts)
+      const imports = createJournalImportDiagnostics(journal, revealFile, getImport, receipts)
       await imports.report({ phase: 'parse', code: 'INVALID_RECORD', jobId: '11' })
       await imports.open('11')
-      const originalExport = openPath.mock.lastCall![0]
+      const originalExport = revealFile.mock.lastCall![0]
       await journal.close()
       const resumed = createStorageLocationService({ userDataPath: source, stopServices: async () => {}, resumeServices: async () => {} })
       await resumed.relocateStorage(1, (await resumed.issueChoice(1, second)).token)
       expect((await resolveStorageSelection(source)).path).toBe(second)
       journal = journalFixture(install).journal
       expect(await journal.openLogDirectory(openPath)).toBe(join(install, 'logs'))
-      await createJournalImportDiagnostics(journal, openPath, getImport, receipts).open('11')
-      expect(openPath.mock.lastCall![0]).toBe(originalExport)
+      await createJournalImportDiagnostics(journal, revealFile, getImport, receipts).open('11')
+      expect(openPath.mock.calls).toEqual([[join(install, 'logs')]])
+      expect(revealFile.mock.calls).toEqual([[originalExport], [originalExport]])
       expect((await readExport(originalExport)).records).toContainEqual(expect.objectContaining({ event: 'import.failure', taskId: '11' }))
       for (const path of [source, first, second]) expect(await readdir(path)).not.toContain('logs')
     } finally { await journal.close() }

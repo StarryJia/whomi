@@ -105,6 +105,7 @@ test('Windows data storage and import use installation logs across data changes 
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await app.evaluate(({ shell, dialog }, { file, nativeFolder }) => {
       globalThis.logOpens = []
+      shell.showItemInFolder = path => { globalThis.logOpens.push({ path, selected: true }) }
       const open = shell.openPath
       shell.openPath = async path => {
         const result = path === nativeFolder ? await open(path) : ''
@@ -116,11 +117,11 @@ test('Windows data storage and import use installation logs across data changes 
   }
   async function openStorage() {
     await button('设置').click()
-    await button('关于 Whomi').click()
+    await page.getByRole('tab', { name: '关于 Whomi', exact: true }).click()
     await expect(page.getByRole('region', { name: '关于 Whomi', exact: true }).getByRole('button', { name: /日志/ })).toHaveCount(0)
-    await button('数据存储').click()
+    await page.getByRole('tab', { name: '数据存储', exact: true }).click()
     const storage = page.getByRole('region', { name: '数据存储', exact: true })
-    await expect(storage.getByRole('button', { name: '打开本次运行日志', exact: true })).toBeVisible()
+    await expect(storage.getByRole('button', { name: '定位本次运行日志', exact: true })).toBeVisible()
     await expect(storage.getByRole('button', { name: '打开错误日志目录', exact: true })).toBeVisible()
   }
   const lastOpen = () => app.evaluate(() => globalThis.logOpens.at(-1))
@@ -208,10 +209,10 @@ test('Windows data storage and import use installation logs across data changes 
     const failure = page.getByRole('region', { name: '导入失败' })
     await expect(failure).toBeVisible()
     const importJob = await page.evaluate(() => localStorage.getItem('whomi:import-job'))
-    await failure.getByRole('button', { name: '查看错误日志' }).click()
+    await failure.getByRole('button', { name: '定位本次操作日志' }).click()
     const { operationId } = await page.evaluate(id => window.whomi.getImport(id), importJob)
     const directLog = join(logs, 'exports', 'operation-' + operationId + '.jsonl')
-    await expect.poll(lastOpen).toEqual({ path: directLog, result: '' })
+    await expect.poll(lastOpen).toEqual({ path: directLog, selected: true })
     const imported = await operationSlice(directLog, operationId, 'failed')
     expect(imported.some(row => row.taskId === importJob && row.event === 'import.failure')).toBe(true)
     await writeFile(info.outputPath('log-locations.json'), JSON.stringify({ executablePath, install, profile, data, logs, directLog }, null, 2))
@@ -233,9 +234,10 @@ test('Windows data storage and import use installation logs across data changes 
     expect(JSON.stringify([...records, ...imported])).not.toContain(privateMarker)
     await expect(page.getByText(previousDataLogs, { exact: false })).toHaveCount(0)
     await page.screenshot({ path: info.outputPath('storage-install-logs.png') })
-    await button('打开本次运行日志').click()
+    await button('定位本次运行日志').click()
     await expect.poll(async () => basename((await lastOpen()).path)).toMatch(/^boot-.+\.jsonl$/)
     const bootPath = (await lastOpen()).path
+    expect(await lastOpen()).toEqual({ path: bootPath, selected: true })
     const [boot, ...bootRows] = await jsonlRecords(bootPath)
     expect(bootPath).toBe(join(logs, 'exports', 'boot-' + boot.bootId + '.jsonl'))
     expect(boot).toMatchObject({ event: 'export.manifest', scope: 'boot', outcome: 'running', complete: false })
@@ -386,8 +388,28 @@ test('data storage opens installation logs with the data service offline', async
       await globalThis.__whomiRuntimeProbe.close()
     })
     await button('设置').click()
-    await button('数据存储').click()
-    await expect(button('重新读取设置')).toBeVisible()
+    const retry = button('重新读取设置')
+    const failure = page.getByRole('listitem').filter({ hasText: '无法读取设置' })
+    for (const size of ['normal', 'minimum']) {
+      const viewport = await app.evaluate(({ BrowserWindow }, size) => {
+        const win = BrowserWindow.getAllWindows()[0]
+        if (size === 'minimum') win.setSize(...win.getMinimumSize())
+        return win.getContentSize()
+      }, size)
+      await expect.poll(() => page.evaluate(() => [innerWidth, innerHeight])).toEqual(viewport)
+      for (const name of ['关于 Whomi', '数据存储']) {
+        await page.getByRole('tab', { name, exact: true }).click()
+        await expect(failure).toBeVisible()
+        await expect(retry).toBeInViewport({ ratio: 1 })
+        await failure.getByRole('button', { name: '关闭提醒' }).click()
+        await expect(failure).toHaveCount(0)
+        await expect(retry).toBeInViewport({ ratio: 1 })
+        await retry.click()
+        await expect(failure).toBeVisible()
+        await expect(retry).toBeInViewport({ ratio: 1 })
+        await page.screenshot({ path: info.outputPath(size + (name === '数据存储' ? '-storage-retry.png' : '-about-retry.png')) })
+      }
+    }
     await button('打开错误日志目录').click()
     await expect.poll(() => app.evaluate(() => globalThis.openedLogFolder)).toBe(join(profile, 'logs'))
     const records = await activeJournal(join(profile, 'logs'))

@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN" class="whomi-ui">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Whomi · 一个来自日常对话的片段</title>
+<link rel="stylesheet" href="theme.css">
+<style>
+* { box-sizing:border-box }
+body { margin:0 }
+#site-example { min-height:100svh; display:flex; flex-direction:column; position:relative; isolation:isolate; overflow:hidden; padding:44px clamp(24px,8vw,136px) 22px }
+header,main,footer { width:100%; max-width:1152px; margin-inline:auto }
+header,footer { display:flex; align-items:center; justify-content:space-between; font-size:var(--whomi-font-size-sm); color:var(--whomi-text-muted) }
+.brand { display:flex; align-items:center; mix-blend-mode:multiply }
+.brand img { width:50px; height:auto; margin-left:-5px }
+.brand img+img { width:112px; margin-left:-3px }
+header span { letter-spacing:.1em }
+main { display:grid; grid-template-columns:1fr 1fr; align-items:center; gap:5vw; flex:1; padding:56px 0 90px }
+h1 { font-size:clamp(42px,4.8vw,78px); line-height:1.22; margin:0; color:#2c243a; font-weight:700 }
+h1 em { font-style:normal; color:var(--whomi-accent) }
+.copy p { font-size:clamp(16px,1.4vw,21px); line-height:1.85; color:#493f52; margin:24px 0 32px; max-width:23em; text-wrap:pretty }
+#read { min-height:48px; padding:0 23px; font-weight:600; font-size:16px; border-radius:99px }
+#read svg { width:18px; height:18px; margin-left:6px }
+.window { padding:14px; max-width:510px; width:100%; justify-self:end }
+.controls { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:2px 6px 16px 12px; font-size:14px; font-weight:600 }
+.w-toolbar { display:flex; gap:2px; padding:4px }
+.window .w-toolbar button { min-height:34px; padding-inline:16px }
+[hidden] { display:none!important }
+.paper { padding:clamp(20px,2vw,36px); min-height:312px; display:flex; flex-direction:column; justify-content:center; gap:12px }
+.paper p { font-size:16px; line-height:1.7; margin:0 }
+.paper small { font-size:var(--whomi-font-size-sm); color:var(--whomi-text-muted) }
+#original p { max-width:89%; background:var(--whomi-hover); border-radius:var(--whomi-radius-bubble); padding:10px 16px; align-self:start }
+#original p.reply { color:var(--whomi-bubble-text); background:var(--whomi-bubble-self); align-self:end }
+#insight h2 { font-size:24px; line-height:1.4; margin:0 }
+#insight small { color:var(--whomi-focus) }
+#insight blockquote { font-size:15px; margin:0 0 4px; border-left:3px solid #f68b65; padding:3px 12px; line-height:1.7 }
+.river { position:absolute; z-index:-1; width:100%; height:33%; bottom:0; left:0; pointer-events:none }
+@media(max-width:780px){
+ #site-example { padding:36px 20px 20px }
+ main { grid-template-columns:1fr; gap:34px; padding:32px 0 64px }
+ h1 { font-size:clamp(36px,8.8vw,50px) }
+ .copy p { margin:16px 0 20px; font-size:15px; max-width:30em }
+ .window { justify-self:center; padding:10px }
+ .controls { padding:2px 3px 12px 6px }
+ .window .w-toolbar button { padding-inline:10px }
+ .paper { padding:16px; min-height:292px }
+ .paper p { font-size:15px }
+ .brand img { width:40px }
+ .brand img+img { width:92px }
+ .river { height:16% }
+}
+@media(max-width:365px){.controls { flex-wrap:wrap } footer { font-size:12px } }
+</style>
+<body>
+<div id="site-example" class="w-canvas">
+  <header><div class="brand"><img src="whomi-symbol.png" alt=""><img src="whomi-wordmark.png" alt="Whomi"></div><span>网页示例</span></header>
+  <main>
+    <section class="copy">
+      <h1>在聊天里，<br>重新认识<em>自己。</em></h1>
+      <p>一句「那就不赶船了」，藏着你照顾朋友的方式。<br>和 Whomi 一起，回看那天的对话。</p>
+      <button class="w-button-primary" id="read"><span>看看这句话</span><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+    </section>
+    <section class="w-glass window" aria-label="江边的约定">
+      <div class="controls">
+        <span>江边的约定</span>
+        <div class="w-toolbar" role="group" aria-label="阅读视图">
+          <button class="w-button w-nav-item" data-view="original" aria-pressed="true" aria-controls="original">聊天原文</button>
+          <button class="w-button w-nav-item" data-view="insight" aria-pressed="false" aria-controls="insight">会话洞察</button>
+        </div>
+      </div>
+      <div aria-live="polite">
+        <section class="paper w-reading" id="original">
+          <small>林夏　周五 18:34</small>
+          <p>四点半吧。最近修路，怕赶不上你们那班船。</p>
+          <p class="reply">那就不赶船了。我们在南岸走走，桥底下有一条小路。</p>
+          <p>可你不是想拍对岸的灯塔吗？</p>
+        </section>
+        <section class="paper w-reading" id="insight" hidden>
+          <small>关于你</small>
+          <h2>你先替她拿掉了倒计时</h2>
+          <blockquote>那就不赶船了。我们在南岸走走，桥底下有一条小路。</blockquote>
+          <p>林夏担心赶不上船。你把坐船换成了散步，少了一班必须赶上的船，也给她留出了慢慢来的时间。</p>
+        </section>
+      </div>
+    </section>
+  </main>
+  <svg aria-hidden="true" class="river" viewBox="0 0 1400 260" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="mist" x2="0" y2="1"><stop stop-color="#eb9a7a" stop-opacity=".55"/><stop offset="1" stop-color="#fffaf4" stop-opacity=".18"/></linearGradient>
+      <linearGradient id="blue" x2="0" y2="1"><stop stop-color="#9dace3" stop-opacity=".46"/><stop offset="1" stop-color="#f8faff" stop-opacity=".45"/></linearGradient>
+    </defs>
+    <path d="M0 70Q140 117 390 120T900 131T1400 77V260H0Z" fill="url(#blue)"/>
+    <path d="M0 108Q390 164 680 117T1120 53T1400 79V260H0Z" fill="url(#mist)"/>
+    <g fill="none" stroke="white" stroke-width="2" opacity=".72" stroke-linecap="round"><path d="M0 109Q390 165 680 118T1120 54T1400 80"/><path d="M175 156h68m25 0h43m67 30h62m33 0h16m-256 7h63m540-34h65m-12 19h32m179-76h90m-61 14h98m-25 33h44"/></g>
+  </svg>
+  <footer><span>Whomi</span><span>虚构对话 · 离线互动示例</span></footer>
+</div>
+<script>
+const read = document.querySelector('#read')
+const controls = document.querySelectorAll('[data-view]')
+function show(view) {
+  for (const button of controls) {
+    const active = button.dataset.view === view
+    button.setAttribute('aria-pressed', String(active))
+    document.getElementById(button.dataset.view).hidden = !active
+  }
+  read.firstElementChild.textContent = view === 'original' ? '看看这句话' : '回看聊天原文'
+}
+for (const button of controls) button.onclick = () => show(button.dataset.view)
+read.onclick = () => {
+  show(document.getElementById('original').hidden ? 'original' : 'insight')
+  if (matchMedia('(max-width:780px)').matches) document.querySelector('.window').scrollIntoView({block:'nearest'})
+}
+</script>
+</body></html>

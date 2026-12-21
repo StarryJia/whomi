@@ -9,7 +9,7 @@ import { sourceMessages } from './fixtures/moving-chat.mjs'
 test('从空总览导入记录，调整三个分栏，在宽窄窗口发送、重试并保留草稿', async () => {
   test.setTimeout(150000)
   const directory = await mkdtemp(join(tmpdir(), 'whomi-runtime-overview-panes-'))
-  const evidence = resolve('release/handoff-validation/overview-panes-status')
+  const evidence = process.env.UX_RESULTS ? test.info().outputPath('screenshots') : resolve('release/handoff-validation/overview-panes-status')
   let pending
   const server = createServer((req, res) => { req.resume(); req.on('end', () => { pending = res }) })
   let app, page

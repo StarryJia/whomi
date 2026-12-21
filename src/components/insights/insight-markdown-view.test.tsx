@@ -53,6 +53,7 @@ it('四维线索都不足时逐字显示问号，无风险提示时不占用提�
     dimensions={{ EI: unknown, SN: unknown, TF: unknown, JP: unknown }} />)
   expect(container.querySelector('aside')).toBeNull()
   const letters = container.querySelector('.insight-prediction-letters')!
+  expect(container.querySelector('.insight-prediction-label')).toHaveTextContent('MBTI 倾向 · 线索不足')
   expect(letters.textContent).toBe('????')
   expect(letters.querySelectorAll('.insight-prediction-unknown')).toHaveLength(4)
   expect(letters.querySelector('.insight-prediction-mild')).toBeNull()

@@ -52,7 +52,7 @@ describe('个人总览', () => {
     expect(screen.queryByLabelText('当前推测类型')).toBeNull()
     expect(screen.getAllByText('尚待了解')).toHaveLength(4)
     expect(openReport).not.toHaveBeenCalled()
-    await userEvent.click(screen.getByRole('button', { name: '查看对话洞察' }))
+    await userEvent.click(screen.getByRole('button', { name: '查看会话洞察' }))
     expect(openReport).toHaveBeenCalledOnce()
   })
 

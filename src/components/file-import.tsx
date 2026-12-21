@@ -1,3 +1,7 @@
+import { ReadingCard } from '../../packages/whomi-ui'
+import Flex from 'antd/es/flex'
+import Result from 'antd/es/result'
+import Button from './ui/button'
 import { useEffect, useLayoutEffect, useRef, useState, type DragEvent } from 'react'
 import { BookOpen, Download, FolderOpen } from 'lucide-react'
 import clsx from 'clsx'
@@ -6,7 +10,7 @@ import type { ImportFailurePhase } from '../shared/import-contract'
 import { useImportWorkflow } from '../data/use-import'
 import { ConversationChoices } from './import/import-candidates'
 import { ImportProgress } from './import/import-progress'
-import { ImportStateMark } from './import/import-artwork'
+import { ImportPending } from './import/import-artwork'
 import { useExceptionNotice, useExceptionNoticeDismissed } from './ui/exception-notices'
 import './import/import.css'
 
@@ -123,68 +127,68 @@ export function ImportWorkspace({ api, onOpenConversation, controller }: Pick<Im
       dragDepth.current = Math.max(0, dragDepth.current - 1)
       if (!dragDepth.current) setDragging(false)
     }} onDrop={dropFile}>
-    {!api && <input ref={input} className="visually-hidden" type="file" tabIndex={-1} aria-label="选择聊天记录文件"
-      onChange={event => { if (event.target.files) selectFiles(event.target.files); event.target.value = '' }} />}
+    <ReadingCard className="import-panel">
+      {!api && <input ref={input} className="visually-hidden" type="file" tabIndex={-1} aria-label="选择聊天记录文件"
+        onChange={event => { if (event.target.files) selectFiles(event.target.files); event.target.value = '' }} />}
 
-    {cancelling ? (
-      <div className="import-step import-step-centered" role="region" aria-label="取消导入">
-        <ImportStateMark />
-        <h2 aria-live="polite">正在取消导入</h2>
-        <progress className="import-meter" aria-label="取消导入进度" />
-      </div>
-    ) : failure ? (
-      <div className="import-step import-step-centered" role="region" aria-label="导入失败">
-        <ImportStateMark state="failed" />
-        <h2 ref={failureHeading} tabIndex={-1}>{failureTitle(failure.phase, failure.code)}</h2>
-        {noticeDismissed && logError && <p className="import-muted" role="status">{logError}</p>}
-        <div className="import-step-actions">
-          <button className="import-secondary" type="button" disabled={openingLog}
-            onClick={() => { void controller.openErrorLog() }}>查看错误日志</button>
-          <button className="import-primary" type="button" onClick={cancel}>取消导入</button>
+      {cancelling ? (
+        <div className="import-step import-step-centered" role="region" aria-label="取消导入">
+          <ImportPending title="正在取消导入" label="取消导入进度" />
         </div>
-      </div>
-    ) : showInitial ? (
-      <>
-        <button ref={choose} className="import-dropzone" type="button" aria-labelledby="import-picker-title" aria-describedby="import-picker-hint"
-          disabled={busy} aria-disabled={pickerOpen || undefined} onClick={() => { if (api) void controller.choose('files'); else input.current?.click() }}>
-          <Download className="import-art" size={44} strokeWidth={1.6} aria-hidden="true" />
-          <span className="import-picker-title" id="import-picker-title">
-            {dragging ? (api ? '松开以导入聊天记录' : '松开以选择文件') : filename ? '重新选择文件' : '选择文件'}
-          </span>
-          <span className="import-picker-hint" id="import-picker-hint">
-            {api ? '可多选，也可将聊天文件或文件夹拖到这里' : '或将一份聊天文件拖到这里'}
-          </span>
-        </button>
-        {api && <button className="import-folder" type="button" disabled={busy || pickerOpen}
-          onClick={() => { void controller.choose('directory') }}>
-          <FolderOpen size={17} aria-hidden="true" />选择文件夹
-        </button>}
-        <a className="import-guide" href={busy || pickerOpen ? undefined : 'https://whomi.fun/docs/import'}
-          aria-disabled={busy || pickerOpen || undefined} target="_blank" rel="noopener noreferrer">
-          <BookOpen size={19} strokeWidth={1.7} aria-hidden="true" />导入指引
-        </a>
-        {!api && <div className="import-picker-feedback">
-          <p className="import-muted">请在桌面应用中导入；此处仅预览文件选择。</p>
-          {filename && <p role="status"><span className="selected-filename">{filename}</span><span className="file-selection-note">已选择 · 尚未导入</span></p>}
-        </div>}
-      </>
-    ) : isSelection && snapshot ? (
-      <ConversationChoices key={snapshot.jobId} candidates={candidates} entries={snapshot.discovery?.entries} busy={busy}
-        onImport={ids => { void controller.commit([], ids) }} onCancel={cancel} />
-    ) : (scan || prepare || parse) && snapshot ? (
-      <div className="import-step import-step-centered" role="region" aria-label={parse ? '解析进度' : '导入准备'}>
-        <ImportStateMark />
-        <h2 aria-live="polite">{phaseTitle}</h2>
-        <progress className="import-meter" aria-label={parse ? '解析进度' : '查找聊天记录进度'} />
-        {parse && snapshot.status !== 'awaiting_confirmation' && <p className="import-muted">
-          已检查 {snapshot.counts.seen} 条记录 · 有效 {snapshot.counts.validRecords} 条 · 异常 {snapshot.counts.invalidRecords} 条
-        </p>}
-        <div className="import-step-actions">
-          <button className="import-secondary" type="button" onClick={cancel}>取消导入</button>
+      ) : failure ? (
+        <div className="import-step import-step-centered" role="region" aria-label="导入失败">
+          <Result status="warning"
+            title={<h2 ref={failureHeading} tabIndex={-1}>{failureTitle(failure.phase, failure.code)}</h2>}
+            subTitle={noticeDismissed && logError && <span role="status">{logError}</span>} />
+          <Flex className="import-step-actions" wrap justify="center" gap={12}>
+            <Button disabled={openingLog}
+              onClick={() => { void controller.openErrorLog() }}>定位本次操作日志</Button>
+            <Button type="primary" onClick={cancel}>取消导入</Button>
+          </Flex>
         </div>
-      </div>
-    ) : snapshot && (
-      <ImportProgress snapshot={snapshot} onCancel={cancel} onOpen={onOpenConversation} onReset={controller.reset} />
-    )}
+      ) : showInitial ? (
+        <Flex vertical gap={16}>
+          <Button ref={choose} className="import-dropzone" type="dashed" aria-labelledby="import-picker-title" aria-describedby="import-picker-hint"
+            disabled={busy} aria-disabled={pickerOpen || undefined} onClick={() => { if (api) void controller.choose('files'); else input.current?.click() }}>
+            <Download className="import-art" size={38} strokeWidth={1.6} aria-hidden="true" />
+            <span className="import-picker-title" id="import-picker-title">
+              {dragging ? (api ? '松开以导入聊天记录' : '松开以选择文件') : filename ? '重新选择文件' : '选择文件'}
+            </span>
+            <span className="import-picker-hint" id="import-picker-hint">
+              {api ? '可多选，也可将聊天文件或文件夹拖到这里' : '或将一份聊天文件拖到这里'}
+            </span>
+          </Button>
+          <Flex wrap justify="center" align="center" gap={12}>
+            {api && <Button className="import-folder" disabled={busy || pickerOpen}
+              icon={<FolderOpen size={17} aria-hidden="true" />} onClick={() => { void controller.choose('directory') }}>
+              选择文件夹
+            </Button>}
+            <a className="import-guide" href={busy || pickerOpen ? undefined : 'https://whomi.fun/docs/import'}
+              aria-disabled={busy || pickerOpen || undefined} target="_blank" rel="noopener noreferrer">
+              <BookOpen size={17} strokeWidth={1.7} aria-hidden="true" />导入指引
+            </a>
+          </Flex>
+          {!api && <div className="import-picker-feedback">
+            <p className="import-muted">请在桌面应用中导入；此处仅预览文件选择。</p>
+            {filename && <p role="status"><span className="selected-filename">{filename}</span><span className="file-selection-note">已选择 · 尚未导入</span></p>}
+          </div>}
+        </Flex>
+      ) : isSelection && snapshot ? (
+        <ConversationChoices key={snapshot.jobId} candidates={candidates} entries={snapshot.discovery?.entries} busy={busy}
+          onImport={ids => { void controller.commit([], ids) }} onCancel={cancel} />
+      ) : (scan || prepare || parse) && snapshot ? (
+        <div className="import-step import-step-centered" role="region" aria-label={parse ? '解析进度' : '导入准备'}>
+          <ImportPending title={phaseTitle} label={parse ? '解析进度' : '查找聊天记录进度'}>
+            {parse && snapshot.status !== 'awaiting_confirmation' &&
+              <>已检查 {snapshot.counts.seen} 条记录 · 有效 {snapshot.counts.validRecords} 条 · 异常 {snapshot.counts.invalidRecords} 条</>}
+          </ImportPending>
+          <Flex className="import-step-actions" justify="center">
+            <Button onClick={cancel}>取消导入</Button>
+          </Flex>
+        </div>
+      ) : snapshot && (
+        <ImportProgress snapshot={snapshot} onCancel={cancel} onOpen={onOpenConversation} onReset={controller.reset} />
+      )}
+    </ReadingCard>
   </section>
 }
