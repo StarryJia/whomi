@@ -114,11 +114,14 @@ it.each([
     // The adapter can recover text from raw records, so check the upstream output independently.
     for (const batchSize of [1, 500]) {
       const messages = []
+      const completionCounts = []
       for await (const event of withSnapshot(input, () => parser.parse({ filePath: entry, batchSize }))) {
         if (event.type === 'error') throw event.data
         if (event.type === 'messages') messages.push(...event.data)
+        if (event.type === 'done') completionCounts.push(event.data.messageCount)
       }
       expect(messages.map(m => [m.platformMessageId, m.content])).toEqual(expected)
+      expect(completionCounts).toEqual([expected.length])
     }
     const events = await collect(id, 'positive.json', input)
     expect(events.filter(e => e.type === 'issue')).toEqual([])

@@ -42,5 +42,5 @@
 - [node-gyp 的引擎要求](https://github.com/nodejs/node-gyp/blob/v13.2.0/package.json)提高了 Node.js 24 系列的最低版本。验证环境为 Windows x64、Node.js 24.24.0、npm 11.6.2。Electron 仍为 45.1.0。
 - npm 将多个调用方的共享依赖提升到同一位置。父包级覆盖一度使 `npm ls` 报版本规则冲突，现按依赖和版本范围统一约束。锁文件中生产包的名称、版本及完整性校验值未变。后续升级需复核覆盖规则并删除上游已解决的部分。
 - `temp@0.9.4` 的异步 `cleanup()` 依赖旧版 rimraf 回调接口。[安装补丁](../../scripts/patch-temp-cleanup.mjs)用 `callbackify` 适配 rimraf 6 并更新重试参数。仅安装开发工具时应用，写入前核对原件和修改后的 SHA-256。升级安装工具时需复查补丁并运行[清理回归](../../tests/quality/release-verification.test.mjs)。
-- 使用 npm 11.21.3 维护锁文件。该版本连续两次重算结果一致，与原锁文件相比仅调整 `peer` 标记。npm 11.6.2 可能删除可选的 `@emnapi` 记录，Windows 上即使 `npm ci` 成功，也可能遗漏其他平台需要的依赖。[打包脚本](../../scripts/desktop-dist.mjs)在安装前用 `npm ls --package-lock-only` 离线检查包括开发和可选依赖在内的完整锁文件。
+- 使用 npm 11.21.3 维护锁文件。该版本连续两次重算结果一致，与原锁文件相比仅调整 `peer` 标记。npm 11.6.2 可能删除可选的 `@emnapi` 记录，Windows 上即使 `npm ci` 成功，也可能遗漏其他平台需要的依赖。[打包脚本](../../scripts/desktop-dist.mjs)在安装前用 `npm ls --package-lock-only` 离线检查锁文件树，能发现现有 WASM 分支缺失的必需依赖。整条可选分支是否存在仍需在更新锁文件时复核。
 - 初次安装检查发现 Rolldown 可选 WASM 依赖锁记录缺失。补齐锁记录并核验 npm 官方包完整性后，严格安装、锁文件和实际安装树检查通过。全量、生产及锁文件审计均为零。自动化检查与验收状态见 [008](../planning/ideas/008-desktop-experience.md)。
