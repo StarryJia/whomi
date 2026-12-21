@@ -11,7 +11,7 @@
 | 005 | [问一问](ideas/005-ask.md) | 独立后续计划，需求与选型尚未开展 |
 | 006 | [心事屋](ideas/006-heart-room.md) | 独立后续计划，需求与选型尚未开展 |
 | 007 | [封面随机双语短句](ideas/007-bilingual-cover.md) | 待验收，十组同色双语题词已替代问候，返回封面时重新抽取 |
-| 008 | [桌面组件库改造](ideas/008-desktop-experience.md) | [PR #71](https://github.com/StarryJia/whomi/pull/71) 已合并。[生产依赖审计](../research/production-dependency-audit.md)的 21 项告警已在独立分支修复，待复核和重新验收正式安装包。 |
+| 008 | [桌面组件库改造](ideas/008-desktop-experience.md) | [PR #71](https://github.com/StarryJia/whomi/pull/71) 已合并。独立分支已完成[生产依赖](../research/production-dependency-audit.md)和[开发依赖](../research/development-dependency-audit.md)修复，全量审计归零，待复核。 |
 
 [产品上下文](../../PRODUCT.md)说明已有能力，[产品路线](../../ROADMAP.md)说明先后顺序，[界面约定](../../DESIGN.md)说明当前交互规则。主记录保存尚未解决的事项，不以代码合入、设计确认或工单发布代替验收。
 

@@ -30,10 +30,10 @@
 
 ## 打包及维护
 
-[Pi 的 SDK 入口和命令行入口](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/package.json)分开。命令行目录自带编译进 JavaScript 的依赖副本，npm 的版本覆盖无法更新它们。[打包配置](../../electron-builder.yml)排除该目录，[安装包检查](../../scripts/verify-release.mjs)在发现该目录内的文件时阻止交付。升级 Pi 时需核对入口及依赖声明，复审限定于 1.4.0 的覆盖，重跑生产审计和归档检查。
+[Pi 的 SDK 入口和命令行入口](https://github.com/earendil-works/pi/blob/v1.4.0/packages/coding-agent/package.json)分开。命令行目录自带编译进 JavaScript 的依赖副本，npm 的版本覆盖无法更新它们。[打包配置](../../electron-builder.yml)排除该目录，[安装包检查](../../scripts/verify-release.mjs)在发现该目录内的文件时阻止交付。后续[开发依赖审计](development-dependency-audit.md)将 Pi 父包级覆盖改为按共享依赖版本范围约束，未改变生产包版本。升级 Pi 时需复审入口和依赖约束，重跑生产审计和归档检查。
 
 ## 验证范围
 
 - npm 官方仓库的生产审计由 3 项严重、11 项高危、6 项中危、1 项低危降至 0。锁文件和安装后的生产树各自核对，`npm ls --omit=dev --all` 通过。首次锁文件解析遇到 Tiptap 同伴依赖冲突，整组对齐后解决。两次安装检查提示可选 WASM 包锁记录不一致，恢复主分支这部分记录后，`npm ci` 和独立空目录离线安装均通过。
-- 含开发工具的全量审计从 55 项降至 30 项，剩余 7 项严重、4 项高危、19 项中危。逐项核对均属于开发依赖，涉及 Vite、Vitest、打包与原生构建工具。需单独跟进开发服务器和构建环境安全。
+- 本轮全量审计从 55 项降至 30 项，剩余的 7 项严重、4 项高危、19 项中危均属于开发依赖，已在[开发依赖审计](development-dependency-audit.md)中处理。
 - [解析回归](../../tests/backend/parsers.test.ts)新增 ChatLab 和 Telegram 单聊跨块样例。[打包检查回归](../../tests/quality/release-verification.test.mjs)验证 SDK 入口可保留、内嵌依赖副本会被拒绝。实测结果及正式安装包验收边界见 [008](../planning/ideas/008-desktop-experience.md)。

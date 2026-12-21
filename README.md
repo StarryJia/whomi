@@ -83,7 +83,7 @@ Whomi 只读取你主动导入的聊天文件，请仅导入你有权处理的�
 
 ### 源码启动
 
-需要 Node.js 24.x：
+请使用 Node.js 24.15.0 或更高的 24.x 版本，以满足原生模块构建工具 node-gyp 的要求。
 
 ```sh
 git clone https://github.com/StarryJia/whomi.git
