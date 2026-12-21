@@ -1,5 +1,11 @@
 # 008 · 桌面组件库改造
 
+## 1.0.0 提交评审 · 2026-12-21
+
+维护者选择沿用 [PR #71](https://github.com/StarryJia/whomi/pull/71)，保留原有提交和讨论。已确认原分支 `codex/main-antd` 的 `f1e0ecf` 是安装包构建提交 `6052a5a` 的祖先。后续只补充验收记录和截图。下一步在原 PR 评审，暂不合并、打标签或发布。
+
+本轮核对了下方各组测试的首次结果和复测记录。公开截图使用独立资料库。[聊天与 AI 对话](../../readme/screenshots/conversation-question.png)、[会话洞察](../../readme/screenshots/conversation-insights.png)、[定位引用原文](008/1.0.0-source.png)和[个人总览](../../readme/screenshots/personal-overview.png)来自同一组合成会话（`screens-SeRbD6`）。[关于 Whomi](008/1.0.0-about.png)来自安装包副本的空库验收（`checks-tZiMIl`）。
+
 ## 1.0.0 正式安装包准备 · 2026-12-21
 
 维护者授权在独立集成分支 `codex/008-whomi-v1-release` 从已体验的 RC2 `4e8fac6` 制作 Windows x64 安装包，供本机验收。已核对包含 #71 的 `f1e0ecf`。沿用现有设计、功能与操作，修正重启改写导入完成时间，更新版本与首次使用说明。仅用合成资料、空库和本机模拟服务验收。不迁移旧版数据，不安装到现用系统，不合并或发布。
