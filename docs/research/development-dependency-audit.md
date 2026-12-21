@@ -20,7 +20,7 @@
 | 12 | glob 7.2.3 | 中 | [特定目录下忽略规则失效](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g)。通过更新 ASAR 和临时目录清理工具切换到 14.0.9。 |
 | 13 | @electron/asar 3.4.1 | 中 | 旧版依赖 glob 回调接口。显式声明验包脚本使用的 [4.3.4](https://github.com/electron/asar/blob/v4.3.4/package.json)，构建器和安装工具共用该版本。 |
 | 14 | rimraf 2.6.3 | 中 | 旧清理代码使用 glob 7。切换到 6.1.4，验证安装工具进程退出时的同步清理。 |
-| 15 | temp 0.9.4 | 中 | 安装工具仅使用临时目录创建、跟踪和退出清理。以新 rimraf 验证实际调用，旧式异步清理限制见下文。 |
+| 15 | temp 0.9.4 | 中 | 安装时适配 rimraf 6，覆盖进程退出、Promise 和回调清理。 |
 | 16 | electron-winstaller 5.4.0 | 中 | 经 temp、ASAR 传递。Whomi 验包使用其 7-Zip，保留工具，修复两条路径。 |
 | 17 | minimatch 9.0.9、10.2.6 | 中 | [匹配开销](https://github.com/advisories/GHSA-g3hv-75wg-m249)和[字面量转义](https://github.com/advisories/GHSA-c859-jr93-m5j4)影响构建筛选。移除旧合包路径的 9.x，构建器使用 11.0.13，保留无关的 5.x。 |
 | 18 | @electron/universal 2.0.3 | 中 | macOS 合包依赖旧版 ASAR 和 minimatch。升级到 [3.0.6](https://github.com/electron/universal/blob/v3.0.6/package.json)，本轮未执行 macOS 打包。 |
@@ -41,5 +41,6 @@
 
 - [node-gyp 的引擎要求](https://github.com/nodejs/node-gyp/blob/v13.2.0/package.json)提高了 Node.js 24 系列的最低版本。验证环境为 Windows x64、Node.js 24.24.0、npm 11.6.2。Electron 仍为 45.1.0。
 - npm 将多个调用方的共享依赖提升到同一位置。父包级覆盖一度使 `npm ls` 报版本规则冲突，现按依赖和版本范围统一约束。锁文件中生产包的名称、版本及完整性校验值未变。后续升级需复核覆盖规则并删除上游已解决的部分。
-- `temp@0.9.4` 的异步 `cleanup()` 使用旧版 rimraf 回调接口，与 6.x 不兼容。现有安装工具只调用 `track()` 和 `mkdir()`，退出时走同步清理。若引入异步清理或切换 Squirrel 安装流程，需要先更新调用方并验证。
+- `temp@0.9.4` 的异步 `cleanup()` 依赖旧版 rimraf 回调接口。[安装补丁](../../scripts/patch-temp-cleanup.mjs)用 `callbackify` 适配 rimraf 6 并更新重试参数。仅安装开发工具时应用，写入前核对原件和修改后的 SHA-256。升级安装工具时需复查补丁并运行[清理回归](../../tests/quality/release-verification.test.mjs)。
+- 使用 npm 11.21.3 维护锁文件。该版本连续两次重算结果一致，与原锁文件相比仅调整 `peer` 标记。npm 11.6.2 可能删除可选的 `@emnapi` 记录，Windows 上即使 `npm ci` 成功，也可能遗漏其他平台需要的依赖。[打包脚本](../../scripts/desktop-dist.mjs)在安装前用 `npm ls --package-lock-only` 离线检查包括开发和可选依赖在内的完整锁文件。
 - 初次安装检查发现 Rolldown 可选 WASM 依赖锁记录缺失。补齐锁记录并核验 npm 官方包完整性后，严格安装、锁文件和实际安装树检查通过。全量、生产及锁文件审计均为零。自动化检查与验收状态见 [008](../planning/ideas/008-desktop-experience.md)。

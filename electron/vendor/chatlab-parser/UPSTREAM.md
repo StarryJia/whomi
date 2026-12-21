@@ -12,7 +12,7 @@ The adapter retains raw source records alongside bounded upstream results to pre
 
 Review fixes on 2026-10-29: `chatlab.ts`, `shuakami-qq-exporter.ts`, `tyrrrz-discord-exporter.ts`, `weflow.ts` and `telegram-native.ts` wrap parsed-record and batch-completion event callbacks with the local `electron/data/parsers/stream-guard.ts` helper. Callback exceptions reject the awaited operation, destroy its input/pipeline streams and suppress subsequent guarded callbacks. WeFlow owner scanning propagates failures instead of silently continuing. Original source hashes below remain unchanged provenance records, not hashes of modified local files. No dependency version was changed.
 
-Security update on 2026-12-21: Whomi uses stream-json 3.9.0 and stream-chain 4.4.2 (BSD-3-Clause) with their bundled types. ChatLab, Google Chat, QQ Exporter, Telegram, Discord and WeFlow use the named ESM exports. Telegram single-chat uses the Node parser stream and typed Assembler. The adapter still checks input size, nesting and property names before assembly.
+Security update on 2026-12-21: Whomi uses stream-json 3.9.0 and stream-chain 4.4.2 (BSD-3-Clause) with their bundled types. ChatLab, Google Chat, QQ Exporter, Telegram, Discord and WeFlow use the named ESM exports. Telegram single-chat uses the same chain to forward source read errors to the typed Assembler's consumer. Snapshot streams inherit the import's cancellation signal. The adapter still checks input size, nesting and property names before assembly.
 
 | Upstream file | Original SHA-256 | Local path |
 |---|---|---|

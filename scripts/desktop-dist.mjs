@@ -31,6 +31,9 @@ try {
     cwd: stage, env: buildEnv, encoding: 'utf8',
   }).trim()
   if (ignoreScripts === 'true') throw Error('请启用 npm 安装脚本后重新制作安装包。')
+  // npm ci can succeed on Windows even when optional WASM peers are missing from the lockfile.
+  execFileSync(process.execPath, [npmCli, 'ls', '--package-lock-only', '--all', '--include=dev', '--include=optional', '--offline'],
+    { cwd: stage, env: buildEnv, stdio: ['ignore', 'ignore', 'inherit'] })
   run(process.execPath, [npmCli, 'ci', '--include=dev', '--prefer-offline', '--no-audit', '--no-fund'])
   run(process.execPath, [npmCli, 'run', 'desktop:build'])
   run(process.execPath, [join(stage, 'node_modules/electron-builder/cli.js'), '--win', 'nsis', '--x64',

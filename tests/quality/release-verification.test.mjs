@@ -92,6 +92,31 @@ test('Windows 安装工具在子进程退出时清理临时目录', () => {
   assert.equal(existsSync(directory), false)
 })
 
+test('Windows 安装工具在进程退出前可通过 Promise 和回调清理临时文件和目录', t => {
+  const root = mkdtempSync(join(tmpdir(), 'whomi-cleanup-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const script = `
+    import assert from 'node:assert/strict'
+    import { closeSync, readdirSync, writeFileSync } from 'node:fs'
+    import { createRequire } from 'node:module'
+    import { join } from 'node:path'
+    import { promisify } from 'node:util'
+    const require = createRequire(import.meta.url)
+    const installer = require.resolve('electron-winstaller/lib/temp-utils')
+    const { createTempDir } = require(installer)
+    const temp = createRequire(installer)('temp')
+    const dir = process.argv[1]
+    for (const cleanup of [temp.cleanup, promisify(temp.cleanup)]) {
+      const folder = await createTempDir({ dir, prefix: 'folder-' })
+      writeFileSync(join(folder, 'sample.txt'), 'sample')
+      closeSync((await temp.open({ dir, prefix: 'file-' })).fd)
+      assert.deepEqual(await cleanup(), { files: 1, dirs: 1 })
+      assert.deepEqual(readdirSync(dir), [])
+    }
+  `
+  execFileSync(process.execPath, ['--input-type=module', '-e', script, root])
+})
+
 test('打包配置拒绝整个必需依赖缺失，允许未安装可选依赖', async t => {
   const root = mkdtempSync(join(tmpdir(), 'whomi-dependency-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

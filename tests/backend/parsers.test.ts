@@ -9,6 +9,7 @@ import { getParsers } from '../../electron/data/parsers/registry'
 import { collect, parseSynthetic } from './parser-helpers'
 import { parseJson } from '../../electron/data/parsers/input'
 import { withSnapshot, createReadStream, readFileSync } from '../../electron/data/parsers/snapshot-fs'
+import { formats } from '../../electron/vendor/chatlab-parser/src/formats'
 
 
 const cases = [
@@ -32,17 +33,23 @@ describe('asynchronous source-record errors', () => {
     } })
   })
   afterAll(async () => { if (output) await rm(output, { recursive: true, force: true }) })
+  function runProbe(...args: string[]) {
+    const result = spawnSync(process.execPath, [resolve(output, 'probe.cjs'), ...args], { encoding: 'utf8', timeout: 10000 })
+    expect(result.error).toBeUndefined()
+    expect(result.status, result.stderr).toBe(0)
+    expect(result.stdout).toBe('blocked-and-survived')
+  }
+  it.each([
+    ['telegram-native-single', 'read-error'], ['telegram-native-single', 'cancel'], ['chatlab', 'cancel'],
+  ])('stops %s on mid-stream %s and can retry in the same process', (id, mutation) => {
+    runProbe(id, mutation)
+  })
   it.each([
     ['qq-shuakami', 'empty'], ['discord-tyrrrz', 'empty'],
     ['discord-tyrrrz', 'roles'], ['discord-tyrrrz', 'attachment'],
     ['weflow', 'sender'], ['chatlab', 'member'],
   ])('blocks %s malformed %s and survives a subsequent parse', (id, mutation) => {
-    for (const delivery of ['default', 'deferred']) {
-      const result = spawnSync(process.execPath, [resolve(output, 'probe.cjs'), id, mutation, delivery], { encoding: 'utf8', timeout: 10000 })
-      expect(result.error).toBeUndefined()
-      expect(result.status, result.stderr).toBe(0)
-      expect(result.stdout).toBe('blocked-and-survived')
-    }
+    for (const delivery of ['default', 'deferred']) runProbe(id, mutation, delivery)
   })
 })
 
@@ -90,12 +97,33 @@ it('rejects manifest access to an unlisted chunk', async () => {
   expect(events.some(e => e.type === 'issue' && e.value.severity === 'blocking')).toBe(true)
 })
 
-it.each([['chatlab', 'content'], ['telegram-native-single', 'text']])('assembles %s records across stream chunks without skipping the following message', async (id, field) => {
+it.each([
+  ['chatlab', 'content', 'platformMessageId'],
+  ['telegram-native-single', 'text', 'id'],
+])('preserves %s message IDs, order and text across stream chunks', async (id, field, key) => {
   const source = JSON.parse(await readFile(resolve('tests/fixtures/import', id, 'positive.json'), 'utf8'))
   source.messages[0][field] = '合成记录'.repeat(6000) + '\n"结束"'
-  const events = await parseSynthetic(id, JSON.stringify(source))
-  expect(events.filter(e => e.type === 'issue')).toEqual([])
-  expect(events.flatMap(e => e.type === 'message' ? [e.value.text] : [])).toEqual(source.messages.map((row: Record<string, string>) => row[field]))
+  source.messages.push({ ...source.messages[1], [key]: key === 'id' ? 3 : 'three', [field]: '骑行🚲\n'.repeat(14000) + '终点' })
+  const expected = source.messages.map((row: Record<string, string | number>) => [String(row[key]), row[field]])
+  const dir = await mkdtemp(resolve(tmpdir(), 'whomi-chunks-'))
+  const entry = resolve(dir, 'input.json')
+  try {
+    await writeFile(entry, JSON.stringify(source))
+    const input = { candidateId: 'synthetic', entry, allowedFiles: [], signal: new AbortController().signal }
+    const { parser } = formats.find(format => format.feature.id === id)!
+    // The adapter can recover text from raw records, so check the upstream output independently.
+    for (const batchSize of [1, 500]) {
+      const messages = []
+      for await (const event of withSnapshot(input, () => parser.parse({ filePath: entry, batchSize }))) {
+        if (event.type === 'error') throw event.data
+        if (event.type === 'messages') messages.push(...event.data)
+      }
+      expect(messages.map(m => [m.platformMessageId, m.content])).toEqual(expected)
+    }
+    const events = await collect(id, 'positive.json', input)
+    expect(events.filter(e => e.type === 'issue')).toEqual([])
+    expect(events.filter(e => e.type === 'message').map(e => [e.value.originalId, e.value.text])).toEqual(expected)
+  } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
 it('keeps unquoted large message identifiers before upstream rounding', async () => {

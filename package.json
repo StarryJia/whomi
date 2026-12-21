@@ -2,9 +2,10 @@
   "name": "whomi",
   "private": true,
   "version": "1.0.0",
+  "packageManager": "npm@11.21.3",
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/patch-virtua-resize.mjs",
+    "postinstall": "node scripts/patch-virtua-resize.mjs && node scripts/patch-temp-cleanup.mjs",
     "dev": "vite --host 127.0.0.1",
     "ui:build": "node src/dev/whomi-ui/build.mjs",
     "ui:check": "node src/dev/whomi-ui/run.mjs",

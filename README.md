@@ -85,6 +85,8 @@ Whomi 只读取你主动导入的聊天文件，请仅导入你有权处理的�
 
 请使用 Node.js 24.15.0 或更高的 24.x 版本，以满足原生模块构建工具 node-gyp 的要求。
 
+更新依赖和锁文件时请使用项目指定的 npm 11.21.3。npm 11.6.2 在 Windows 上重算时可能移除可选的 WASM 依赖记录。更新后运行 `npm ls --package-lock-only --all` 和 `npm ci` 核对完整性。
+
 ```sh
 git clone https://github.com/StarryJia/whomi.git
 cd whomi

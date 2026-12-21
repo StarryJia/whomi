@@ -1,6 +1,7 @@
 import * as fs from '../../../../data/parsers/snapshot-fs'
 import { Assembler } from 'stream-json/assembler.js'
-import { parserStream } from 'stream-json'
+import { chain } from 'stream-chain'
+import { parser } from 'stream-json'
 import type { Token } from 'stream-json/parser.js'
 import { ChatType, KNOWN_PLATFORMS } from '../../shared-types/index'
 
@@ -47,7 +48,7 @@ async function* parseTelegramSingle(options: ParseOptions): AsyncGenerator<Parse
 
   try {
     const readStream = fs.createReadStream(filePath, { encoding: 'utf-8' })
-    const tokenStream = readStream.pipe(parserStream())
+    const tokenStream = chain([readStream, parser()])
     let depth = 0
     let rootKey: string | null = null
     let chatName: string | null = null
