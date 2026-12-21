@@ -90,6 +90,14 @@ it('rejects manifest access to an unlisted chunk', async () => {
   expect(events.some(e => e.type === 'issue' && e.value.severity === 'blocking')).toBe(true)
 })
 
+it.each([['chatlab', 'content'], ['telegram-native-single', 'text']])('assembles %s records across stream chunks without skipping the following message', async (id, field) => {
+  const source = JSON.parse(await readFile(resolve('tests/fixtures/import', id, 'positive.json'), 'utf8'))
+  source.messages[0][field] = '合成记录'.repeat(6000) + '\n"结束"'
+  const events = await parseSynthetic(id, JSON.stringify(source))
+  expect(events.filter(e => e.type === 'issue')).toEqual([])
+  expect(events.flatMap(e => e.type === 'message' ? [e.value.text] : [])).toEqual(source.messages.map((row: Record<string, string>) => row[field]))
+})
+
 it('keeps unquoted large message identifiers before upstream rounding', async () => {
   const events = await parseSynthetic('chatlab', '{"chatlab":{"version":"0.0.2"},"meta":{"name":"Synthetic","platform":"discord","type":"group"},"messages":[{"sender":"a","accountName":"A","timestamp":0,"type":0,"content":"x","platformMessageId":9007199254740993123}]}')
   expect(events.find(e => e.type === 'message')).toMatchObject({ value: { originalId: '9007199254740993123', sentAtMs: 0 } })

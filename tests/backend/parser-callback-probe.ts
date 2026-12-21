@@ -1,13 +1,16 @@
 import { readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
+import { Duplex } from 'node:stream'
 import { parseSynthetic } from './parser-helpers'
-import streamChain from 'stream-chain'
 
 // Deliver real parsed records outside the transform stack to exercise deferred stream events.
+let deferredData = false
 if (process.argv[4] === 'deferred') {
-  const emit = streamChain.prototype.emit
-  streamChain.prototype.emit = function (event: string | symbol, ...args: unknown[]) {
-    if (event === 'data' || event === 'end') {
+  // stream-chain 4 returns a Node Duplex with its pipeline attached as streams.
+  const emit = Duplex.prototype.emit
+  Duplex.prototype.emit = function (event: string | symbol, ...args: unknown[]) {
+    if (Object.hasOwn(this, 'streams') && (event === 'data' || event === 'end')) {
+      if (event === 'data') deferredData = true
       setImmediate(() => emit.call(this, event, ...args))
       return true
     }
@@ -27,6 +30,7 @@ async function main() {
   }
   if (mutation === 'member') raw.members = [null]
   const events = await parseSynthetic(id, JSON.stringify(raw))
+  if (process.argv[4] === 'deferred' && !deferredData) throw new Error('missing-deferred-record')
   if (!events.some(e => e.type === 'issue' && e.value.severity === 'blocking')) throw new Error('missing-blocking-diagnostic')
   if (events.some(e => e.type === 'end')) throw new Error('unexpected-success')
   const valid = JSON.parse(await readFile(resolve('tests/fixtures/import', id, 'positive.json'), 'utf8'))

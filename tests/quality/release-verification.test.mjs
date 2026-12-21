@@ -58,6 +58,13 @@ test('拒绝数据库回滚日志', () => {
   assert.ok(inspectFile('node_modules/lib/sample.sqlite-journal', Buffer.from('fixture'), /no-match/).length)
 })
 
+test('允许 Pi SDK，拒绝自带依赖副本的 CLI 和 RPC 预构建文件', () => {
+  const dist = 'node_modules/@earendil-works/pi-coding-agent/dist'
+  const content = Buffer.from('export {}')
+  assert.deepEqual(inspectFile(`${dist}/index.js`, content, /no-match/), [])
+  assert.ok(inspectFile(`${dist}/bundle/chunks/example.js`, content, /no-match/).length)
+})
+
 test('打包配置拒绝整个必需依赖缺失，允许未安装可选依赖', async t => {
   const root = mkdtempSync(join(tmpdir(), 'whomi-dependency-test-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))

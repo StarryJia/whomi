@@ -1,6 +1,7 @@
 import * as fs from '../../../../data/parsers/snapshot-fs'
-import Assembler from 'stream-json/Assembler.js'
-import streamJson from 'stream-json'
+import { Assembler } from 'stream-json/assembler.js'
+import { parserStream } from 'stream-json'
+import type { Token } from 'stream-json/parser.js'
 import { ChatType, KNOWN_PLATFORMS } from '../../shared-types/index'
 
 import { TELEGRAM_SINGLE_CHAT_TYPE_PATTERN, TELEGRAM_SINGLE_HEAD_SIGNATURES } from '../browser/telegram'
@@ -18,13 +19,6 @@ import type {
 import { createProgress, getFileSize } from '../utils'
 import { buildContent, detectMessageType, extractPlatformId, mapChatType } from './utils/telegram-utils'
 import type { TelegramMessage } from './utils/telegram-utils'
-
-const { parser } = streamJson
-
-interface JsonToken {
-  name: string
-  value?: string
-}
 
 export const feature: FormatFeature = {
   id: PARSER_FORMAT_IDS.TELEGRAM_NATIVE_SINGLE,
@@ -53,7 +47,7 @@ async function* parseTelegramSingle(options: ParseOptions): AsyncGenerator<Parse
 
   try {
     const readStream = fs.createReadStream(filePath, { encoding: 'utf-8' })
-    const tokenStream = readStream.pipe(parser())
+    const tokenStream = readStream.pipe(parserStream())
     let depth = 0
     let rootKey: string | null = null
     let chatName: string | null = null
@@ -64,7 +58,7 @@ async function* parseTelegramSingle(options: ParseOptions): AsyncGenerator<Parse
     let meta: ParsedMeta | null = null
 
     for await (const rawToken of tokenStream) {
-      const token = rawToken as JsonToken
+      const token = rawToken as Token
 
       // Assembler 只组装 messages 数组中的单条消息，避免重新构造完整 JSON 根对象。
       if (messageAssembler) {

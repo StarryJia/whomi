@@ -7,10 +7,10 @@
 
 import * as fs from '../../../../data/parsers/snapshot-fs'
 import * as path from 'node:path'
-import streamChain from 'stream-chain'
-import streamJson from 'stream-json'
-import pickModule from 'stream-json/filters/Pick.js'
-import streamValuesModule from 'stream-json/streamers/StreamValues.js'
+import { chain } from 'stream-chain'
+import { parser } from 'stream-json'
+import { pick } from 'stream-json/filters/pick.js'
+import { streamValues } from 'stream-json/streamers/stream-values.js'
 import { ChatType, KNOWN_PLATFORMS, MessageType } from '../../shared-types/index'
 import { PARSER_FORMAT_IDS } from '../format-ids'
 import type {
@@ -23,11 +23,6 @@ import type {
   Parser,
 } from '../types'
 import { createProgress, getFileSize } from '../utils'
-
-const { chain } = streamChain
-const { parser } = streamJson
-const { pick } = pickModule
-const { streamValues } = streamValuesModule
 
 interface GoogleChatManifest {
   format: string

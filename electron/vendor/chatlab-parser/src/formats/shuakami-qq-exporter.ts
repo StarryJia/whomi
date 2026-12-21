@@ -20,10 +20,10 @@
 import * as fs from '../../../../data/parsers/snapshot-fs'
 import { streamGuard } from '../../../../data/parsers/stream-guard'
 import * as path from 'path'
-import streamJson from 'stream-json'
-import pickModule from 'stream-json/filters/Pick.js'
-import streamValuesModule from 'stream-json/streamers/StreamValues.js'
-import streamChain from 'stream-chain'
+import { parser } from 'stream-json'
+import { pick } from 'stream-json/filters/pick.js'
+import { streamValues } from 'stream-json/streamers/stream-values.js'
+import { chain } from 'stream-chain'
 import { KNOWN_PLATFORMS, ChatType, MessageType } from '../../shared-types/index'
 import { PARSER_FORMAT_IDS } from '../format-ids'
 import type {
@@ -37,11 +37,6 @@ import type {
   ParsedMessage,
 } from '../types'
 import { getFileSize, createProgress, readFileHeadBytes, parseTimestamp, isValidYear } from '../utils'
-
-const { parser } = streamJson
-const { pick } = pickModule
-const { streamValues } = streamValuesModule
-const { chain } = streamChain
 
 // ==================== 特征定义 ====================
 
