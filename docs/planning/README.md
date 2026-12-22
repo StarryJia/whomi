@@ -11,7 +11,7 @@
 | 005 | [问一问](ideas/005-ask.md) | 独立后续计划，需求与选型尚未开展 |
 | 006 | [心事屋](ideas/006-heart-room.md) | 独立后续计划，需求与选型尚未开展 |
 | 007 | [封面随机双语短句](ideas/007-bilingual-cover.md) | 待验收，十组同色双语题词已替代问候，返回封面时重新抽取 |
-| 008 | [桌面组件库改造](ideas/008-desktop-experience.md) | [PR #72](https://github.com/StarryJia/whomi/pull/72) 更新了 [parse5](../research/production-dependency-audit.md#parse5-复查与修复)，[plist](../research/development-dependency-audit.md#plist-暂缓修复) 暂缓，待复核。 |
+| 008 | [桌面组件库改造](ideas/008-desktop-experience.md) | [PR #72](https://github.com/StarryJia/whomi/pull/72) 已合并。[1.0.0 发布前审核](../research/whomi-1.0.0-release-review.md)发现隐私与许可问题，待修复和重新验收。 |
 
 [产品上下文](../../PRODUCT.md)说明已有能力，[产品路线](../../ROADMAP.md)说明先后顺序，[界面约定](../../DESIGN.md)说明当前交互规则。主记录保存尚未解决的事项，不以代码合入、设计确认或工单发布代替验收。
 

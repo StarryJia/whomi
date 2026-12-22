@@ -6,6 +6,7 @@
 
 | 资料 | 保留用途 |
 | --- | --- |
+| [1.0.0 发布前审核](whomi-1.0.0-release-review.md) | Windows 候选包的隐私复核、许可清单、未通过项及验收边界 |
 | [ChatLab 解析复用](chatlab-parser-reuse.md) | 14 类格式的实际验证范围、受控读取及已知限制 |
 | [自动追加](whomi-auto-import-reuse.md) | 稳定身份、连续消息重叠与冲突处理的来源和验收场景 |
 | [Cherry 设置](cherry-settings-reuse.md) | 服务商、模型目录和设置的来源与适配 |
