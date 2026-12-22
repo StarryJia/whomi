@@ -25,6 +25,11 @@ async function send() {
   return user
 }
 describe('回答阅读排版', () => {
+  it('回答中的内联 HTML 保留中文、表情和实体，并与 Markdown 一起渲染', () => {
+    render(<AnswerContent id="mixed" text="**建议**：<em>散步 🌿 &amp; 阅读</em>" status="done" />)
+    expect(screen.getByText('建议')).toBeVisible()
+    expect(screen.getByText('散步 🌿 & 阅读', { selector: 'em' })).toBeVisible()
+  })
   it('最终快照替换同长度流式片段时显示最终文字', async () => {
     const view = render(<AnswerContent id="same" text="流式内容" status="running" />)
     expect(screen.getByText('流式内容')).toBeVisible()

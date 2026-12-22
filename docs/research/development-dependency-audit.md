@@ -43,4 +43,12 @@
 - npm 将多个调用方的共享依赖提升到同一位置。父包级覆盖一度使 `npm ls` 报版本规则冲突，现按依赖和版本范围统一约束。锁文件中生产包的名称、版本及完整性校验值未变。后续升级需复核覆盖规则并删除上游已解决的部分。
 - `temp@0.9.4` 的异步 `cleanup()` 依赖旧版 rimraf 回调接口。[安装补丁](../../scripts/patch-temp-cleanup.mjs)用 `callbackify` 适配 rimraf 6 并更新重试参数。仅安装开发工具时应用，写入前核对原件和修改后的 SHA-256。升级安装工具时需复查补丁并运行[清理回归](../../tests/quality/release-verification.test.mjs)。
 - 使用 npm 11.21.3 维护锁文件。该版本连续两次重算结果一致，与原锁文件相比仅调整 `peer` 标记。npm 11.6.2 可能删除可选的 `@emnapi` 记录，Windows 上即使 `npm ci` 成功，也可能遗漏其他平台需要的依赖。[打包脚本](../../scripts/desktop-dist.mjs)在安装前用 `npm ls --package-lock-only` 离线检查锁文件树，能发现现有 WASM 分支缺失的必需依赖。整条可选分支是否存在仍需在更新锁文件时复核。
-- 初次安装检查发现 Rolldown 可选 WASM 依赖锁记录缺失。补齐锁记录并核验 npm 官方包完整性后，严格安装、锁文件和实际安装树检查通过。全量、生产及锁文件审计均为零。自动化检查与验收状态见 [008](../planning/ideas/008-desktop-experience.md)。
+- 初次安装检查发现 Rolldown 可选 WASM 依赖锁记录缺失。补齐锁记录并核验 npm 官方包完整性后，严格安装、锁文件和实际安装树检查通过。2026-12-21 当次全量、生产及锁文件审计均为零。自动化检查与验收状态见 [008](../planning/ideas/008-desktop-experience.md)。
+
+## plist 暂缓修复
+
+2026-12-22 复查 `8d3009a`，提交和锁文件与前一晚相同。npm 全量审计报告 9 个高危包，其中 2 个涉及生产依赖 `parse5`，另 7 个来自 [GHSA-rwwr-mcmf-whxp](https://github.com/advisories/GHSA-rwwr-mcmf-whxp)。本次暂缓仅适用于后者在 Whomi 1.0.0 Windows x64 NSIS 构建和客户端中的使用。
+
+- **范围。** `plist@3.1.0` 命中公告的版本范围（低于 5.0.1）。关联包为 `@electron/osx-sign`、`@electron/universal`、`app-builder-lib`、`dmg-builder`、`electron-builder` 和 `electron-builder-squirrel-windows`，均在开发依赖树中。
+- **核查。** 公告涉及二进制属性列表解析函数 `parseBinary` 的资源耗尽风险。检查锁定版本的 `index.js` 和 `lib/parse.js`，解析入口使用 XML DOM，未见该二进制解析实现。打包工具中查到的调用用于 macOS。当前[打包脚本](../../scripts/desktop-dist.mjs)生成 Windows NSIS 安装包，解开上述提交的候选安装包后，在 `app.asar` 与外部依赖中均未见独立的 `plist` 包。
+- **决定。** 按[漏洞修复原则](../security.md)，当前未发现该公告在目标构建或客户端中的触发路径。保留原告警，暂不强制跨主版本覆盖打包工具的依赖。此结论不覆盖 macOS。增加平台、改变构建输入、升级打包工具或 `plist`、公告更新或出现新的调用证据时重新评估。

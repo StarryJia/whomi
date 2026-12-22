@@ -1,5 +1,9 @@
 # 008 · 桌面组件库改造
 
+## PR #72 依赖复查 · 2026-12-22 · 实施中
+
+维护者授权修复 [parse5](../../research/production-dependency-audit.md#parse5-复查与修复)，记录 Windows 打包工具链 [plist 暂缓依据](../../research/development-dependency-audit.md#plist-暂缓修复)和[漏洞修复原则](../../security.md)。核对锁文件、实际安装树、AI 回答回归和 Windows 候选包，保留全量审计结果。暂不合并或发布。
+
 ## PR #72 审核修复 · 2026-12-21 · 待验收
 
 维护者授权在[原 PR](https://github.com/StarryJia/whomi/pull/72)处理五项审核发现，暂不合并或发布。

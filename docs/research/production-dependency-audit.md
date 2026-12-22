@@ -37,3 +37,9 @@
 - npm 官方仓库的生产审计由 3 项严重、11 项高危、6 项中危、1 项低危降至 0。锁文件和安装后的生产树各自核对，`npm ls --omit=dev --all` 通过。首次锁文件解析遇到 Tiptap 同伴依赖冲突，整组对齐后解决。两次安装检查提示可选 WASM 包锁记录不一致，恢复主分支这部分记录后，`npm ci` 和独立空目录离线安装均通过。
 - 本轮全量审计从 55 项降至 30 项，剩余的 7 项严重、4 项高危、19 项中危均属于开发依赖，已在[开发依赖审计](development-dependency-audit.md)中处理。
 - [解析回归](../../tests/backend/parsers.test.ts)新增 ChatLab 和 Telegram 单聊跨块样例。[打包检查回归](../../tests/quality/release-verification.test.mjs)验证 SDK 入口可保留、内嵌依赖副本会被拒绝。实测结果及正式安装包验收边界见 [008](../planning/ideas/008-desktop-experience.md)。
+
+## parse5 复查与修复
+
+2026-12-22 在 `8d3009a` 复查时，生产审计命中 [GHSA-wp8c-jm64-5g84](https://github.com/advisories/GHSA-wp8c-jm64-5g84) 的 `parse5` 和关联包 `hast-util-raw`。公告涉及解析异常导致的拒绝服务。Windows 候选包包含 `parse5@7.3.0`，AI 回答的 [Markdown 渲染](../../src/vendor/cherry-markdown/internal.tsx)通过 Streamdown 和 `rehype-raw` 先解析内联 HTML 再清理内容。按[漏洞修复原则](../security.md)优先更新这条实际使用的依赖链。
+
+在 `rehype-raw` 允许的 9.x 范围内将 `hast-util-raw` 从 9.1.0 升到 9.2.2。生产渲染和测试工具 `jsdom` 共用修复版 `parse5@8.1.1`，移除原来的 7.3.0、8.0.1 两份依赖。保留现有依赖声明和覆盖规则。[回答回归](../../src/components/conversation-ai/reading-polish.test.tsx)核对 Markdown 与内联 HTML 混排、中文、表情、实体解码和危险内容过滤。开发工具链剩余告警见 [plist 暂缓依据](development-dependency-audit.md#plist-暂缓修复)。
