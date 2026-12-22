@@ -65,7 +65,7 @@ export function parseJson(text: string): any {
 }
 export async function* lines(input: ParserInput, file = input.entry): AsyncGenerator<string> {
   await checkFile(input, file, true)
-  const source = createReadStream(file, { highWaterMark: 64 * 1024, signal: input.signal })
+  const source = createReadStream(file, { highWaterMark: 64 * 1024 })
   let parts: Buffer[] = [], size = 0, total = 0
   const max = recordLimit(input)
   const decoder = new TextDecoder('utf-8', { fatal: true })

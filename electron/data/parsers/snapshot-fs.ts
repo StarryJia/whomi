@@ -49,10 +49,10 @@ export function readFileSync(path: string, encoding: BufferEncoding): string {
   } finally { closeSync(fd) }
 }
 export type ReadStream = fs.ReadStream
-export function createReadStream(path: string, options: { encoding?: BufferEncoding; highWaterMark?: number; signal?: AbortSignal } = {}) {
+export function createReadStream(path: string, options: { encoding?: BufferEncoding; highWaterMark?: number } = {}) {
   const fd = openSync(path, 'r'), context = scope()
   // Descriptor validation precedes any bytes read, even if a path changed after realpath.
-  const stream = fs.createReadStream(path, { ...options, fd, autoClose: true })
+  const stream = fs.createReadStream(path, { ...options, fd, autoClose: true, signal: context.signal })
   context.descriptors.delete(fd)
   context.streams.add(stream)
   stream.once('close', () => context.streams.delete(stream))

@@ -15,6 +15,7 @@ files:
   - '!**/node_modules/cytoscape/{playwright-tests,tests-examples}{,/**}'
   - '!**/node_modules/better-sqlite3/{build,deps,src}{,/**}'
   - '!**/node_modules/better-sqlite3/prebuilds/{darwin-*,linux*,win32-arm64}.node'
+  - '!**/node_modules/@earendil-works/pi-coding-agent/dist/bundle{,/**}'
   - '!**/node_modules/@earendil-works/pi-tui/native/{darwin,linux}{,/**}'
   - '!**/node_modules/@earendil-works/pi-tui/native/win32/{src,prebuilds/win32-arm64}{,/**}'
 artifactBuildCompleted: ./scripts/verify-release.mjs

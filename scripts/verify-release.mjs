@@ -41,6 +41,7 @@ export function localPathPattern(paths) {
 
 export function inspectFile(name, bytes, machinePath) {
   const issues = new Set()
+  if (name.includes('node_modules/@earendil-works/pi-coding-agent/dist/bundle/')) issues.add('含 Pi CLI 或 RPC 预构建依赖副本')
   if (privateFile.test(name) || testFile.test(name) || buildRecord.test(name)) issues.add('含本地资料、测试文件或编译记录')
   if (bytes.subarray(0, 16).equals(Buffer.from('SQLite format 3\0'))) issues.add('含数据库')
   // CodeView records also occur in stripped release binaries.

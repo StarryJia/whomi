@@ -8,6 +8,7 @@
 | 了解已有能力、数据边界与后续功能 | [产品上下文](../PRODUCT.md) · [路线图](../ROADMAP.md) |
 | 修改界面、核对交互与验收要求 | [设计原则](../DESIGN.md) |
 | 理解导入、模型请求、洞察续跑与日志 | [架构与运行约定](architecture.md) · [用量与额度用语](../GLOSSARY.md) |
+| 评估依赖告警和发布风险 | [漏洞修复原则](security.md) |
 | 继续已有想法、确认范围和未完成验收 | [规划索引](planning/README.md) · [协作流程](planning/workflow.md) |
 | 查找解析格式、复用来源和人格研究依据 | [研究资料](research/README.md) |
 | 使用可重复导入的虚构聊天 | [吕布示例](fixtures/lvbu/README.md) · [贾宝玉示例](fixtures/hongloumeng/README.md) |

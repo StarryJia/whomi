@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -56,6 +57,64 @@ test('依赖重排和标准元数据转换保留可信来源，缺失应用文�
 
 test('拒绝数据库回滚日志', () => {
   assert.ok(inspectFile('node_modules/lib/sample.sqlite-journal', Buffer.from('fixture'), /no-match/).length)
+})
+
+test('允许 Pi SDK，拒绝自带依赖副本的 CLI 和 RPC 预构建文件', () => {
+  const dist = 'node_modules/@earendil-works/pi-coding-agent/dist'
+  const content = Buffer.from('export {}')
+  assert.deepEqual(inspectFile(`${dist}/index.js`, content, /no-match/), [])
+  assert.ok(inspectFile(`${dist}/bundle/chunks/example.js`, content, /no-match/).length)
+})
+
+test('打包工具能解开带顶层目录的 tar.gz 资源', async t => {
+  const root = mkdtempSync(join(tmpdir(), 'whomi-tar-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const archive = join(root, 'resource.tar.gz')
+  const output = join(root, 'output')
+  const builder = createRequire(require.resolve('app-builder-lib/package.json'))
+  const { extractArchive } = require('app-builder-lib/out/util/electronGet')
+  writeFileSync(join(root, 'sample.txt'), '合成资源')
+  await builder('tar').create({ cwd: root, file: archive, gzip: true, prefix: 'resource' }, ['sample.txt'])
+  await extractArchive(archive, output)
+  assert.equal(readFileSync(join(output, 'sample.txt'), 'utf8'), '合成资源')
+})
+
+test('Windows 安装工具在子进程退出时清理临时目录', () => {
+  const script = `
+    const { createTempDir } = require('electron-winstaller/lib/temp-utils')
+    createTempDir('whomi-test-').then(dir => {
+      require('node:fs').writeFileSync(require('node:path').join(dir, 'sample.txt'), 'sample')
+      process.stdout.write(dir)
+    })
+  `
+  const directory = execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' })
+  assert.ok(directory)
+  assert.equal(existsSync(directory), false)
+})
+
+test('Windows 安装工具在进程退出前可通过 Promise 和回调清理临时文件和目录', t => {
+  const root = mkdtempSync(join(tmpdir(), 'whomi-cleanup-'))
+  t.after(() => rmSync(root, { recursive: true, force: true }))
+  const script = `
+    import assert from 'node:assert/strict'
+    import { closeSync, readdirSync, writeFileSync } from 'node:fs'
+    import { createRequire } from 'node:module'
+    import { join } from 'node:path'
+    import { promisify } from 'node:util'
+    const require = createRequire(import.meta.url)
+    const installer = require.resolve('electron-winstaller/lib/temp-utils')
+    const { createTempDir } = require(installer)
+    const temp = createRequire(installer)('temp')
+    const dir = process.argv[1]
+    for (const cleanup of [temp.cleanup, promisify(temp.cleanup)]) {
+      const folder = await createTempDir({ dir, prefix: 'folder-' })
+      writeFileSync(join(folder, 'sample.txt'), 'sample')
+      closeSync((await temp.open({ dir, prefix: 'file-' })).fd)
+      assert.deepEqual(await cleanup(), { files: 1, dirs: 1 })
+      assert.deepEqual(readdirSync(dir), [])
+    }
+  `
+  execFileSync(process.execPath, ['--input-type=module', '-e', script, root])
 })
 
 test('打包配置拒绝整个必需依赖缺失，允许未安装可选依赖', async t => {
