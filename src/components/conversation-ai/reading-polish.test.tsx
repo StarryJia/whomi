@@ -26,7 +26,8 @@ async function send() {
 }
 describe('回答阅读排版', () => {
   it('回答中的内联 HTML 保留中文、表情和实体，并与 Markdown 一起渲染', () => {
-    render(<AnswerContent id="mixed" text="**建议**：<em>散步 🌿 &amp; 阅读</em>" status="done" />)
+    const text = '**建议**：<em>散步 🌿 &amp; 阅读</em>'
+    render(<AnswerContent id="mixed" text={text} status="done" />)
     expect(screen.getByText('建议')).toBeVisible()
     expect(screen.getByText('散步 🌿 & 阅读', { selector: 'em' })).toBeVisible()
   })
