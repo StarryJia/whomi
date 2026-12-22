@@ -111,19 +111,20 @@ function InsightFailureBody({ text, operationId, failedAt }: { text: string; ope
   </div>
 }
 
+const restartAction = '请在原会话中选择「再次洞察」。'
 function restartFailureText(error: string) {
-  const action = '请在原会话中选择「再次洞察」。'
-  if (error.endsWith(action)) return error
+  if (error.endsWith(restartAction)) return error
   const obsoleteAction = /(?:^|[，。])请(?!求)(?=[^。]*(?:继续|重试|再试|接续模型|重新(?:开始|发起)洞察))/
   const reason = error.split(obsoleteAction, 1)[0].trim().replace(/[。，]$/, '')
-  return reason ? reason + '，' + action : action
+  return reason ? reason + '，' + restartAction : restartAction
 }
 
 export function InsightFailureNotice({ task, actionFailure, className }: {
   task: AnalysisTask; actionFailure?: { detail: string; operation?: OperationFailure; attempt?: number; restartRequired?: boolean }; className?: string
 }) {
   const restart = actionFailure ? actionFailure.restartRequired : task.restartRequired
-  const error = restart && task.error ? restartFailureText(task.error) : actionFailure?.detail ?? task.error
+  const error = restart && task.error && (!actionFailure || actionFailure.detail === restartAction)
+    ? restartFailureText(task.error) : actionFailure?.detail ?? task.error
   const failureAtMs = actionFailure ? actionFailure.operation?.failureAtMs : task.failureAtMs
   const failureOperationId = actionFailure ? actionFailure.operation?.operationId : task.failureOperationId
   const noticeKey = actionFailure ? `insight-action:${task.id}:${failureOperationId ?? ''}:${failureAtMs ?? actionFailure.attempt}` : insightTaskFailureKey(task)

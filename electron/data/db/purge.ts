@@ -1,5 +1,6 @@
 import type { Database } from 'better-sqlite3'
 import type { Store } from './open'
+import { clearUnreferencedAccounts } from '../import/privacy'
 
 function tableExists(db: Database, name: string): boolean {
   return !!db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?").get(name)
@@ -63,6 +64,7 @@ export function purgeConversation(store: Store, conversationId: string): void {
 
     // 6. 来源会话
     db.prepare('DELETE FROM source_conversations WHERE conversation_id=?').run(id)
+    clearUnreferencedAccounts(db)
 
     // 7. 清理 import_results
     db.prepare('DELETE FROM import_results WHERE conversation_id=?').run(id)

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { createServer } from 'node:http'
-import { dirname } from 'node:path'
+import { readdirSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { PiRuntime } from '../../electron/agent/runtime'
 import { openStore } from '../../electron/data/db/open'
 import { createAiRepository } from '../../electron/data/ai/repository'
@@ -14,6 +15,7 @@ import { fixtureInsightReport, modelInsightMarkdown } from './insight-report-fix
 import { fitDialogueInstructions } from '../../electron/main/dialogue-instructions'
 import { createMethodologySnapshot } from '../../electron/data/ai/methodology'
 import type { InsightReadRequest } from '../../src/shared/insight-reader'
+import { defaultProcessing } from '../../src/shared/settings-contract'
 
 type ModelRequest = { messages: { role: string; content: string | { type: string; text?: string }[] }[] }
 
@@ -31,7 +33,7 @@ describe('processed messages in actual model requests', () => {
   let service: ReturnType<typeof createAiService>
   let server: ReturnType<typeof createServer>
   let requests: ModelRequest[]
-  let answer: string | ((request: ModelRequest) => string | { read: InsightReadRequest; note?: string })
+  let answer: string | ((request: ModelRequest) => string | { read: InsightReadRequest; note?: string } | null | 401)
   let threadId: string
   const members = [{ id: '1', displayName: '本人' }, { id: '2', displayName: '示例甲' },
     { id: '3', displayName: 'Bearer' }, { id: '4', displayName: 'sk' }, { id: '5', displayName: '小林' }, { id: '6', displayName: 'U5' }]
@@ -67,6 +69,11 @@ describe('processed messages in actual model requests', () => {
         const payload = JSON.parse(body)
         requests.push(payload)
         const content = typeof answer === 'function' ? answer(payload) : answer
+        if (content === null) return
+        if (content === 401) {
+          response.writeHead(401, { 'Content-Type': 'application/json' })
+          return response.end(JSON.stringify({ error: { message: 'Synthetic failure' } }))
+        }
         if (typeof content === 'object') return completeModel(response, content)
         response.writeHead(200, { 'Content-Type': 'text/event-stream' })
         response.end(`data: ${JSON.stringify({ id: 'example', choices: [{ index: 0, delta: { content }, finish_reason: 'stop' }], usage: { prompt_tokens: 12, completion_tokens: 3, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`)
@@ -153,6 +160,24 @@ describe('processed messages in actual model requests', () => {
     expect(repository.turnContext(turn.id).references[0].text).toBe(reference)
   }, 20000)
 
+  test('连接检测、提问和删除不会留下 Pi 副本，其他对话仍可续聊', async () => {
+    const sessions = () => readdirSync(join(dirname(temp.path), 'ai-runtime'), { recursive: true })
+      .filter(name => String(name).endsWith('.jsonl'))
+    await service.testModel('model')
+    expect.soft(sessions()).toEqual([])
+    const firstThread = threadId
+    await send('本周六在哪里集合？')
+    threadId = (await service.createThread('1')).id
+    await send('另一个合成问题')
+    await service.deleteThread('1', firstThread)
+    expect(sessions()).toEqual([])
+    expect(repository.getThread(threadId).turns).toHaveLength(1)
+    await send('继续第二个问题')
+    expect(JSON.stringify(requests.at(-1))).toContain('另一个合成问题')
+    expect(JSON.stringify(requests.at(-1))).not.toContain('本周六')
+    expect(sessions()).toEqual([])
+  }, 20000)
+
   test('a resumed conversation sends processed history while retaining the original answer locally', async () => {
     answer = '示例甲 example@example.com 13800138000；password="Blue Bird 42!"'
     const first = await send('联系示例甲 example@example.com')
@@ -160,7 +185,7 @@ describe('processed messages in actual model requests', () => {
     await service.close()
     service = startService()
     await send('继续')
-    expect(repository.turnContext(repository.getThread(threadId).turns[1].id).checkpoint).toBeTruthy()
+    expect(repository.turnContext(repository.getThread(threadId).turns[1].id).checkpoint).toBeNull()
     expect(requests).toHaveLength(2)
     expect(requests[1].messages.filter(message => message.role === 'assistant')).toEqual([
       { role: 'assistant', content: '示例甲 [邮箱] [手机号]；password="[密码]"' },
@@ -251,6 +276,88 @@ describe('processed messages in actual model requests', () => {
     )
     expect(JSON.stringify(requests)).not.toMatch(/Blue Bird 42|Cedar!42|testtoken1234567890|abcdefghijklmnopqrstuv|4111111111111111|378282246310005|<appmsg>|example@example\.com|13800138000/)
     expect(store.reader.prepare('SELECT text FROM messages ORDER BY id').all()).toEqual(originals.map(({ text }) => ({ text })))
+  }, 20000)
+
+  test.each([
+    ['stopped', { anonymize: false }],
+    ['failed', { redact: false }],
+    ['failed', { rules: defaultProcessing.rules.filter(rule => rule !== 'password') }],
+  ] as const)('收紧隐私规则后不向原模型或新模型重放历史洞察，%s %j', async (state, weaker) => {
+    seedSources()
+    await settings.saveProcessing({ ...defaultProcessing, ...weaker })
+    const reached = Promise.withResolvers<void>()
+    answer = request => {
+      if (!readTurns(request).length) return { read: {} }
+      reached.resolve()
+      return state === 'failed' ? 401 : null
+    }
+    const start = async (modelId: string) => {
+      const { token } = await service.prepareAnalysis({ conversationId: '1', modelId })
+      return service.confirmAnalysis({ token, requestId: 'privacy-' + modelId })
+    }
+    const task = await start('model')
+    await Promise.race([reached.promise, service.idle()])
+    if (state === 'stopped') await service.stopAnalysis(task.id)
+    await service.idle()
+    expect(requests).toHaveLength(2)
+    expect(JSON.stringify(requests)).toContain(state === 'stopped' ? '示例甲' : 'Cedar!42')
+    const before = repository.analysisContext(task.id)
+    expect(before.task).toMatchObject({ state, modelId: 'model', analyzedMessages: 6 })
+    await service.close()
+    service = startService()
+    await settings.saveProcessing(defaultProcessing)
+    const provider = await settings.saveProvider({ name: '合成新服务', baseUrl: before.model.baseUrl, enabled: true })
+    const model = await settings.saveModel({ providerId: provider.id, label: '合成新模型', model: 'other', contextWindow: 32000, maxTokens: 1000, enabled: true })
+    answer = modelInsightMarkdown({ personal: '[你发了一条号码记录](cite:6)。', relationship: '[对方在聊天里约了见面](cite:3)。' })
+    requests = []
+    for (const replacement of [undefined, { modelId: model.id, version: model.version }]) {
+      const result = await service.continueAnalysis(task.id, replacement).catch(error => error)
+      await service.idle()
+      expect(requests).toHaveLength(0)
+      expect(result).toMatchObject({ code: 'PROCESSING_CHANGED', action: expect.stringContaining('消息处理') })
+      expect(repository.analysisContext(task.id)).toMatchObject({ task: before.task, checkpoint: before.checkpoint })
+    }
+    const fresh = await start(model.id)
+    await service.idle()
+    expect(repository.getAnalysis(fresh.id).state).toBe('completed')
+    expect(requests).toHaveLength(1)
+    expect(JSON.stringify(requests)).toContain('[密码]')
+    expect(JSON.stringify(requests)).not.toMatch(/示例甲|Cedar!42/)
+  }, 20000)
+
+  test('分页请求之间开启匿名化，后续模型请求在发送前停止', async () => {
+    seedSources()
+    await settings.saveProcessing({ ...defaultProcessing, anonymize: false })
+    answer = request => {
+      if (readTurns(request).length) return modelInsightMarkdown({ personal: '[你发了一条号码记录](cite:6)。', relationship: '[对方约见面](cite:3)。' })
+      void settings.saveProcessing(defaultProcessing)
+      return { read: {} }
+    }
+    const { token } = await service.prepareAnalysis({ conversationId: '1', modelId: 'model' })
+    const task = await service.confirmAnalysis({ token, requestId: 'privacy-change' })
+    await service.idle()
+    expect(requests).toHaveLength(1)
+    expect(repository.getAnalysis(task.id)).toMatchObject({ state: 'failed', error: expect.stringContaining('消息处理') })
+  }, 20000)
+
+  test('等待写入请求断点期间收紧隐私，放行模型请求前再次核对', async () => {
+    seedSources()
+    await settings.saveProcessing({ ...defaultProcessing, anonymize: false })
+    const save = repository.saveInsightCheckpoint
+    let changed = false
+    repository.saveInsightCheckpoint = async (...args) => {
+      if (args[4]?.usage.incomplete && !changed) {
+        await settings.saveProcessing(defaultProcessing)
+        changed = true
+      }
+      return save(...args)
+    }
+    const { token } = await service.prepareAnalysis({ conversationId: '1', modelId: 'model' })
+    const task = await service.confirmAnalysis({ token, requestId: 'privacy-during-save' })
+    await service.idle()
+    expect(changed).toBe(true)
+    expect(requests).toHaveLength(0)
+    expect(repository.getAnalysis(task.id)).toMatchObject({ state: 'failed', error: expect.stringContaining('消息处理') })
   }, 20000)
 
   test('按游标读完一条长消息，模型只收到脱敏后的完整原文', async () => {

@@ -45,6 +45,7 @@ test.each([
   ['旧分段', { version: 'segmented-insight-v1' }], ['未知版本', { version: 'unknown-version' }],
   ['缺少版本', { version: undefined }], ['内容损坏', null], ['任务不符', { taskId: '2' }],
   ['缺少阅读进度', { coverage: undefined }], ['缺少计数', { requests: undefined }],
+  ['缺少隐私快照', { processing: undefined }], ['隐私快照损坏', { processing: { ...defaultProcessing, anonymize: 'yes' } }],
   ['重复计数', { coverage: { coveredMessageIds: ['1', '1'], partial: {} } }],
 ] as const)('重开资料库时识别不兼容的断点并保留原有进度，%s', async (_, change) => {
   const f = await setup()
@@ -69,7 +70,22 @@ test.each([
   } finally { await service.close() }
 })
 
-test.each([null, 'pi-insight-v1'])('尚无断点或使用当前版本时仍允许接续，版本 %s', async version => {
+test('重开资料库时尚无断点，也要检查任务创建时的隐私规则', async () => {
+  const f = await setup()
+  await f.db().saveAnalysis(f.taskId, { state: 'stopped' })
+  f.reopen()
+  const run = vi.fn()
+  const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(f.db(), method), f.db(), args),
+    processing: async () => ({ settings: { ...defaultProcessing, rules: ['url'] }, members: [] }),
+    secrets: { encrypt: String, decrypt: String }, runtime: { run } })
+  try {
+    await expect(service.continueAnalysis(f.taskId)).rejects.toMatchObject({ code: 'PROCESSING_CHANGED' })
+    expect(run).not.toHaveBeenCalled()
+    expect(f.db().getAnalysis(f.taskId).state).toBe('stopped')
+  } finally { await service.close() }
+})
+
+test.each([null, 'pi-insight-v1'])('隐私快照保护更强时仍按原规则接续，版本 %s', async version => {
   const f = await setup()
   if (version) await f.db().saveInsightCheckpoint(f.taskId, JSON.stringify({ ...checkpoint, taskId: f.taskId }), ['1'])
   await f.db().saveAnalysis(f.taskId, { state: 'stopped' })
@@ -77,11 +93,13 @@ test.each([null, 'pi-insight-v1'])('尚无断点或使用当前版本时仍允�
   expect(f.db().listAnalyses('1')[0].restartRequired).toBeFalsy()
   const run = vi.fn().mockRejectedValue(new Error('合成模型拒绝请求'))
   const service = createAiService({ storage: (method, args) => Reflect.apply(Reflect.get(f.db(), method), f.db(), args),
+    processing: async () => ({ settings: { ...defaultProcessing, anonymize: false, rules: ['email'] }, members: [] }),
     secrets: { encrypt: String, decrypt: String }, runtime: { run } })
   try {
     expect((await service.continueAnalysis(f.taskId)).state).toBe('queued')
     await service.idle()
     expect(run.mock.calls[0][0].checkpoint).toBe(version ? checkpoint.checkpoint : null)
+    expect(run.mock.calls[0][0].insightSession.processing).toEqual(defaultProcessing)
   } finally { await service.close() }
 })
 

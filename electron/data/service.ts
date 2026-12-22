@@ -39,15 +39,19 @@ export function createDataService(options:DataServiceOptions) {
     }
     options.staging?.onFailure?.(error, phase, code)
   },onProgress(jobId,counts) {
-    metadata(jobId,{discovery:active?.discovery,issues:active?.discovery?.issues ?? [],counts});notify(jobId)
+    metadata(jobId,{issues:active?.discovery?.issues ?? [],counts});notify(jobId)
     options.staging?.onProgress?.(jobId,counts)
   },registerArea(jobId,r) {
     store.writer.prepare('INSERT INTO import_staging_areas(job_id,path,app_directory,root,identity) VALUES (?,?,?,?,?)').run(BigInt(jobId),r.path,r.appDirectory,r.root,r.identity)
   }})
-  function notify(id:string) {
+  function notify(id:string, scan?:Discovery) {
     if(!options.changed) return
     let snapshot: ImportSnapshot
     try { snapshot = currentSnapshot(id) } catch { return }
+    if (scan && snapshot.failurePhase === 'scan') {
+      // 扫描失败后只通知诊断所需的计数，来源名称不进入终态记录。
+      snapshot.discovery = { entries: [], unrecognized: [], issues: [], fileCount: scan.fileCount, totalBytes: scan.totalBytes }
+    }
     if (awaitingPublication(snapshot)) return
     const now=Date.now()
     if(terminalImportStates.has(snapshot.status) || now-lastEvent>=200) {
@@ -66,12 +70,23 @@ export function createDataService(options:DataServiceOptions) {
     if (undurableFailure?.id === id) {
       return {...snapshot, status:'failed', failurePhase:undurableFailure.phase, issues:[issue(undurableFailure.code)]}
     }
+    // 仅活动任务需要来源名和成员预览。验证和提交使用原始对象，订阅者只能拿到副本。
+    if (current && !terminalImportStates.has(snapshot.status)) {
+      const selected = current.selectedCandidates
+      const candidates = current.staged?.candidates ?? []
+      snapshot.candidates = structuredClone(selected ? candidates.filter(c => selected.has(c.candidateId)) : candidates)
+      const discovery = current.discovery
+      if (discovery && selected) {
+        const sources = new Set(snapshot.candidates.map(c => c.entryId))
+        snapshot.discovery = { entries: discovery.entries.filter(e => sources.has(e.entryId)), issues: discovery.issues, unrecognized: [] }
+      } else snapshot.discovery = discovery ?? null
+    }
     if (snapshot.status !== 'committing' || !current?.progress) return snapshot
     const selected = current.selectedCandidates
     return { ...snapshot, progress: current.progress,
       results: selected ? snapshot.results.filter(result => selected.has(result.candidateId)) : snapshot.results }
   }
-  function metadata(id:string, value:Record<string,unknown>) {store.writer.prepare('UPDATE import_jobs SET metadata=? WHERE id=?').run(JSON.stringify({...value,operationId:active?.id === id ? active.operationId : undefined}),BigInt(id))}
+  function metadata(id:string, value:{ issues:readonly ImportIssue[]; counts?:ImportSnapshot['counts'] }) {store.writer.prepare('UPDATE import_jobs SET metadata=? WHERE id=?').run(JSON.stringify({...value,operationId:active?.id === id ? active.operationId : undefined}),BigInt(id))}
   async function cleanup(current:ActiveImport) {
     const staged = current.staged
     current.staged = undefined
@@ -99,14 +114,14 @@ export function createDataService(options:DataServiceOptions) {
       const id=await write(()=>store.writer.prepare("INSERT INTO import_jobs(status,phase,created_at_ms,metadata) VALUES ('pending','preparing',?,?)").run(Date.now(),JSON.stringify({operationId})).lastInsertRowid.toString());current.id=id
       setJobState(store,id,'scanning');notify(id)
       current.discovery=await staging.discover(grants,current.signal.signal)
-      metadata(id,{discovery:current.discovery,issues:current.discovery.issues})
+      metadata(id,{issues:current.discovery.issues})
       const blocking = current.discovery.issues.filter(value => value.severity === 'blocking')
       if (blocking.length || !current.discovery.entries.length) {
         const code = blocking[0]?.code ?? 'NO_IMPORTABLE_CONVERSATIONS'
         persistFailure(current, 'scan', code, new ImportFailure(code), blocking.length ? blocking : [issue(code)])
         if (active === current) active = undefined
       } else setJobState(store,id,'awaiting_confirmation')
-      notify(id)
+      notify(id, current.discovery)
       return id
     } catch(error) {
       if (active === current) active = undefined
@@ -133,7 +148,7 @@ export function createDataService(options:DataServiceOptions) {
         try {
           const staged=await staging.stageInputs(id,selected,current.signal.signal);current.staged=staged
           setJobState(store,id,'validating')
-          metadata(id,{discovery:current.discovery,candidates:staged.candidates,issues:staged.issues,counts:staged.counts})
+          metadata(id,{issues:staged.issues,counts:staged.counts})
           for(const c of staged.candidates) saveResult(store,id,c,c.status)
           const blocking = staged.issues.filter(value => value.severity === 'blocking')
           if (blocking.length || !staged.candidates.length) {

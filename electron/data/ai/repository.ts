@@ -92,6 +92,10 @@ export function saveAiModelVersion(db: Store['writer'], input: ModelInput, encry
   const secret = encryptedKey === undefined ? previous?.encrypted_key ?? null : encryptedKey
   const model: AiModel = { ...(input.thinkingLevels ? { thinkingLevels: input.thinkingLevels } : {}), ...(input.planAccount ? { planAccount: input.planAccount, planProvider: input.planProvider } : {}), id: input.id, label: input.label, model: input.model, baseUrl: input.baseUrl, protocol: input.protocol ?? defaultModelProtocol, contextWindow: input.contextWindow, maxTokens: input.maxTokens, ...(input.maxInputTokens !== undefined ? { maxInputTokens: input.maxInputTokens } : {}), enabled: input.enabled, version: Number(previous?.version ?? 0n) + 1, hasCredential: secret !== null }
   db.prepare('INSERT INTO ai_models(id,version,data,encrypted_key) VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET version=excluded.version,data=excluded.data,encrypted_key=excluded.encrypted_key').run(model.id, model.version, JSON.stringify(model), secret)
+  if (previous && previous.encrypted_key !== secret) {
+    db.prepare(`UPDATE ai_model_versions SET encrypted_key=NULL, data=json_set(data,'$.hasCredential',json('false'))
+      WHERE model_id=? AND encrypted_key IS NOT NULL`).run(model.id)
+  }
   db.prepare('INSERT INTO ai_model_versions(model_id,version,data,encrypted_key,change_source) VALUES(?,?,?,?,?)').run(model.id, model.version, JSON.stringify(model), secret, source)
   return model
 }
@@ -418,6 +422,9 @@ export function createAiRepository(store: Store, write: WriterQueue) {
       return repository.getAnalysis(taskId)
     },
     getAnalysis(taskId: string): AnalysisTask { return taskView(analysisRow(taskId)) },
+    listAnalysisIds(): string[] {
+      return reader.prepare('SELECT id FROM ai_analysis_tasks').pluck().all().map(String)
+    },
     listAnalyses(conversationId?: string): AnalysisTask[] {
       if (conversationId !== undefined) conversation(conversationId)
       const rows = reader.prepare(`SELECT ${analysisViewColumns.join(',')} FROM ai_analysis_tasks${conversationId === undefined ? '' : ' WHERE conversation_id=?'} ORDER BY pinned DESC,list_rank,id DESC`)

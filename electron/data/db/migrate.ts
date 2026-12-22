@@ -2,6 +2,7 @@ import type { Store } from './open'
 import { schema, schemaVersion } from './schema'
 import { aiSchema } from '../ai/schema'
 import { backfillInsightReportSummaries } from '../ai/insight-report'
+import { clearLegacyImportData } from '../import/privacy'
 import { olderDatabaseAction } from '../../../src/shared/failure-presentation'
 import { BoundaryError } from '../../../src/shared/boundary-error'
 import { attachFailure, captureFailure, type LogSink } from '../../../src/shared/log-emitter'
@@ -23,6 +24,7 @@ export function migrateStore(store: Pick<Store, 'writer'>, log?: LogSink): void 
   const db = store.writer
   const version = db.pragma('user_version', { simple: true }) as bigint
   if (version === BigInt(schemaVersion)) {
+    db.transaction(() => clearLegacyImportData(db)).immediate()
     backfillInsightReportSummaries(db)
     return
   }

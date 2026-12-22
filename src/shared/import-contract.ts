@@ -29,6 +29,9 @@ export type StartImportRequest = { kind: 'stage'; jobId: JobId; entryIds: string
 export type ImportCandidateResult = {
   candidateId: string
   conversationId: LocalId | null
+  conversationTitle?: string
+  // 仅渲染器临时区分同名结果，桌面接口不接受来源名。
+  sourceName?: string
   matchedConversationTitle?: string
   status: ImportResultState
   inserted: number

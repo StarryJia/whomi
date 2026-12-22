@@ -7,6 +7,11 @@ import { createAiService } from '../../electron/main/ai-service'
 import { createInsightSessionCleanup } from '../../electron/main/insight-session-cleanup'
 import { createInsightTraceWriter, type InsightTrace } from '../../electron/main/insight-trace'
 
+vi.mock('node:fs/promises', async importOriginal => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...fs, rm: vi.fn(fs.rm) }
+})
+
 let directory: string
 let root: string
 const tasks = new Map<string, string>()
@@ -16,7 +21,13 @@ const traceRoot = () => join(directory, 'ai-runtime', 'insight-traces')
 const traceFile = (id: string) => join(traceRoot(), 'task-' + id + '.json')
 const stagedTrace = (id: string) => join(traceRoot(), '.deleting-insight-trace-' + id + '.json')
 const exampleTrace = (taskId: string): InsightTrace => ({ taskId, pipeline: 'pi-insight-v1', timezone: 'Asia/Shanghai', totalMessages: 1 })
-const cleanup = () => createInsightSessionCleanup(directory, async id => tasks.has(id))
+const cleanup = (list = async () => [...tasks.keys()]) =>
+  createInsightSessionCleanup(directory, async id => tasks.has(id), list)
+async function recover() {
+  const cleaner = cleanup()
+  await cleaner.recover()
+  await cleaner.clearLegacySessions()
+}
 
 beforeEach(async () => {
   directory = await mkdtemp(join(tmpdir(), 'whomi-insight-cleanup-'))
@@ -29,7 +40,7 @@ beforeEach(async () => {
     await createInsightTraceWriter(directory)(exampleTrace(id))
   }
 })
-afterEach(async () => { await rm(directory, { recursive: true, force: true }) })
+afterEach(async () => { vi.mocked(rm).mockReset(); await rm(directory, { recursive: true, force: true }) })
 
 it('从删除报告和会话的正式服务入口清理对应任务，保留其他会话', async () => {
   const service = createAiService({
@@ -69,11 +80,73 @@ it('重启后按数据库提交结果恢复仍存在的任务并清理已删除�
   await rename(traceFile('3'), stagedTrace('3'))
   await writeFile(join(traceRoot(), '.writing-insight-trace-1.json'), '{"partial":')
   tasks.delete('2')
-  await cleanup().recover()
+  await recover()
   expect(await readFile(join(folder('1'), 'session.jsonl'), 'utf8')).toContain('洞察 1')
   expect(await readdir(root)).toHaveLength(2)
   expect((await readdir(traceRoot())).sort()).toEqual(['task-1.json', 'task-3.json'])
   expect(JSON.parse(await readFile(traceFile('3'), 'utf8'))).toMatchObject({ taskId: '3' })
+})
+
+const oldSession = '2026-12-01T01-02-03-456Z_0196be7e-4626-7e26-b195-dea20186f499.jsonl'
+
+it('升级时清理已无记录的普通问答、重试和旧模型副本，保留洞察断点及其他文件', async () => {
+  const old = join(root, 'a'.repeat(64))
+  const retry = join(root, 'b'.repeat(64))
+  for (const path of [old, retry, folder('1')]) {
+    await mkdir(path, { recursive: true })
+    await writeFile(join(path, oldSession), '合成历史消息')
+  }
+  await writeFile(join(old, oldSession.replace('456Z', '457Z')), '合成重试消息')
+  await writeFile(join(old, 'unknown.jsonl'), '其他资料')
+  await writeFile(join(root, oldSession), '非会话目录')
+  await rename(folder('1'), staged('1'))
+  await expect(cleanup(async () => { throw Error('database busy') }).clearLegacySessions()).rejects.toThrow()
+  expect(await readFile(join(old, oldSession), 'utf8')).toBe('合成历史消息')
+  await recover()
+  await recover()
+  expect(await readdir(old)).toEqual(['unknown.jsonl'])
+  expect(await readdir(root)).not.toContain('b'.repeat(64))
+  expect(await readFile(join(folder('1'), oldSession), 'utf8')).toBe('合成历史消息')
+  expect(await readFile(join(root, oldSession), 'utf8')).toBe('非会话目录')
+})
+
+it('旧问答清理不跟随指向资料库外的链接', async () => {
+  const outside = join(directory, 'outside')
+  await mkdir(outside)
+  await writeFile(join(outside, oldSession), '其他资料')
+  await symlink(outside, join(root, 'a'.repeat(64)), 'junction')
+  await recover()
+  expect(await readFile(join(outside, oldSession), 'utf8')).toBe('其他资料')
+})
+
+it('旧副本被占用时仍清除其余副本，重试成功前不能报告对话或会话已删除', async () => {
+  const folder = join(root, 'a'.repeat(64))
+  await mkdir(folder)
+  await writeFile(join(folder, oldSession), '合成旧问题')
+  await writeFile(join(folder, oldSession.replace('456Z', '457Z')), '合成重试问题')
+  const cleaner = cleanup()
+  const busy = () => vi.mocked(rm).mockRejectedValueOnce(Object.assign(Error('busy'), { code: 'EBUSY' }))
+  busy()
+  await expect(cleaner.clearLegacySessions()).rejects.toHaveProperty('code', 'DIALOGUE_CLEANUP_FAILED')
+  expect(await readdir(folder)).toHaveLength(1)
+  const remove = vi.fn(async () => {})
+  const service = createAiService({
+    runtime: { run: vi.fn() }, secrets: { encrypt: vi.fn(), decrypt: vi.fn() },
+    clearLegacySessions: cleaner.clearLegacySessions,
+    storage: async method => {
+      if (method === 'getThread') return { conversationId: '8', turns: [] }
+      if (method === 'deleteThread') return remove()
+      throw Error(method)
+    },
+  })
+  busy()
+  await expect(service.deleteThread('8', '1')).rejects.toHaveProperty('code', 'DIALOGUE_CLEANUP_FAILED')
+  busy()
+  await expect(service.deleteConversation('8', remove)).rejects.toHaveProperty('code', 'DIALOGUE_CLEANUP_FAILED')
+  expect(remove).not.toHaveBeenCalled()
+  await service.deleteThread('8', '1')
+  expect(remove).toHaveBeenCalledOnce()
+  expect(await readdir(root)).not.toContain('a'.repeat(64))
 })
 
 it('拒绝任务路径和指向其他目录的链接，回滚已暂存的任务', async () => {

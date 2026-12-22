@@ -43,10 +43,12 @@ export class PiRuntime {
     const sessionDir = join(agentDir, 'sessions', key)
     mkdirSync(cwd, { recursive: true })
     const autonomous = input.insightSession
-    mkdirSync(sessionDir, { recursive: true })
     let manager: ReturnType<typeof SessionManager.create>
     let transcriptDigest: string | undefined
-    if (input.checkpoint) {
+    if (input.history !== undefined) {
+      // 普通问答从数据库重建已脱敏的历史，不读取旧断点，也不另存一份原文。
+      manager = SessionManager.inMemory(cwd)
+    } else if (input.checkpoint) {
       try {
         const checkpoint = parsePrivateJson(input.checkpoint) as { sessionFile: unknown; leafId: unknown; transcriptDigest?: unknown }
         if (autonomous && typeof checkpoint.transcriptDigest === 'string') transcriptDigest = checkpoint.transcriptDigest
@@ -61,7 +63,10 @@ export class PiRuntime {
         throw attachFailure(failure('INVALID_CHECKPOINT', '请重新打开对话后重试。'), captureFailure(error, {
           origin: 'whomi', decisionCode: 'INVALID_CHECKPOINT', secrets: diagnostics.secrets }))
       }
-    } else manager = SessionManager.create(cwd, sessionDir)
+    } else {
+      mkdirSync(sessionDir, { recursive: true })
+      manager = SessionManager.create(cwd, sessionDir)
+    }
 
     // 切换服务商后隔离模型身份，避免重放同名模型的签名推理。
     const modelKey = input.insightSession?.modelSessionKey
@@ -92,8 +97,6 @@ export class PiRuntime {
     const model = modelRuntime.getModel(provider, input.model.model)
     if (!model) throw failure('MODEL_UNAVAILABLE', '请检查模型配置后重试。')
     if (input.history !== undefined) {
-      // 显式历史已按当前隐私规则处理，不能被断点中的原始回答替代。
-      if (input.checkpoint) manager = SessionManager.create(cwd, sessionDir)
       for (const item of input.history) {
         if (item.role === 'user') manager.appendMessage({ role: 'user', content: item.text, timestamp: Date.now() })
         else manager.appendMessage({ role: 'assistant', content: [{ type: 'text', text: item.text }], api, provider, model: model.id, usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } }, stopReason: 'stop', timestamp: Date.now() })
@@ -247,8 +250,8 @@ export class PiRuntime {
         throw new BoundaryError('MODEL_REQUEST_FAILED')
       }
       const usage = usageSnapshot()
-      const checkpoint = sessionCheckpoint(manager, transcript?.digest)
-      if (!checkpoint) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
+      const checkpoint = input.history === undefined ? sessionCheckpoint(manager, transcript?.digest) : ''
+      if (checkpoint === null) throw failure('SESSION_SAVE_FAILED', '请重试保存对话。')
       return { ...(stopReason === 'length' ? { stopReason: 'length' as const, ...diagnostics.lastFailure } : {}),
         text: observed ? observed.lastText() : text || session.getLastAssistantText() || '', usage, checkpoint }
     } catch (error) {
