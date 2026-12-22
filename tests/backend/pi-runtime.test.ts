@@ -603,6 +603,18 @@ describe('Pi runtime over a controlled OpenAI compatible service', () => {
     ])
   }, 20000)
 
+  it('uses processed history after an obsolete dialogue checkpoint file has been removed', async () => {
+    const first = await new PiRuntime(directory).run(input(model, '旧原文'), options())
+    const file = JSON.parse(first.checkpoint).sessionFile
+    rmSync(file)
+    const result = await new PiRuntime(directory).run({ ...input(model, '继续'), checkpoint: first.checkpoint,
+      history: [{ role: 'user', text: '已处理' }, { role: 'assistant', text: '收到' }] }, options())
+    expect(JSON.stringify(requests[1])).toContain('已处理')
+    expect(JSON.stringify(requests[1])).not.toContain('旧原文')
+    expect(result.checkpoint).toBe('')
+    expect(fs.readdirSync(join(file, '..'))).toEqual([])
+  }, 20000)
+
   it('never scans the host skill directory even when it exists', async () => {
     const hostSkills = resolve(process.env.HOME || homedir(), '.agents', 'skills')
     const scans: string[] = []

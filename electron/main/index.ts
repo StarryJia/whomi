@@ -144,8 +144,12 @@ else {
           if (error instanceof BoundaryError && error.code === 'INVALID_TASK') return false
           throw error
         }
-      })
+      }, () => requestData('aiStorage', ['listAnalysisIds', []]))
       await insightSessions.recover().catch(error => log({ sub: 'storage', event: 'storage.cleanup_failed', lvl: 'ERROR', ...captureFailure(error) }))
+      await insightSessions.clearLegacySessions().catch(error => {
+        log({ sub: 'storage', event: 'storage.cleanup_failed', lvl: 'ERROR', ...captureFailure(error) })
+        if (!probeEnabled) dialog.showErrorBox('Whomi 数据清理未完成', error.action)
+      })
       agentHost = operationContext.run({}, () => startAgentHost(directory, workerLogging))
       aiService = createAiService({ storage: (method, args) => requestData('aiStorage', [method, args]), runtime: { run: async (input, options) => {
           if (!input.model.planAccount) return agentHost!.run(input, options)
@@ -159,7 +163,8 @@ else {
             return agentHost!.run({ ...input, insightSession: { ...input.insightSession, headers } }, options)
           }
           return accountRunners[provider].run(input, options)
-        } }, secrets, diagnostics: operations, log, deleteInsightSessions: insightSessions.remove, dataDirectory: directory, writeInsightTrace: true,
+        } }, secrets, diagnostics: operations, log, deleteInsightSessions: insightSessions.remove,
+        clearLegacySessions: insightSessions.clearLegacySessions, dataDirectory: directory, writeInsightTrace: true,
         insightAccountAccess: async (model, accountId, signal) => {
           const provider = model.planProvider ?? 'openai-codex'
           return provider === 'openai-codex'
@@ -173,8 +178,9 @@ else {
             filters: [{ name: 'Markdown', extensions: ['md'] }] })
           return selected.canceled ? null : selected.filePath
         },
-        processing: async conversationId => {
-          const [settings, members] = await Promise.all([requestData<SettingsSnapshot>('settingsStorage', ['get', []]), requestData<ProcessingMember[]>('listMembers', [conversationId])])
+        processing: async (conversationId, includeMembers = true) => {
+          const [settings, members] = await Promise.all([requestData<SettingsSnapshot>('settingsStorage', ['get', []]),
+            includeMembers ? requestData<ProcessingMember[]>('listMembers', [conversationId]) : []])
           return { settings: settings.processing, members }
         }, claimProcessing: (id, signature) => requestData('settingsStorage', ['claimProcessing', [id, signature]]) })
       servicesClosed = false

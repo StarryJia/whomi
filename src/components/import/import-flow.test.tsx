@@ -125,6 +125,25 @@ it.each([
     expect(open).toHaveBeenLastCalledWith(index === 0 ? '7' : '8')
   }
 })
+it('完成后没有候选快照时使用已保存的标题，只为本批仍保留的同名会话显示来源', async () => {
+  const { api, emit } = fakeImportApi()
+  const entries = ['一月', '二月', '三月'].map(id => ({ entryId: id, displayName: id + '.json', formatId: 'chatlab' }))
+  emit(snapshot({ status: 'awaiting_commit', discovery: { entries, unrecognized: [], issues: [] },
+    candidates: entries.map(({ entryId }) => ({ ...candidate(entryId), entryId, title: '示例组' })) }))
+  localStorage.setItem('whomi:import-job', 'job')
+  render(<FileImport api={api} />)
+  await screen.findByRole('heading', { name: '选择要导入的会话' })
+  const results = [saved('二月', '2'), saved('三月', '3')].map(row => ({ ...row, conversationTitle: '保留的组' }))
+  act(() => emit(snapshot({ status: 'completed', discovery: null, results })))
+  await userEvent.click(await screen.findByRole('button', { name: '查看导入结果' }))
+  expect(screen.getAllByRole('heading', { name: '保留的组' })).toHaveLength(2)
+  expect(screen.getByText('二月.json')).toBeVisible()
+  expect(screen.getByText('三月.json')).toBeVisible()
+  expect(screen.queryByText('一月.json')).not.toBeInTheDocument()
+  act(() => emit(snapshot({ status: 'completed', discovery: null, results: results.slice(1) })))
+  expect(screen.getByRole('heading', { name: '保留的组' })).toBeVisible()
+  expect(screen.queryByText('二月.json')).not.toBeInTheDocument()
+})
 it('会话标题相同时显示来源，同一来源的同名会话也可以区分', async () => {
   const { api, emit } = fakeImportApi()
   emit(snapshot({ status: 'awaiting_commit', discovery: { entries: [

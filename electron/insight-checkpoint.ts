@@ -3,6 +3,7 @@ import { BoundaryError } from '../src/shared/desktop-validation'
 import type { InsightCoverage } from '../src/shared/insight-reader'
 import { parsePrivateJson } from '../src/shared/log-sanitization'
 import type { ProcessingSettings } from '../src/shared/settings-contract'
+import { validateProcessing } from './data/settings/validation'
 import type { InsightCapacity, InsightProtection } from './main/pi-insight-capacity'
 
 export const INSIGHT_CHECKPOINT_VERSION = 'pi-insight-v1'
@@ -46,7 +47,10 @@ export function validInsightProgress(state: PiInsightCheckpoint, taskId: string,
 // 缺少断点可以从头开始，损坏的断点必须在替换模型和排队前拦下。
 export function parseInsightCheckpoint(stored: string, taskId: string, sources?: SourceIds) {
   let state: PiInsightCheckpoint
-  try { state = parsePrivateJson(stored) as PiInsightCheckpoint } catch { return }
+  try {
+    state = parsePrivateJson(stored) as PiInsightCheckpoint
+    validateProcessing(state.processing)
+  } catch { return }
   if (validInsightProgress(state, taskId, sources)) return state
 }
 

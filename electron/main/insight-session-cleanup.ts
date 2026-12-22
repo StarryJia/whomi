@@ -1,14 +1,16 @@
 import { createHash } from 'node:crypto'
-import { lstat, readdir, realpath, rename, rm } from 'node:fs/promises'
+import { lstat, readdir, realpath, rename, rm, rmdir } from 'node:fs/promises'
 import { join, relative } from 'node:path'
 import { BoundaryError, localId } from '../../src/shared/desktop-validation'
 import { insightTraceDirectory, insightTracePaths, pendingTracePrefix, temporaryTracePrefix } from './insight-trace'
 
 const pendingPrefix = '.deleting-insight-'
+const piSessionName = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d-\d{3}Z_[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.jsonl$/
 const cleanupError = () => new BoundaryError('INSIGHT_CLEANUP_FAILED', '请检查数据目录后重试删除。')
 
-export function createInsightSessionCleanup(directory: string, taskExists: (id: string) => Promise<boolean>) {
+export function createInsightSessionCleanup(directory: string, taskExists: (id: string) => Promise<boolean>, listIds: () => Promise<string[]>) {
   const sessionRoot = join(directory, 'ai-runtime', 'sessions')
+  let legacyCleared = false
   function paths(id: string) {
     if (!localId(id)) throw cleanupError()
     const key = createHash('sha256').update('insight:' + id).digest('hex')
@@ -53,7 +55,43 @@ export function createInsightSessionCleanup(directory: string, taskExists: (id: 
     if (results.some(result => result.status === 'rejected')) throw cleanupError()
   }
 
+  // 旧问答按模型和隐私配置分目录，已删除的线程无法再从数据库反查。
+  // 启动时先恢复未完成的删除，再排除所有仍有任务的洞察目录。
+  async function sweepLegacySessions() {
+    if (!await exists(sessionRoot, true)) return
+    const retained = new Set((await listIds()).map(id => paths(id)[0].original))
+    let failed = false
+    for (const entry of await readdir(sessionRoot, { withFileTypes: true })) {
+      if (!entry.isDirectory() || !/^[\da-f]{64}$/.test(entry.name)) continue
+      const folder = join(sessionRoot, entry.name)
+      if (retained.has(folder)) continue
+      try {
+        if (!await exists(folder, true)) continue
+        const files = await readdir(folder, { withFileTypes: true })
+        let removed = 0
+        for (const file of files) {
+          if (!file.isFile() || !piSessionName.test(file.name)) continue
+          const path = join(folder, file.name)
+          try {
+            if (await exists(path, false)) { await rm(path); removed++ }
+          } catch { failed = true }
+        }
+        if (removed && removed === files.length) await rmdir(folder)
+      } catch { failed = true }
+    }
+    if (failed) throw cleanupError()
+  }
+
   return {
+    async clearLegacySessions() {
+      if (legacyCleared) return
+      try {
+        await sweepLegacySessions()
+        legacyCleared = true
+      } catch {
+        throw new BoundaryError('DIALOGUE_CLEANUP_FAILED', '旧版 AI 对话副本未清理完。请检查数据目录权限，关闭占用文件的程序后重试删除或重启 Whomi。')
+      }
+    },
     async recover() {
       const ids = new Set<string>()
       if (await exists(sessionRoot, true)) {

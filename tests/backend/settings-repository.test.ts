@@ -124,7 +124,8 @@ test('provider changes update current model versions atomically and removals pre
   const model = await settings.saveModel({ ...modelInput, providerId: provider.id })
   await settings.saveProvider({ ...providerInput, id: provider.id, baseUrl: 'http://127.0.0.1:9876/v1', enabled: false }, 'encrypted-new')
   expect(ai.modelSecret(model.id)).toMatchObject({ model: { enabled: false, version: 2, baseUrl: 'http://127.0.0.1:9876/v1' }, encryptedKey: 'encrypted-new' })
-  expect(ai.modelSecret(model.id, 1)).toMatchObject({ model: { enabled: true, version: 1 }, encryptedKey: 'encrypted-old' })
+  expect(ai.modelSecret(model.id, 1)).toMatchObject({ model: { enabled: true, version: 1, baseUrl: providerInput.baseUrl, hasCredential: false }, encryptedKey: null })
+  expect(ai.modelSecret(model.id, 2).encryptedKey).toBe('encrypted-new')
   await expect(settings.selectModel('conversation', model.id)).rejects.toMatchObject({ code: 'INVALID_MODEL' })
   await settings.removeProvider(provider.id)
   expect(settings.get().providers).toEqual([])
@@ -133,6 +134,78 @@ test('provider changes update current model versions atomically and removals pre
   expect(store.reader.prepare('SELECT count(*) n FROM ai_model_versions WHERE model_id=?').get(model.id)).toMatchObject({ n: 3n })
   await settings.initialize()
   expect(settings.get().providers).toEqual([])
+})
+
+test.each(['clear key', 'remove provider', 'remove model'])('%s revokes only the affected credentials, including previous versions', async action => {
+  const { settings, ai } = await setup()
+  const provider = await settings.saveProvider(providerInput, 'encrypted-example')
+  const model = await settings.saveModel({ ...modelInput, providerId: provider.id })
+  await settings.saveModel({ ...modelInput, providerId: provider.id, id: model.id, label: '改名' })
+  const disabled = await settings.saveModel({ ...modelInput, providerId: provider.id, model: 'second', enabled: false })
+  const other = await settings.saveProvider(providerInput, 'encrypted-example')
+  const unaffected = await settings.saveModel({ ...modelInput, providerId: other.id })
+
+  if (action === 'clear key') await settings.saveProvider({ ...providerInput, id: provider.id }, null)
+  else if (action === 'remove provider') await settings.removeProvider(provider.id)
+  else await settings.removeModel(model.id)
+
+  expect(ai.modelSecret(model.id)).toMatchObject({ encryptedKey: null, model: { label: '改名', enabled: action === 'clear key', hasCredential: false } })
+  for (const version of [1, 2, 3]) {
+    expect(ai.modelSecret(model.id, version)).toMatchObject({ encryptedKey: null, model: { version, hasCredential: false } })
+  }
+  const remaining = action === 'remove model' ? 'encrypted-example' : null
+  if (action !== 'remove provider') expect(settings.providerSecret(provider.id).encryptedKey).toBe(remaining)
+  expect(ai.modelSecret(disabled.id).encryptedKey).toBe(remaining)
+  expect(ai.modelSecret(disabled.id, 1).encryptedKey).toBe(remaining)
+  expect(settings.providerSecret(other.id).encryptedKey).toBe('encrypted-example')
+  expect(ai.modelSecret(unaffected.id, 1).encryptedKey).toBe('encrypted-example')
+})
+
+test('initialization cleans legacy orphan and revoked credentials while retaining linked catalog versions', async () => {
+  const { settings, temp, store, write } = await setup()
+  const provider = await settings.saveProvider(providerInput, 'encrypted-current')
+  const model = await settings.saveModel({ ...modelInput, providerId: provider.id, enabled: false })
+  await settings.saveModel({ ...modelInput, providerId: provider.id, id: model.id, enabled: false })
+  await settings.saveModel({ ...modelInput, providerId: provider.id, id: model.id, enabled: false, maxInputTokens: 3000 }, 'catalog')
+  const deleted = await settings.saveModel({ ...modelInput, providerId: provider.id, model: 'deleted', enabled: false })
+  const revoked = await settings.saveProvider(providerInput, 'encrypted-revoked')
+  const cleared = await settings.saveModel({ ...modelInput, providerId: revoked.id })
+  // Simulate orphaned models and historical copies left after key rotation and removal.
+  store.writer.prepare("UPDATE ai_model_versions SET encrypted_key='encrypted-replaced' WHERE model_id=? AND version=1").run(model.id)
+  store.writer.prepare('DELETE FROM settings_models WHERE model_id=?').run(deleted.id)
+  store.writer.prepare('UPDATE settings_providers SET encrypted_key=NULL WHERE id=?').run(revoked.id)
+  store.writer.prepare("UPDATE ai_models SET encrypted_key=NULL, data=json_set(data,'$.hasCredential',json('false')) WHERE id=?").run(cleared.id)
+  store.close()
+  const reopened = openStore(temp.path)
+  cleanup.push(() => reopened.close())
+  const fresh = createSettingsRepository(reopened, write), ai = createAiRepository(reopened, write)
+  reopened.writer.exec("CREATE TRIGGER fail_cleanup BEFORE UPDATE OF encrypted_key ON ai_model_versions BEGIN SELECT RAISE(ABORT,'cleanup failed'); END")
+  await expect(fresh.initialize()).rejects.toThrow('cleanup failed')
+  expect(ai.modelSecret(deleted.id).encryptedKey).toBe('encrypted-current')
+  reopened.writer.exec('DROP TRIGGER fail_cleanup')
+  await fresh.initialize()
+  await fresh.initialize()
+  for (const id of [deleted.id, cleared.id]) {
+    expect(ai.modelSecret(id)).toMatchObject({ encryptedKey: null, model: { hasCredential: false } })
+    expect(ai.modelSecret(id, 1)).toMatchObject({ encryptedKey: null, model: { hasCredential: false } })
+  }
+  expect(fresh.providerSecret(provider.id).encryptedKey).toBe('encrypted-current')
+  expect(ai.modelSecret(model.id)).toMatchObject({ encryptedKey: 'encrypted-current', model: { enabled: false, hasCredential: true } })
+  expect(ai.modelSecret(model.id, 1)).toMatchObject({ encryptedKey: null, model: { hasCredential: false } })
+  expect(ai.modelSecret(model.id, 2).encryptedKey).toBe('encrypted-current')
+  expect(ai.modelSecret(model.id, 3).encryptedKey).toBe('encrypted-current')
+})
+
+test('a failed credential purge rolls back the provider and model versions together', async () => {
+  const { settings, ai, store } = await setup()
+  const provider = await settings.saveProvider(providerInput, 'encrypted-example')
+  const model = await settings.saveModel({ ...modelInput, providerId: provider.id })
+  const before = ai.modelSecret(model.id)
+  store.writer.exec("CREATE TRIGGER fail_revoke BEFORE UPDATE OF encrypted_key ON ai_model_versions BEGIN SELECT RAISE(ABORT,'purge failed'); END")
+  await expect(settings.saveProvider({ ...providerInput, id: provider.id }, null)).rejects.toThrow('purge failed')
+  expect(settings.providerSecret(provider.id).encryptedKey).toBe('encrypted-example')
+  expect(ai.modelSecret(model.id)).toEqual(before)
+  expect(ai.modelSecret(model.id, 1)).toEqual(before)
 })
 
 test('same model names are independent across providers and duplicate saves keep the previous configuration', async () => {

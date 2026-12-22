@@ -48,6 +48,7 @@ const candidate = object({ candidateId: key, entryId: key, title: text, formatId
 const candidateResult = object({
   candidateId: key,
   conversationId: nullable(localId),
+  conversationTitle: optional(text),
   matchedConversationTitle: optional(text),
   status: oneOf(...importResultStates),
   inserted: count,

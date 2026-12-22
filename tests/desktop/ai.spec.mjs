@@ -1,7 +1,7 @@
 import { test, expect, _electron as electron } from '@playwright/test'
 import { chatEditor } from './chat-helpers.mjs'
 import { createServer } from 'node:http'
-import { mkdtemp, writeFile, rm, mkdir } from 'node:fs/promises'
+import { mkdtemp, writeFile, rm, mkdir, readdir } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { completeModel, markdownInsightDraft, readTurns } from './fixtures/pi-insight-model.mjs'
@@ -160,11 +160,24 @@ test('real Pi process persists analysis reports and dialogue through the isolate
     expect(requests.slice(0, 2).every(value => value.input.tools?.length === 1 && value.input.tools[0].function.name === 'read_messages')).toBe(true)
     expect(requests.slice(2).every(value => !(value.input.tools?.length))).toBe(true)
     await application.close()
+    const sessions = join(directory, 'ai-runtime', 'sessions')
+    const sessionFiles = async () => (await readdir(sessions, { recursive: true })).filter(name => name.endsWith('.jsonl'))
+    const beforeRestart = await sessionFiles()
+    expect.soft(beforeRestart).toHaveLength(1) // 只有洞察需要跨进程断点
+    const legacy = join(sessions, 'a'.repeat(64))
+    await mkdir(legacy)
+    await writeFile(join(legacy, '2026-12-01T01-02-03-456Z_0196be7e-4626-7e26-b195-dea20186f499.jsonl'), '合成旧问答')
     application = await electron.launch({ args: [resolve('out/main/index.cjs'), '--whomi-runtime-test'], env: { ...process.env, WHOMI_RUNTIME_TEST: directory } })
     const restarted = await application.firstWindow()
     expect((await restarted.evaluate(id => window.whomi.ai.getThread(id), thread.id)).turns).toHaveLength(1)
     expect(await restarted.evaluate(() => window.whomi.ai.listThreads('1'))).toHaveLength(2)
     expect(await restarted.evaluate(id => window.whomi.ai.getReport(id), task.id)).toEqual(report)
+    expect.soft(await sessionFiles()).toEqual(beforeRestart)
+    await restarted.evaluate(id => window.whomi.ai.deleteThread('1', id), thread.id)
+    expect(await restarted.evaluate(() => window.whomi.ai.listThreads('1'))).toHaveLength(1)
+    expect.soft(await sessionFiles()).toHaveLength(1)
+    await restarted.evaluate(() => window.whomi.deleteConversation('1'))
+    expect(await sessionFiles()).toEqual([])
   } finally {
     await application?.close()
     server.closeAllConnections(); await new Promise(resolve => server.close(resolve))

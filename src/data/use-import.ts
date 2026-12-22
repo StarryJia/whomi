@@ -153,6 +153,14 @@ export function useImport(api?: DesktopApi, { onSaved, onCancelled, onRefresh }:
     // 查询和节流通知可能交错，活动任务不能退回较早阶段。
     if (current.snapshot?.jobId === value.jobId && isImportActive(value) &&
       importSnapshotStates.indexOf(value.status) < importSnapshotStates.indexOf(current.snapshot.status)) return
+    // 来源名仅用于本窗口区分同名结果，不保留完整候选或已删除、未选项。
+    const previous = current.snapshot
+    if (value.status === 'completed' && previous?.jobId === value.jobId && !value.candidates.length) {
+      const entries = new Map(previous.discovery?.entries.map(entry => [entry.entryId, entry.displayName]))
+      const sources = new Map(previous.results.map(result => [result.candidateId, result.sourceName]))
+      for (const candidate of previous.candidates) sources.set(candidate.candidateId, entries.get(candidate.entryId))
+      value = { ...value, results: value.results.map(result => ({ ...result, sourceName: sources.get(result.candidateId) })) }
+    }
     current.snapshot = value
     setSnapshot(value)
     if (value.status === 'cancelled' || hasConfirmedImport(value)) {

@@ -13,7 +13,7 @@ import { importCandidateChoices, importTitle, labelDuplicateRows, type ImportRow
 
 function displayTitle(title: string | undefined, result: ImportCandidateResult) {
   const matched = result.matchedConversationTitle
-  return matched === undefined ? importTitle(title) : `发现已有会话：${importTitle(matched)}`
+  return matched === undefined ? importTitle(result.conversationTitle ?? title) : `发现已有会话：${importTitle(matched)}`
 }
 
 function countText(result: ImportCandidateResult, provisional = false) {
@@ -70,7 +70,7 @@ function batchRows(snapshot: ImportSnapshot) {
     }
     const candidate = candidates.get(result.candidateId)
     grouped.set(key, { result: { ...result }, title: displayTitle(candidate?.title, result),
-      source: candidate?.source ?? '', detail: candidate?.detail ?? '' })
+      source: candidate?.source ?? result.sourceName ?? '', detail: candidate?.detail ?? '' })
   }
   const rows = [...grouped.values()]
   labelDuplicateRows(rows)

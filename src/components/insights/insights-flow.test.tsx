@@ -526,10 +526,16 @@ it('列表原位改名保存期间阻止取消和打开另一份报告，回执�
 })
 
 
-it.each(['任务列表', '会话浮窗'])('%s 取消换模后焦点回到原按钮，换模发现断点不可用时聚焦恢复入口', async surface => {
+it.each([
+  ['任务列表', 'INVALID_INSIGHT_CHECKPOINT'], ['会话浮窗', 'INVALID_INSIGHT_CHECKPOINT'],
+  ['任务列表', 'PROCESSING_CHANGED'], ['会话浮窗', 'PROCESSING_CHANGED'],
+])('%s 取消换模后焦点回到原按钮，遇到 %s 时说明原因并聚焦恢复入口', async (surface, code) => {
   const user = userEvent.setup()
-  const task: AnalysisTask = { ...completed, state: 'stopped', analyzedMessages: 6, reportSummary: undefined }
-  const resume = vi.fn().mockRejectedValue({ code: 'INVALID_INSIGHT_CHECKPOINT', action: '请在原会话中选择「再次洞察」。' })
+  const privacy = code === 'PROCESSING_CHANGED'
+  const task: AnalysisTask = { ...completed, state: privacy ? 'failed' : 'stopped', error: privacy ? '模型请求超时，请稍后继续。' : undefined,
+    analyzedMessages: 6, reportSummary: undefined }
+  const action = privacy ? '消息处理设置已更新，请在原会话中选择「再次洞察」。' : '请在原会话中选择「再次洞察」。'
+  const resume = vi.fn().mockRejectedValue({ code, action })
   const models = [{ id: 'new', version: 1, label: '新模型' }]
   const adapter: ConversationAiAdapter = { ...baseAdapter, models, continueAnalysis: resume, watchAnalysis: async (_id, publish) => publish(task) }
   const library = surface === '任务列表'
@@ -553,6 +559,9 @@ it.each(['任务列表', '会话浮窗'])('%s 取消换模后焦点回到原按�
   await user.keyboard('{Enter}')
   expect(await screen.findByRole('button', { name: library ? '返回会话' : '再次洞察' })).toHaveFocus()
   expect(screen.queryByRole('form', replace)).toBeNull()
+  expect(screen.getByText(action)).toBeVisible()
+  expect(screen.getByText('需重新生成')).toBeVisible()
+  expect(screen.queryByRole('button', { name: /继续|重试/ })).toBeNull()
 })
 
 it.each([

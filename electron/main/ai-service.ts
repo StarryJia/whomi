@@ -16,6 +16,7 @@ import { BoundaryError } from '../../src/shared/desktop-validation'
 import { resolveAgentModelCapacity } from '../agent/model-capacity'
 import { createMessageProcessor, type ProcessingMember } from './message-processing'
 import { defaultProcessing, type ProcessingSettings } from '../../src/shared/settings-contract'
+import { validateProcessing } from '../data/settings/validation'
 import type { InsightSourceMessage } from '../../src/shared/conversation-insights'
 import { readInsightCheckpoint } from '../insight-checkpoint'
 import { attachFailure, captureFailure, validateFailureEvidence, type LogSink } from '../../src/shared/log-emitter'
@@ -33,9 +34,10 @@ export type AiServiceOptions = { storage(method: string, args: unknown[]): Promi
   writeInsightTrace?: boolean;
   selectReportExportPath?: (defaultPath: string) => Promise<string | null>;
   deleteInsightSessions?: (taskIds: readonly string[], removeRecords: () => Promise<void>) => Promise<void>;
+  clearLegacySessions?: () => Promise<void>;
   diagnostics?: AiDiagnostics;
   insightAccountAccess?: (model: AiModel, accountId: string, signal: AbortSignal) => Promise<NonNullable<InsightRequestContext['access']>>;
-  processing?: (conversationId: string) => Promise<{ settings: ProcessingSettings; members: ProcessingMember[] }>;
+  processing?: (conversationId: string, includeMembers?: boolean) => Promise<{ settings: ProcessingSettings; members: ProcessingMember[] }>;
   claimProcessing?: (taskId: string, signature: string) => Promise<void> }
 const dialogueSystem = defaultPrompts.dialogue
 const activeState = (task: AnalysisTask | AiTurn) => task.state === 'queued' || task.state === 'running'
@@ -43,6 +45,15 @@ function explanation(error: unknown) {
   return presentDiagnosticFailure(error, error instanceof InsightValidationError ? { businessDetail: error.businessDetail } : undefined)
 }
 const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
+function requireInsightPrivacy(frozen: ProcessingSettings, current: ProcessingSettings) {
+  validateProcessing(frozen)
+  validateProcessing(current)
+  // 历史会话和压缩摘要无法靠重新处理下一页原文补做脱敏。
+  if ((current.anonymize && !frozen.anonymize) ||
+    (current.redact && current.rules.some(rule => !frozen.redact || !frozen.rules.includes(rule)))) {
+    throw new BoundaryError('PROCESSING_CHANGED', '消息处理设置已更新，请在原会话中选择「再次洞察」。')
+  }
+}
 function minimumTurnOutput(model: AiModel) {
   // Pi 会将 Responses 请求上调至 16；Grok 套餐直接按预算发送。
   return model.protocol === 'openai-responses' && !(model.planAccount && model.planProvider === 'grok-cli') ? 16 : 1
@@ -177,11 +188,16 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     const release = await acquireModel(priority, signal)
     try { signal.throwIfAborted(); return await run() } finally { release() }
   }
-  async function runInsightSession(input: RuntimeInput, insight: InsightRuntimeCallbacks, signal: AbortSignal) {
+  async function runInsightSession(input: RuntimeInput, insight: InsightRuntimeCallbacks, signal: AbortSignal, conversationId: string) {
     // Pi 在另一个进程里逐页请求，工具读取和两次请求之间应让出模型队列。
     const ended = new AbortController()
     const activeSignal = AbortSignal.any([signal, ended.signal])
     const slots = new Map<string, () => void>()
+    async function checkPrivacy() {
+      if (!options.processing || !input.insightSession) return
+      const current = await options.processing(conversationId, false)
+      requireInsightPrivacy(input.insightSession.processing, current.settings)
+    }
     const record: InsightRuntimeCallbacks['record'] = async event => {
       if (event.type !== 'requestStart' && event.type !== 'request') return insight.record(event)
       if (event.type === 'request') {
@@ -202,7 +218,10 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             throw error
           }
         }
+        // 排队期间已收紧的规则应在登记请求前拦截。断点写入也可能排队，放行前再核对。
+        await checkPrivacy()
         const context = await insight.record(event)
+        await checkPrivacy()
         return access ? { ...context, access } : context
       } catch (error) {
         if (slots.delete(event.requestId)) release()
@@ -327,6 +346,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
   async function analysisProcessor(id: string, conversationId: string, frozen?: ProcessingSettings) {
     const processing = await options.processing?.(conversationId)
     const settings = frozen ?? processing?.settings ?? defaultProcessing
+    if (processing) requireInsightPrivacy(settings, processing.settings)
     if (processing || frozen) await options.claimProcessing?.(id, hash(settings))
     return { settings, ...createMessageProcessor(settings, processing?.members ?? []) }
   }
@@ -411,7 +431,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             phase = current
             reqNo = typeof requestNumber === 'number' ? requestNumber : undefined
           },
-          run: (input, insight) => runInsightSession(input, insight, signal),
+          run: (input, insight) => runInsightSession(input, insight, signal, initial.task.conversationId),
         })
       })
       signal.throwIfAborted()
@@ -521,6 +541,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
           if (signal.aborted) return
           writes = writes.then(async () => { if (!signal.aborted) latest = await saveTurn(id, { text }) })
         }, operation)
+        if (!response.checkpoint) return { ...response, checkpoint: null }
         return { ...response, checkpoint: signature ? JSON.stringify({ processing: signature, checkpoint: response.checkpoint }) : response.checkpoint }
       }, signal)
       phase = 'saving'
@@ -578,7 +599,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
             const { model } = await storage<{ model: AiModel }>('modelSecret', modelId)
             if (!model.enabled) throw new BoundaryError('MODEL_DISABLED', '请启用模型后再检测连接。')
             if (signal.aborted) throw new DOMException('已停止', 'AbortError')
-            const input: RuntimeInput = { key, model, apiKey: await modelSecret(model), systemPrompt: 'Reply OK.', prompt: 'OK' }
+            const input: RuntimeInput = { key, model, apiKey: await modelSecret(model), systemPrompt: 'Reply OK.', prompt: 'OK', history: [] }
             input.outputTokenLimit = availableTurnOutput(input, await resolveAgentModelCapacity(model))
             await runDiagnosedModel(options.runtime, input, signal, () => {}, operation, { attempt: 1 }, undefined, log)
           }, signal)
@@ -726,6 +747,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     arrangeThread: (id, change) => control(async () => { available(id); await storage('arrangeThread', id, change) }),
     deleteThread: (id, threadId) => control(async () => {
       available(id)
+      await options.clearLegacySessions?.()
       const thread = await storage<AiThread>('getThread', threadId)
       if (thread.conversationId !== id) throw new BoundaryError('INVALID_THREAD', '请选择当前会话中的对话。')
       const turnKeys = new Set(thread.turns.map(turn => `turn:${turn.id}`))
@@ -771,6 +793,7 @@ export function createAiService(options: AiServiceOptions): AiMethods & { delete
     }),
     deleteConversation: (id, remove) => control(async () => {
       available(id)
+      await options.clearLegacySessions?.()
       deleting.add(id)
       try {
         const targets = [...work].filter(value => value.conversationId === id)

@@ -44,7 +44,14 @@ export function createSettingsRepository(store: Store, write: WriterQueue) {
     async initialize(): Promise<void> {
       await write(() => db.transaction(() => {
         db.exec(schema)
-        if (db.prepare("SELECT 1 FROM app_settings WHERE key='legacyModelsMigrated'").get()) return
+        // 只有已迁移的资料库中，失去服务商关联才表示模型已被删除。
+        const migrated = db.prepare("SELECT 1 FROM app_settings WHERE key='legacyModelsMigrated'").get()
+        if (migrated) db.exec(`UPDATE ai_models AS m SET encrypted_key=NULL, data=json_set(data,'$.hasCredential',json('false'))
+          WHERE encrypted_key IS NOT NULL AND NOT EXISTS (SELECT 1 FROM settings_models WHERE model_id=m.id)`)
+        // 目录更新后，旧任务仍可用同一密钥接续。只撤销已清除或替换的凭据。
+        db.exec(`UPDATE ai_model_versions AS v SET encrypted_key=NULL, data=json_set(data,'$.hasCredential',json('false'))
+          WHERE encrypted_key IS NOT NULL AND encrypted_key IS NOT (SELECT encrypted_key FROM ai_models WHERE id=v.model_id)`)
+        if (migrated) return
         const groups = new Map<string, string>()
         for (const row of db.prepare('SELECT data,encrypted_key FROM ai_models ORDER BY id').all() as ProviderRow[]) {
           const value = parsePrivateJson(row.data) as AiModel, group = JSON.stringify([value.baseUrl, value.protocol ?? defaultModelProtocol, row.encrypted_key])
@@ -147,7 +154,7 @@ export function createSettingsRepository(store: Store, write: WriterQueue) {
       settingsId(id)
       await write(() => db.transaction(() => {
         providerSecret(id); const linked = models(id); idle(linked.map(value => value.id))
-        for (const value of linked) saveAiModelVersion(db, { ...value, enabled: false })
+        for (const value of linked) saveAiModelVersion(db, { ...value, enabled: false }, null)
         db.prepare('DELETE FROM settings_models WHERE provider_id=?').run(id)
         db.prepare('DELETE FROM settings_providers WHERE id=?').run(id)
       })())
@@ -177,7 +184,7 @@ export function createSettingsRepository(store: Store, write: WriterQueue) {
     },
     async removeModel(id: string): Promise<void> {
       settingsId(id)
-      await write(() => db.transaction(() => { const value = model(id); idle([id]); saveAiModelVersion(db, { ...value, enabled: false }); db.prepare('DELETE FROM settings_models WHERE model_id=?').run(id) })())
+      await write(() => db.transaction(() => { const value = model(id); idle([id]); saveAiModelVersion(db, { ...value, enabled: false }, null); db.prepare('DELETE FROM settings_models WHERE model_id=?').run(id) })())
     },
     getPrompts(): PromptValues { return readPromptValues(reader) },
     async savePrompt(id: PromptId, text: string): Promise<PromptValues> {

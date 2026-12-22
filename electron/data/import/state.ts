@@ -8,7 +8,8 @@ import { isOperationId } from '../../../src/shared/operation-diagnostics'
 export function setJobState(store: Store, jobId: string, phase: ImportJobState) {
   const status = phase === 'partially_completed' ? 'completed' : terminalImportStates.has(phase) ? phase : phase === 'preparing' ? 'pending':'running'
   // 启动恢复会按已保存的结果复核作业，状态未变时保留原完成时间。
-  store.writer.prepare(`UPDATE import_jobs SET status=@status,phase=@phase,completed_at_ms=@endedAt
+  store.writer.prepare(`UPDATE import_jobs SET status=@status,phase=@phase,completed_at_ms=@endedAt,
+    metadata=CASE WHEN @endedAt IS NULL THEN metadata ELSE json_remove(metadata,'$.discovery','$.candidates') END
     WHERE id=@id AND (@status!='completed' OR status!=@status OR phase!=@phase OR completed_at_ms IS NULL)`)
     .run({ id: BigInt(jobId), status, phase, endedAt: terminalImportStates.has(phase) ? Date.now() : null })
 }
@@ -33,7 +34,10 @@ export function getSnapshot(store: Store, jobId: string, provisional?: ReadonlyS
   const metadata=JSON.parse(job.metadata)
   const operation = { ...(isOperationId(metadata.operationId) && { operationId: metadata.operationId }), ...(metadata.rolledBack === true && { rolledBack: true }) }
   const jobCreatedAt = Number(job.created_at_ms)
-  const rows=db.prepare(`SELECT r.*,s.status summary_status FROM import_results r LEFT JOIN conversation_summaries s ON s.conversation_id=r.conversation_id WHERE job_id=? ORDER BY r.id`).all(BigInt(jobId)) as {candidate_id:string;conversation_id:bigint|null;phase:ImportResultState;added_count:bigint;skipped_count:bigint;committed_at_ms:bigint|null;metadata:string;summary_status:string|null}[]
+  const rows=db.prepare(`SELECT r.*,s.status summary_status,c.title conversation_title FROM import_results r
+    LEFT JOIN conversation_summaries s ON s.conversation_id=r.conversation_id
+    LEFT JOIN conversations c ON c.id=r.conversation_id
+    WHERE job_id=? ORDER BY r.id`).all(BigInt(jobId)) as {candidate_id:string;conversation_id:bigint|null;conversation_title:string|null;phase:ImportResultState;added_count:bigint;skipped_count:bigint;committed_at_ms:bigint|null;metadata:string;summary_status:string|null}[]
   const counts = metadata.counts ?? {seen:0,validRecords:0,invalidRecords:0}
   if (!rows.length && (job.phase === 'completed' || job.phase === 'partially_completed')) {
     return {jobId, jobCreatedAt, ...operation, status:'removed', discovery:null, candidates:[], issues:[], counts, results:[], inserted:0, duplicates:0}
@@ -46,6 +50,7 @@ export function getSnapshot(store: Store, jobId: string, provisional?: ReadonlyS
     return {
       candidateId: r.candidate_id,
       conversationId: provisional || cancelled ? null : r.conversation_id?.toString() ?? null,
+      ...(!provisional && !cancelled && r.conversation_title !== null && { conversationTitle: r.conversation_title }),
       status: cancelled ? 'cancelled' : awaitingCommit ? processed ? 'processed' : 'committing' : r.phase,
       inserted: cancelled || (awaitingCommit && !processed) ? 0 : Number(r.added_count),
       duplicates: cancelled || (awaitingCommit && !processed) ? 0 : Number(r.skipped_count),
@@ -56,7 +61,7 @@ export function getSnapshot(store: Store, jobId: string, provisional?: ReadonlyS
       ...(typeof matchedConversationTitle === 'string' ? { matchedConversationTitle } : {}),
     }
   })
-  return {jobId,jobCreatedAt,...operation,status:job.phase,discovery:metadata.discovery ?? null,candidates:metadata.candidates ?? [],issues:metadata.issues ?? [],counts,results,inserted:provisional ? 0 : results.reduce((n,r)=>n+r.inserted,0),duplicates:provisional ? 0 : results.reduce((n,r)=>n+r.duplicates,0),...(metadata.failurePhase ? {failurePhase:metadata.failurePhase}:{}),...(metadata.progress ? {progress:metadata.progress}:{})}
+  return {jobId,jobCreatedAt,...operation,status:job.phase,discovery:null,candidates:[],issues:metadata.issues ?? [],counts,results,inserted:provisional ? 0 : results.reduce((n,r)=>n+r.inserted,0),duplicates:provisional ? 0 : results.reduce((n,r)=>n+r.duplicates,0),...(metadata.failurePhase ? {failurePhase:metadata.failurePhase}:{}),...(metadata.progress ? {progress:metadata.progress}:{})}
 }
 export function finishJob(store: Store, jobId: string, cancelled=false, fatal=false) {
   const rows=store.writer.prepare('SELECT status FROM import_results WHERE job_id=?').all(BigInt(jobId)) as {status:string}[]
