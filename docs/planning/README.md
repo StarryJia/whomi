@@ -8,8 +8,8 @@
 | 002 | [大众熟知人物的白话示例剧本](ideas/002-familiar-character-demo.md) | 红楼梦样本与历史实测已完成，全文及分析质量待验收 |
 | 003 | [人工智能对话模块对齐 Cherry](ideas/003-cherry-chat-alignment.md) | 基础文本模块已合入，真实输入法、完整应用对照等验收未完成 |
 | 004 | [对话洞察](ideas/004-conversation-insights.md) | 首期及后续改进已合入，模型切换、写作效果与部分桌面验收仍待维护者复核 |
-| 005 | [问一问](ideas/005-ask.md) | 独立后续计划，需求与选型尚未开展 |
-| 006 | [心事屋](ideas/006-heart-room.md) | 独立后续计划，需求与选型尚未开展 |
+| 005 | [问一问](ideas/005-ask.md) | 评估中，为会话洞察等非交互分析补充有深度的提问，加深对用户的了解 |
+| 006 | [心事屋](ideas/006-heart-room.md) | 评估中，讨论自由交流和结合时间、语境的资料检索，未排期 |
 | 007 | [封面随机双语短句](ideas/007-bilingual-cover.md) | 待验收，十组同色双语题词已替代问候，返回封面时重新抽取 |
 | 008 | [桌面组件库改造](ideas/008-desktop-experience.md) | [Whomi 1.0.0](https://github.com/StarryJia/whomi/releases/tag/v1.0.0) 已正式发布。后续跟进[审核遗留事项](../research/whomi-1.0.0-release-review.md)。 |
 
