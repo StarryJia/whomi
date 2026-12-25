@@ -2,7 +2,6 @@
   <img src="build/icon.png" width="112" height="112" alt="Whomi 的笑脸放大镜标志">
 </p>
 <h1 align="center">Whomi</h1>
-<p align="center"><strong>言为心声　见微知著</strong></p>
 
 <p align="center">
   <a href="package.json"><img src="https://img.shields.io/github/package-json/v/StarryJia/whomi?label=version&amp;style=classic" alt="主分支源码版本"></a>
@@ -17,6 +16,12 @@
   &nbsp;·&nbsp;
   <a href="https://whomi.fun/docs/quick-start"><strong>使用指南</strong></a>
 </p>
+
+**每个人都在生活中留下了大量关于自己的线索。**
+
+它们散落在不同的对话里，不同的关系中，不同的人生阶段。有些记录了你的选择，有些藏着你的情绪，有些甚至保留了你已经忘记的自己。
+
+**Whomi 希望将那些散落的经历联系起来，从你的表达、行为、关系与变化中，逐渐认识一个真实、立体、具有独特个性的你。**
 
 Whomi 是一款本地优先的 Windows 桌面应用。导入聊天记录，选几句话和 AI 一起回看，或从多段对话中观察自己在不同关系里的表达习惯。
 
@@ -37,13 +42,13 @@ Whomi 是一款本地优先的 Windows 桌面应用。导入聊天记录，选�
 
 ## 个人总览
 
-在本机汇总有效的会话洞察报告，看看你在不同关系里有哪些相似或不同的表现。
+汇总不同关系中的会话洞察，逐渐还原出一个真实、立体、独具特性的你。
 
 ![个人总览](docs/readme/screenshots/personal-overview.png)
 
 ## 会话洞察
 
-选择一段会话和日期范围，生成带原文引用的报告。点开引用核对具体情境，再判断模型的解释是否贴切。
+从真实发生过的对话中，发现那些你习以为常、却未曾留意的表达与行为。
 
 ![会话洞察](docs/readme/screenshots/conversation-insights.png)
 
